@@ -137,7 +137,7 @@ def evaluate(formula: Formula, values: dict[str, float]) -> float:
     the square root of a negative number or a division by zero."""
     try:
         result = _work_out(formula, values)
-    except (ValueError, ZeroDivisionError, OverflowError, RecursionError) as error:
+    except (ValueError, TypeError, ZeroDivisionError, OverflowError, RecursionError) as error:
         raise FormulaError(f"The formula cannot be worked out here ({error}).") from None
     if isinstance(result, complex) or not math.isfinite(result):
         raise FormulaError("The formula does not give an ordinary number here.")
@@ -205,7 +205,7 @@ def fill(text: str, values: dict[str, float | str]) -> str:
                 shown = format(value, spec)
             except ValueError:
                 raise FormulaError(f"{{{name}:{spec}}} is not a number format.") from None
-            if float(shown.rstrip("%") or 0) == 0:
+            if float(shown.rstrip("%").replace(",", "") or 0) == 0:
                 shown = shown.lstrip("-")  # never "−0.0"
             return shown.replace("-", "−")
         return show_number(value)
@@ -608,8 +608,9 @@ class _Reader:
         if kind == "func":
             if self.peek() == ("op", "("):
                 return ("call", text, self.atom())
-            if text in _TRIG and self.peek() is not None and self.peek()[0] in ("name", "num"):
-                # "cos θ" is how physics texts write it: the angle right after.
+            if text in _TRIG and self.peek() is not None and self.peek()[0] == "name":
+                # "cos θ" is how physics texts write it: the angle right after. With
+                # a number first, "sin 2θ" could mean sin(2)·θ, so that needs brackets.
                 return ("call", text, self.atom())
             # "√gh" could mean √(gh) or √g·h, so ask instead of guessing.
             raise FormulaError(f"Put brackets after {text}, like {text}(2gh).")

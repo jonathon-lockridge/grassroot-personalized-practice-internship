@@ -6,6 +6,7 @@ storage); this file only passes values between them and the page.
 
 The requests:
 
+- GET /health: answers "ok", to show the server is up.
 - GET /: the practice page (files in the `page` folder next to this file).
 - GET /api/course: the course title, its skills in course order, its problem ids, and
   its units and lessons (each lesson with its skills and its short notes).
@@ -18,10 +19,12 @@ The requests:
   it back too, so each answer is checked against the numbers the student saw. An
   expression step lists the symbols the student may use, and a problem may carry a
   graph for the page to draw.
-- POST /api/start {nickname}: the student's mastery and their next problems.
+- POST /api/start {nickname}: the student's mastery. (No problems are picked here: a
+  pick is saved only when it is shown, so the record of picks stays true.)
 - POST /api/answer: check one try at one step, save it, and say what the page shows
   next. A wrong first try gets why it is wrong and a hint, and one more try; a wrong
   second try also gets the right answer, and the step ends (decided 2026-11-26).
+  A finished step also gets its `explanation`: why the answer is right.
   Text that cannot be read, such as "five", a choice that is not one of the options,
   or an order of other items, is not saved: the student answers again.
   The server works out which try this is from the tries saved since `started_at`,
@@ -147,6 +150,16 @@ def create_app(
 
     app = FastAPI(title="Grassroot Personalized Practice", version=__version__)
     app.mount("/page", StaticFiles(directory=PAGE), name="page")
+
+    @app.middleware("http")
+    async def always_fresh_page(request: Request, call_next):
+        """Tell the browser to check for a newer copy of the page's files each time, so
+        a student never practices on yesterday's page after an update. (The browser
+        still reuses its copy when the file has not changed.)"""
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/page/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def refused(request: Request, error: RequestValidationError) -> JSONResponse:
@@ -304,7 +317,6 @@ def create_app(
             return {
                 "nickname": request.nickname,
                 "mastery": mastery_view(db, request.nickname),
-                "picks": next_batch(db, request.nickname),
             }
 
     @app.post("/api/next")

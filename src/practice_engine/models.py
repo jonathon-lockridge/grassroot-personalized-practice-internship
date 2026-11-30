@@ -10,7 +10,10 @@ A problem may be a template (decided 2026-11-27): its numbers change each time i
 given, within ranges, so a skill comes back as a new version, never the exact same
 problem. Its texts have {blanks} for those numbers, and its answers are formulas
 worked out from them. A step may also ask for a formula ("expression" steps), as AP
-questions do ("derive an expression for v in terms of m, g and h").
+questions do ("derive an expression for v in terms of m, g and h"). A template may
+change its setting too (a crate, a sled, a trunk) and carry a graph to read. Every
+step has a hint, and may have an explanation of why its answer is right, shown once
+the step is finished.
 
 This file describes those shapes and offers these helpers:
 
@@ -118,9 +121,9 @@ class Step(CourseShape):
     # Only choice steps have options; for the other kinds this stays None (nothing).
     options: list[str] | None = None
     # Text for a choice step, a number for a number step, a list of texts for an order
-    # step. `bool` is listed only so that a mistaken true/false in the file is kept as
-    # written and reported, instead of being read as 1/0. _check_step makes sure the
-    # answer matches the kind.
+    # step, a formula as text for an expression step. `bool` is listed only so that a
+    # mistaken true/false in the file is kept as written and reported, instead of being
+    # read as 1/0. _check_step makes sure the answer matches the kind.
     answer: str | bool | int | float | list[str]
     hint: str
     skill: str
@@ -321,7 +324,7 @@ def fill_problem(problem: Problem, variant: int | None) -> Problem:
         elif step.kind == "number":
             if isinstance(step.answer, str):
                 filled.answer = evaluate(parse(step.answer, numeric), numeric)
-            if step.tolerance is None and not isinstance(filled.answer, bool):
+            if step.tolerance is None and type(filled.answer) in (int, float):
                 filled.tolerance = max(abs(filled.answer) * TEMPLATE_TOLERANCE, 1e-9)
         steps.append(filled)
     graph = None
@@ -604,7 +607,10 @@ def _check_one_problem(problem: Problem, template: bool = False) -> list[str]:
         complaints += _check_step(step, f"{where}, step {position}", template)
     if problem.graph is not None:
         complaints += _check_graph(problem, where)
-    texts = [problem.title, problem.prompt] + [s.prompt for s in problem.steps]
+    texts = [problem.title, problem.prompt]
+    for step in problem.steps:
+        texts += [step.prompt, step.hint, step.explanation or "", *(step.options or [])]
+        texts += list((step.feedback or {}).values())
     if any(blanks_in(text) for text in texts):
         complaints.append(
             f"{where}: a text has a {{blank}} but the problem has no numbers to fill it."
@@ -638,7 +644,7 @@ def _check_step(step: Step, where: str, template: bool = False) -> list[str]:
     if step.explanation is not None and not step.explanation.strip():
         complaints.append(f"{where}: the explanation is empty; write one or leave it out.")
     if step.kind not in STEP_KINDS:
-        kinds = ", ".join(STEP_KINDS)  # one text: "choice, number, order"
+        kinds = ", ".join(STEP_KINDS)  # one text: "choice, number, order, expression"
         complaints.append(f"{where}: kind must be one of {kinds}, not '{step.kind}'.")
         return complaints  # the rules below depend on knowing the kind
     if step.kind != "choice" and step.options is not None:

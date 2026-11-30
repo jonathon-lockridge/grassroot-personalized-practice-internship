@@ -459,3 +459,36 @@ def test_an_answer_formula_that_cannot_be_worked_out_is_reported() -> None:
     step.answer = "sqrt(-m*g - F*sin(theta))"  # never a real number for positive values
 
     assert any("cannot be worked out" in complaint for complaint in validate_course(course))
+
+
+def test_a_blank_in_a_fixed_problems_hint_is_refused() -> None:
+    # A fixed problem has no numbers to fill a {blank}, so it would show raw.
+    course = load_course(COURSE)
+    fixed = next(p for p in course.problems if not is_template(p))
+    fixed.steps[0].hint = "Use {m} here."
+
+    assert any("no numbers to fill it" in c for c in validate_course(course))
+
+
+def test_a_template_number_step_with_a_list_answer_is_a_complaint_not_a_crash() -> None:
+    course = load_course(REAL_COURSE)
+    template = next(p for p in course.problems if is_template(p))
+    number_step = next(s for s in template.steps if s.kind == "number")
+    number_step.answer = ["1", "2"]
+
+    assert any(template.id in c for c in validate_course(course))
+
+
+@pytest.mark.parametrize(
+    ("change", "expected_words"),
+    [
+        (lambda g: setattr(g, "x_label", " "), "a label on each axis"),
+        (lambda g: setattr(g, "points", [[0, 0]]), "at least 2 points"),
+    ],
+)
+def test_a_graph_must_have_labels_and_points(change, expected_words: str) -> None:
+    course = load_course(REAL_COURSE)
+    problem = next(p for p in course.problems if p.graph is not None)
+    change(problem.graph)
+
+    assert any(expected_words in c for c in validate_course(course))

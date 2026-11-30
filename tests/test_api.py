@@ -5,6 +5,7 @@ and a clock the test sets, so nothing here touches a real saved file or the real
 """
 
 import json
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -15,8 +16,9 @@ from fastapi.testclient import TestClient
 from plain_course import COURSE
 
 from practice_engine import __version__
-from practice_engine.api import create_app
-from practice_engine.models import TEMPLATE_VARIANTS, fill_problem, load_course
+from practice_engine.api import _right_answer, create_app
+from practice_engine.models import TEMPLATE_VARIANTS, Step, fill_problem, load_course
+from practice_engine.storage import load_picks, open_storage
 
 # Problem push_cart: step 1 is a choice (choose_principle), step 2 the number 30
 # (work_constant_force), step 3 the number 5.48 within 0.05 (kinetic_energy).
@@ -86,6 +88,12 @@ def test_health_reports_ok(client: TestClient) -> None:
     }
 
 
+def test_the_browser_is_told_to_check_for_a_newer_page(client: TestClient) -> None:
+    for path in ("/", "/page/page.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/api/course").headers
+
+
 def test_the_page_itself_is_served(client: TestClient) -> None:
     response = client.get("/")
 
@@ -143,10 +151,12 @@ def test_start_gives_a_new_student_a_starting_check_and_mastery(client: TestClie
 
     assert response.status_code == 200
     start = response.json()
+    picks = client.post("/api/next", json={"nickname": "kiwi"}).json()["picks"]
     assert start["nickname"] == "kiwi"
-    assert len(start["picks"]) == 3
-    assert all(pick["rule"] == "starting_check" for pick in start["picks"])
-    assert all(pick["title"] and pick["skill_name"] for pick in start["picks"])
+    assert "picks" not in start  # a pick is saved only when it is shown
+    assert len(picks) == 3
+    assert all(pick["rule"] == "starting_check" for pick in picks)
+    assert all(pick["title"] and pick["skill_name"] for pick in picks)
     assert len(start["mastery"]) == 17
     assert all(0 <= skill["mastery"] <= 1 for skill in start["mastery"])
     assert not any(skill["mastered"] or skill["tried"] for skill in start["mastery"])
@@ -244,7 +254,8 @@ def test_a_returning_student_keeps_their_mastery(tmp_path: Path, clock: Clock) -
     again = reopened.post("/api/start", json={"nickname": "kiwi"}).json()
 
     assert again["mastery"] == known
-    assert not all(pick["rule"] == "starting_check" for pick in again["picks"])
+    picks = reopened.post("/api/next", json={"nickname": "kiwi"}).json()["picks"]
+    assert not all(pick["rule"] == "starting_check" for pick in picks)
 
 
 def test_an_answer_to_a_step_that_does_not_exist_is_a_404(client: TestClient) -> None:
@@ -540,6 +551,45 @@ def test_the_why_comes_only_once_a_step_is_finished(client: TestClient) -> None:
     assert "explanation" not in problem["steps"][0]  # not sent with the question
     assert wrong["explanation"] is None  # a second try is still to come
     assert "work-energy theorem" in right["explanation"]
+
+
+def test_a_formula_that_gives_no_ordinary_number_is_wrong_not_a_crash(client: TestClient) -> None:
+    problem = open_variant(client)
+
+    # The power of a negative number is not an ordinary number, so sqrt of it fails.
+    reply = send(client, problem, 3, "sqrt((alpha-5)^0.5)*D")
+
+    assert reply.status_code == 200 and reply.json()["correct"] is False
+
+
+def test_opening_the_page_saves_no_picks(tmp_path: Path, clock: Clock) -> None:
+    saved = tmp_path / "practice.db"
+    client = TestClient(create_app(COURSE, saved, clock=clock))
+
+    client.post("/api/start", json={"nickname": "kiwi"})
+    client.post("/api/start", json={"nickname": "kiwi"})
+
+    with closing(open_storage(saved)) as db:
+        assert load_picks(db, load_course(COURSE), "kiwi") == []
+
+
+def test_a_faulty_course_is_refused_when_the_server_starts(tmp_path: Path) -> None:
+    faulty = json.loads(Path(COURSE).read_text())
+    faulty["problems"][0]["steps"][0]["skill"] = "no_such_skill"
+    path = tmp_path / "course.json"
+    path.write_text(json.dumps(faulty))
+
+    with pytest.raises(ValueError, match="no_such_skill"):
+        create_app(path, tmp_path / "practice.db")
+
+
+@pytest.mark.parametrize(
+    ("answer", "shown"), [(1400, "1,400"), (-240, "−240"), (5.48, "5.48"), (9.1834, "9.18")]
+)
+def test_a_number_answer_is_shown_the_way_a_student_writes_it(answer: float, shown: str) -> None:
+    step = Step(prompt="?", kind="number", answer=answer, hint="h", skill="s")
+
+    assert _right_answer(step) == shown
 
 
 def test_a_formula_from_the_math_box_is_checked(client: TestClient) -> None:

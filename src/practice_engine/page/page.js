@@ -42,6 +42,7 @@ const MATH_KEYS = [
   ["tan", "\\tan\\left(#0\\right)", "tangent"],
 ];
 const HAS_MATH_BOX = Boolean(window.MathfieldElement);
+const FINE_POINTER = window.matchMedia("(pointer: fine)").matches;
 if (HAS_MATH_BOX) {
   MathfieldElement.soundsDirectory = null; // no clicking sounds
   MathfieldElement.fontsDirectory = "/page/vendor/mathlive/fonts";
@@ -219,7 +220,7 @@ async function onStart(event) {
   $("skills-toggle").hidden = false;
   who.replaceChildren(
     `${nickname} · `,
-    el("button", { class: "btn quiet", type: "button", text: "change", onclick: () => location.reload() }),
+    el("button", { class: "btn quiet", type: "button", text: "Change nickname", onclick: () => location.reload() }),
   );
   state.mastery = start.mastery;
   openLesson(firstLesson());
@@ -320,6 +321,10 @@ function setSkillsShown(shown) {
   $("app").classList.toggle("skills-hidden", !shown);
   $("skills-toggle").textContent = shown ? "Hide my skills" : "Show my skills";
   $("skills-toggle").setAttribute("aria-expanded", String(shown));
+  if (shown) {
+    $("skills-heading").scrollIntoView({ block: "nearest" });
+    $("skills-heading").focus({ preventScroll: true });
+  }
 }
 
 // How far this lesson's practice has come: one bar per lesson skill, and how many
@@ -337,8 +342,8 @@ function renderProgress() {
         el("span", {
           class: "small",
           text: finished
-            ? `Lesson practice finished ✓ All ${skills.length} skills mastered.`
-            : `Lesson practice: ${done} of ${skills.length} skills mastered`,
+            ? `Lesson practice finished ✓ ${skills.length === 1 ? "Its skill is" : `All ${skills.length} skills are`} mastered.`
+            : `Lesson practice: ${done} of ${skills.length} skill${skills.length === 1 ? "" : "s"} mastered`,
         }),
         el(
           "div",
@@ -406,7 +411,7 @@ async function fetchNextProblem() {
   if (state.lesson.id !== lessonId) return; // the student opened another lesson meanwhile
   if (!next.pick) {
     const did = state.done ? `You did ${state.done} problem${state.done === 1 ? "" : "s"}. ` : "";
-    $("done-line").textContent = `${did}That's all the fresh practice for this lesson today. Come back tomorrow, or try another lesson.`;
+    $("done-line").textContent = `${did}Come back tomorrow for new ones, or try another lesson.`;
     $("next-lesson").hidden = !nextLesson();
     show("done-view");
     return;
@@ -464,8 +469,11 @@ async function startProblem(pick) {
   renderGraph(state.problem.graph);
   const banner = [pickTags(pick), el("p", { class: "why-plain", text: pick.reason }), missedBox(pick)];
   $("why-banner").replaceChildren(...banner.filter(Boolean)); // no missed step: no box
-  show("problem-view"); // first, so the first answer box can take the keyboard
+  show("problem-view");
   startStep();
+  // A new problem starts at its title, so a screen reader reads the reason and the
+  // scenario before the first question; Tab then goes to the first answer.
+  $("problem-title").focus({ preventScroll: true });
 }
 
 // A line graph from the problem's points, such as force against position. Drawn as
@@ -605,8 +613,13 @@ function currentStep(step) {
     }),
   );
   // Answer, then what went wrong, then the hint, then the buttons.
-  const slot = el("div", { class: "feedback-slot", role: "status", "aria-live": "polite" });
+  const slot = el("div", { class: "feedback-slot", id: `feedback-${step.position}`, role: "status", "aria-live": "polite" });
   form.append(answerInput(step), slot, hintBox, actions);
+  const control = form.querySelector("fieldset, math-field, input[type=text]");
+  if (control) {
+    const described = [control.getAttribute("aria-describedby"), slot.id].filter(Boolean).join(" ");
+    control.setAttribute("aria-describedby", described);
+  }
   return el(
     "li",
     { class: "step current" },
@@ -712,7 +725,9 @@ function mathInput(step) {
   box.className = "math-input";
   box.setAttribute("aria-labelledby", `prompt-${step.position}`);
   box.setAttribute("aria-describedby", `symbols-${step.position}`);
-  box.setAttribute("math-virtual-keyboard-policy", "manual");
+  // With a mouse and keyboard the buttons below are enough; on a touch screen the
+  // math box opens its own on-screen keyboard, or nothing could be typed.
+  if (FINE_POINTER) box.setAttribute("math-virtual-keyboard-policy", "manual");
   const words = { ...MATH_WORDS };
   for (const symbol of step.symbols) {
     if (/\d/.test(symbol)) words[symbol] = symbolLatex(symbol); // typing v0 shows v₀
@@ -729,7 +744,7 @@ function mathInput(step) {
   box.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
-      if (!box.hasAttribute("read-only")) box.closest("form").requestSubmit();
+      if (!event.repeat && !box.hasAttribute("read-only")) box.closest("form").requestSubmit();
     }
   }, { capture: true });
   const press = (latex) => {
@@ -755,7 +770,7 @@ function mathInput(step) {
     el(
       "p",
       { class: "small muted", id: `symbols-${step.position}` },
-      `Type it like a calculator: / makes a fraction, ^ a power, and → leaves it.${typed.length ? ` Type ${typed.join(", ")}.` : ""} Or press the buttons.`,
+      `Type it like a calculator: / makes a fraction and ^ a power. Press the → key to step out of a fraction or power.${typed.length ? ` Type ${typed.join(", ")}.` : ""} Or press the buttons.`,
     ),
   );
 }
@@ -801,6 +816,14 @@ function readGiven(form, step) {
   return [...state.order.items];
 }
 
+// A short reminder ("Pick one option first."), added under any feedback already
+// shown, so the reason a first try was wrong stays on screen.
+function remind(form, text) {
+  const slot = form.querySelector(".feedback-slot");
+  slot.querySelector(".feedback.retype")?.remove();
+  slot.append(el("div", { class: "feedback retype", text }));
+}
+
 function setFeedback(form, className, ...children) {
   form.querySelector(".feedback-slot").replaceChildren(
     el("div", { class: `feedback ${className}` }, ...children),
@@ -813,13 +836,19 @@ async function onCheck(event, step) {
   const given = readGiven(form, step);
   if (given === null) {
     const ask = { choice: "Pick one option first.", expression: "Type a formula first." };
-    setFeedback(form, "retype", ask[step.kind] || "Type a number first.");
+    remind(form, ask[step.kind] || "Type a number first.");
+    return;
+  }
+  // A second try must be a new answer: the math box starts from the first one.
+  if (state.attempt === 2 && typeof given === "string" && given === state.results[state.stepIndex]?.firstGiven) {
+    remind(form, "That is your first answer. Change it, then check again.");
     return;
   }
   if (state.busy) return; // a double click must not send the same try twice
   state.busy = true;
   const seconds = Math.max(0, (performance.now() - state.stepStarted) / 1000);
   let result;
+  const problem = state.problem;
   try {
     result = await api("/api/answer", {
       nickname: state.nickname,
@@ -834,20 +863,21 @@ async function onCheck(event, step) {
     });
   } catch (error) {
     const message = error.status === 409
-      ? `${error.detail || "This step was already saved."} Go back to the lesson and start practice again.`
+      ? "This step can't be saved from here any more. Go back to the lesson and start practice again."
       : "Could not reach the practice engine. Try Check again.";
-    setFeedback(form, "retype", message);
+    remind(form, message);
     return;
   } finally {
     state.busy = false;
   }
+  if (state.problem !== problem) return; // the student left this problem meanwhile
   if (!result.readable) {
     const messages = {
       number: "That could not be read as a number. Type just the number, like 5.48 or -240.",
       expression: `That formula could not be read. ${result.why || "Check the brackets and symbols."}`,
     };
     const message = messages[step.kind] || "That answer did not match this step. Pick from the choices shown.";
-    setFeedback(form, "retype", message);
+    remind(form, message);
     return;
   }
   renderMastery(result.mastery, step.skill_name);

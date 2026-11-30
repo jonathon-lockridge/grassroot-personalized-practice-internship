@@ -62,9 +62,10 @@ SLIP_CHANCE = 0.15
 
 # The chance that a student who does not know the skill still answers right (a guess).
 # It depends on how the step is answered:
-# - number: typing the exact number by pure luck is rare, but a student can still get
-#   there without the skill (working back from a remembered answer, a half-right method
-#   that lands close enough, help from a classmate), so it gets the lowest value allowed.
+# - number or expression: typing the exact number or formula by pure luck is rare, but
+#   a student can still get there without the skill (working back from a remembered
+#   answer, a half-right method that lands close enough, help from a classmate), so it
+#   gets the lowest value allowed.
 MIN_GUESS_CHANCE = 0.2
 # - choice: 1 divided by the number of options, and
 # - order: 1 divided by the number of possible orders (3 items: 1 in 6),
@@ -310,6 +311,6 @@ def _guess_chance(step: Step) -> float:
         items = step.answer if isinstance(step.answer, list) else []
         chance = 1 / math.factorial(len(items))
     else:
-        return MIN_GUESS_CHANCE  # a number step, the only kind left
+        return MIN_GUESS_CHANCE  # a number or expression step, the kinds left
     # Keep the chance between the lowest and highest values allowed.
     return min(MAX_GUESS_CHANCE, max(MIN_GUESS_CHANCE, chance))

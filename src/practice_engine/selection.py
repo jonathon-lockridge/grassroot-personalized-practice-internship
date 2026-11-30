@@ -1,6 +1,6 @@
 """Choose a student's next problems, each with a reason (PRD decision 4).
 
-One main helper:
+Two main helpers:
 
 - next_problems(course, state, history, now, count=3, focus=None): a list of up to
   `count` picks. Each pick names a problem, the skill it is meant to practice, one plain
@@ -8,9 +8,10 @@ One main helper:
   saying which rule below made the pick (one of PICK_RULES), for checking and
   counting the engine's choices, and `challenge`: "solid" or "stretch" (see "Solid
   and stretch" below), so the page can show how hard a pick is predicted to be.
-- next_problem(course, state, history, now, focus): the one next problem for a
-  student practicing one lesson (`focus` is its skills), or None when the lesson has
-  nothing left for today. See "Practicing one lesson" below.
+- next_problem(course, state, history, now, focus, taught): the one next problem for a
+  student practicing one lesson (`focus` is its skills; `taught` is the skills of this
+  and earlier lessons, preferred over topics not taught yet), or None when the lesson
+  has nothing left for today. See "Practicing one lesson" below.
 
 Only a step's first try counts as evidence here, as in mastery.py: a second try says
 little about what the student knew (research report, change 1). A wrong first try
@@ -85,7 +86,8 @@ Throughout:
   new student's starting check is predicted about 30 percent right.
   What it costs, against all-stretch: in 20 simulated students, the solid place picks
   a different problem about 1 time in 8 (in the rest the two orders agree), and about
-  2 in 3 first places end up saying "solid". In T6 (seeds 1, 7 and 11), for
+  2 in 3 first places end up saying "solid". In T6 (seeds 1, 7 and 11, measured
+  2026-11-26, before the 3.2 Work problems were rewritten), for
   students who need prerequisites first, the same number finish and known share is
   at most 0.01 lower, but the median steps to finish rise (418 to 444, 425 to 431,
   386 to 388). BKT-like students are slower too: median steps 305 to 315, 279 to 299,

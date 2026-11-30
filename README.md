@@ -8,13 +8,13 @@ I'm Jonathon Lockridge, a high-school student and product design intern at [Gras
 
 Result so far: on 50 simulated students, the engine got 38 to 43 to learn every skill within 600 steps, against 6 to 8 for a teacher's usual order. No real students have used it yet.
 
-Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. The other lessons follow the same way.
+Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. Next, an AI writes the practice problems for the other lessons and for other subjects, behind automatic checks (step T7).
 
 ## The idea
 
 A right-or-wrong mark on a whole physics problem hides where it went wrong. The student might have picked the wrong principle, found the wrong force, or slipped on the last line. Here each problem is split into steps, and each step practices one skill, so a wrong step points at the skill the student is stuck on. The engine estimates what the student knows, picks the next problems from that estimate, and tells the student why it picked each one.
 
-The engine knows nothing about physics. A course is a data file of skills, problems, and units and lessons that follow the course's own curriculum, so a new subject means a new file and no new code. A course has as many skills as its material needs. The first course is AP Physics C: Mechanics, energy and momentum, with 17 skills and 24 problems, the unit I'm studying, so I judge every problem as someone learning it.
+The engine knows nothing about physics. A course is a data file of skills, problems, and units and lessons that follow the course's own curriculum, so a new subject means a new file and no new code. A course has as many skills as its material needs. The first course is AP Physics C: Mechanics, energy and momentum, with 17 skills and 26 problems, the unit I'm studying, so I judge every problem as someone learning it.
 
 ## What I decided
 
@@ -30,7 +30,7 @@ A new student works "Box sliding to a stop" and gets step 3 wrong (the box's sta
 
 ```text
 push_cart      follow_up  Picked for you: you missed step 3 of Box sliding to a stop (Kinetic energy, K = ½mv²), so this problem practices that skill again.
-car_power      partway    You are partway to mastering Find a force from Newton's laws: balanced forces, F = ma, friction = μN, so this problem helps you finish it.
+timed_push     partway    You are partway to mastering Find a force from Newton's laws: balanced forces, F = ma, friction = μN, so this problem helps you finish it.
 bat_hits_ball  new_skill  This problem starts you on Momentum p = mv and impulse J = ∫F dt = Δp.
 ```
 
@@ -115,6 +115,9 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | `data/ap-physics-c-energy-momentum/` | The physics course and its sources |
 | `tests/` | The automated tests, one file per part |
 | `PRD.md` / `TODO.md` | The plan, and the small numbered steps of the work |
+| `pyproject.toml` | The project's name, the tools it needs and their settings |
+| `.github/workflows/ci.yml` | The checks GitHub runs on every push |
+| `.env.example` | The names of the private settings (none needed to run the page) |
 
 ## Run it
 
@@ -123,7 +126,6 @@ You need Git and Python 3.12 or newer.
 ```bash
 git clone https://github.com/jonathon-lockridge/grassroot-personalized-practice-internship.git
 cd grassroot-personalized-practice-internship
-cp .env.example .env                          # your own settings file, never uploaded
 python3 -m venv .venv                         # a private folder of tools for this project
 source .venv/bin/activate                     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
@@ -136,9 +138,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
 
 ## Roadmap
 
-- T4, practice page (now): a practice page inside a minimal mock of Grassroot, where only practice is real and each follow-up shows why it was picked. Built; I'm trying it.
-- T1b, checking the course: I work every physics problem on paper and fixes any step that is wrong, unclear or too easy.
-- T7, making courses: generate a course from a topic or notes with an AI model; the course checker rejects bad output, and a person reviews what passes.
+- T7, AI-written practice problems (now): for a lesson in any subject, an AI brainstorms varied problem ideas and writes them in the course format. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. Done when it passes on physics and on AP US History.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 - T9, polish and write-up: polish the mock from what T8 shows, and write up the results of T6 and T8.
 
@@ -148,4 +148,4 @@ Every decision, with the strongest argument against it, is in [PRD.md](PRD.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The physics problems were written for this project; topics and formulas follow the College Board's AP Physics C: Mechanics course (see [SOURCES.md](data/ap-physics-c-energy-momentum/SOURCES.md)).
+MIT, see [LICENSE](LICENSE). The physics problems were written for this project; topics and formulas follow the College Board's AP Physics C: Mechanics course (see [SOURCES.md](data/ap-physics-c-energy-momentum/SOURCES.md)). The math answer box is MathLive (MIT licence), kept in `src/practice_engine/page/vendor/mathlive/` with its licence.

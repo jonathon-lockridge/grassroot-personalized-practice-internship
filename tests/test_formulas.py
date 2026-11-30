@@ -160,7 +160,7 @@ def test_show_number_rounds_to_three_figures_first(x: float, shown: str) -> None
 @pytest.mark.parametrize(
     ("typed", "answer", "names"),
     [
-        # Jonathon's tryout answer: "/" in the math box makes one fraction.
+        # My tryout answer (2026-11-29): "/" in the math box makes one fraction.
         (r"\sqrt[3]{\frac{3mv0^2}{2\beta}}", "(3*m*v0^2/(2*beta))^(1/3)", ["m", "v0", "beta"]),
         (
             r"\left(\frac{3mv_{0}^{2}}{2\beta}\right)^{\frac13}",
@@ -234,3 +234,20 @@ def test_a_plain_subscript_from_the_math_box_is_read() -> None:
 def test_to_latex_keeps_brackets_where_the_reader_needs_them() -> None:
     assert equivalent(to_latex("exp(x)", ["x"]), "exp(x)", ["x"])
     assert to_latex("omega0*t", ["omega0", "t"]) == r"\omega _{0}t"
+
+
+def test_a_root_of_a_number_that_is_not_ordinary_is_a_plain_error() -> None:
+    # (F-5)^0.5 is not an ordinary number when F < 5, and sqrt of it used to crash.
+    with pytest.raises(FormulaError, match="cannot be worked out|ordinary number"):
+        evaluate(parse("sqrt((F-5)^0.5)", ["F"]), {"F": 1.0})
+
+
+def test_a_blank_with_thousands_commas_is_filled() -> None:
+    assert fill("{m:,}", {"m": 1600.0}) == "1,600.0"
+
+
+def test_sin_before_a_number_needs_brackets() -> None:
+    # "sin 2θ" could mean sin(2)·θ or sin(2θ), so the reader asks instead of guessing.
+    with pytest.raises(FormulaError, match="Put brackets after sin"):
+        parse("sin 2theta", ["theta"])
+    assert equivalent(r"\sin\left(2\theta\right)", "sin(2*theta)", ["theta"])

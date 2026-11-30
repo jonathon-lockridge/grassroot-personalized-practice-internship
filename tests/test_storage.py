@@ -245,6 +245,9 @@ def test_a_course_edit_that_moves_a_step_to_another_skill_is_noticed(
         # Like the rest of the engine, mastery skips the answer that no longer fits
         # instead of stopping, so the student is not locked out.
         assert load_mastery(db, edited, "sam") == new_mastery_state(edited, "sam")
+        # The history skips it too, so a follow-up never names a skill that was not missed.
+        assert load_history(db, edited, "sam") == []
+        assert len(load_history(db, course, "sam")) == 1
 
 
 def test_a_course_edit_that_removes_a_step_is_noticed(course: Course, path: Path) -> None:

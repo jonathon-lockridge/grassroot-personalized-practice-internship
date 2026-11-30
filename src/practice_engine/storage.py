@@ -17,9 +17,9 @@ nothing new needs installing. The file has three tables:
   rule that made it, and whether it was meant as a "solid" or a "stretch" problem
   (see selection.py).
 
-The engine checks each answer itself. The page sends a right/wrong flag, but
+The engine checks each answer itself. An answer comes in marked right or wrong, but
 save_answer works it out again from what the student gave, with check_answer, and
-refuses the answer if the two disagree, so a page can never claim a wrong answer was
+refuses the answer if the two disagree, so nothing can claim a wrong answer was
 right. When nothing was given, there is nothing to check: an answer marked right is
 then refused, and one marked wrong is saved (such as a step the student gave up on;
 marking it wrong can only lower their own mastery).
@@ -281,9 +281,17 @@ def _check_flag(answer: StepAnswer, step_right: bool | None, given: Given) -> No
 def load_history(db: sqlite3.Connection, course: Course, nickname: str) -> list[StepAnswer]:
     """The student's saved answers in this course, oldest first.
 
-    Answers with the same time come back in the order they were saved.
+    Answers with the same time come back in the order they were saved. An answer
+    whose step is gone from the course, or now practices a different skill than when
+    it was saved, is left out, as in load_mastery, so a follow-up never names a skill
+    the student did not miss.
     """
-    return [step_answer for step_answer, _ in _load_answers(db, course, nickname)]
+    skill_now = {place: step.skill for place, step in step_table(course).items()}
+    return [
+        step_answer
+        for step_answer, saved_skill in _load_answers(db, course, nickname)
+        if skill_now.get((step_answer.problem_id, step_answer.step_position)) == saved_skill
+    ]
 
 
 def load_tries(
@@ -297,7 +305,7 @@ def load_tries(
     """The student's saved tries at one step, answered at `since` or later, oldest first.
 
     Each item is (the answer, what the student gave, or None if nothing was saved).
-    The page uses this to work out which try comes next, instead of trusting the page.
+    The server uses this to work out which try comes next, instead of trusting the page.
     """
     rows = db.execute(
         "SELECT correct, seconds, hints_used, answered_at, attempt, given, variant FROM answers"

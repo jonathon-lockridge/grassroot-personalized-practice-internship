@@ -1,6 +1,6 @@
 """Say whether a student's answer to one step is right or wrong.
 
-Two helpers:
+Three helpers:
 
 - can_read(step, given): `given` is what the student typed or picked. Gives back
   False when it cannot be read at all, such as "five" or "5.48 m/s" typed into a

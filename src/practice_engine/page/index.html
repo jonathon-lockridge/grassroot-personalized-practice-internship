@@ -27,8 +27,9 @@
       <p class="muted">Read a short lesson, then practice problems picked for you, one step at a time. Each problem says why it was chosen.</p>
       <form id="start-form" autocomplete="off">
         <label for="nickname">Nickname</label>
-        <input id="nickname" name="nickname" maxlength="24" required
-               pattern="[A-Za-z0-9](?:[A-Za-z0-9 _\-]{0,22}[A-Za-z0-9_\-])?"
+        <input id="nickname" name="nickname" maxlength="26" required
+               pattern="\s*[A-Za-z0-9](?:[A-Za-z0-9 _\-]{0,22}[A-Za-z0-9_\-])?\s*"
+               title="1 to 24 letters, digits, spaces, _ or -, starting with a letter or digit"
                placeholder="for example kiwi">
         <p class="small muted">Use a nickname, not your real name. Letters, digits, spaces, _ and -.</p>
         <button id="start-button" class="btn primary" type="submit" disabled>Start</button>
@@ -78,7 +79,7 @@
         <div id="why-banner"></div>
         <div class="card problem-card">
           <div class="problem-head">
-            <h2 id="problem-title"></h2>
+            <h2 id="problem-title" tabindex="-1"></h2>
             <span id="problem-level" class="chip"></span>
           </div>
           <p id="problem-prompt" class="scenario"></p>
@@ -114,7 +115,7 @@
     </main>
 
     <aside id="skills-panel" class="skills" aria-label="Your skills" hidden>
-      <h2>Your skills</h2>
+      <h2 id="skills-heading" tabindex="-1">Your skills</h2>
       <p class="small muted">Where you are on each skill. Only your first try at a step counts.</p>
       <h3 class="skill-group">This lesson</h3>
       <ul id="mastery-lesson" class="mastery"></ul>
