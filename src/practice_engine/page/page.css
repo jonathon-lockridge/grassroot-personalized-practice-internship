@@ -91,9 +91,12 @@ button, input { font: inherit; }
   display: grid; grid-template-columns: 14rem minmax(0, 1fr) 19rem;
   gap: 1.5rem; padding: 1.5rem; max-width: 84rem; margin: 0 auto;
 }
+.layout.skills-hidden { grid-template-columns: 14rem minmax(0, 1fr); max-width: 64rem; }
 @media (max-width: 1000px) {
-  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout, .layout.skills-hidden { grid-template-columns: minmax(0, 1fr); }
 }
+.skills-toggle { margin-left: auto; padding: 0.3rem 0.6rem; }
+.skills-toggle + .who { margin-left: 0.75rem; }
 
 /* Lessons, from the course file */
 #lesson-picker summary { cursor: pointer; list-style: none; }
@@ -253,4 +256,9 @@ math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle) { displ
 .bar { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: 0.2rem; }
 .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.4s ease; }
 .skill-row.mastered .bar span { background: var(--good); }
+.lesson-progress { margin: 0 0 0.75rem; }
+.progress-bars { display: flex; gap: 0.3rem; margin-top: 0.25rem; }
+.progress-bars .bar { flex: 1; height: 8px; margin: 0; }
+.progress-bars .bar.full span { background: var(--good); }
+.lesson-progress.finished .small { color: var(--good); font-weight: 600; }
 .skill-row.mastered .skill-level { color: var(--good); font-weight: 600; }

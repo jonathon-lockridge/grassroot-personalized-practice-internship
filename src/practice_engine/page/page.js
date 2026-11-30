@@ -163,6 +163,10 @@ async function init() {
   $("start-practice").addEventListener("click", startPractice);
   $("next-problem").addEventListener("click", loadNextProblem);
   $("next-lesson").addEventListener("click", () => openLesson(nextLesson().id));
+  $("summary-next-lesson").addEventListener("click", () => openLesson(nextLesson().id));
+  // The skills panel is hidden until asked for, so the problem gets the room
+  // (my 3.2 tryout, decided 2026-11-29). The lesson's own progress shows on the page.
+  $("skills-toggle").addEventListener("click", () => setSkillsShown($("skills-panel").hidden));
   // Widening the window shows the full lesson list again.
   const wide = window.matchMedia("(min-width: 1001px)");
   wide.addEventListener("change", (event) => {
@@ -212,6 +216,7 @@ async function onStart(event) {
   $("app").hidden = false;
   const who = $("who");
   who.hidden = false;
+  $("skills-toggle").hidden = false;
   who.replaceChildren(
     `${nickname} · `,
     el("button", { class: "btn quiet", type: "button", text: "change", onclick: () => location.reload() }),
@@ -310,6 +315,45 @@ function startPractice() {
 
 // ---------- skills panel ----------
 
+function setSkillsShown(shown) {
+  $("skills-panel").hidden = !shown;
+  $("app").classList.toggle("skills-hidden", !shown);
+  $("skills-toggle").textContent = shown ? "Hide my skills" : "Show my skills";
+  $("skills-toggle").setAttribute("aria-expanded", String(shown));
+}
+
+// How far this lesson's practice has come: one bar per lesson skill, and how many
+// are mastered. All mastered means the lesson's practice is finished.
+function renderProgress() {
+  if (!state.lesson) return;
+  const skills = state.mastery.filter((s) => state.lesson.skills.includes(s.id));
+  const done = skills.filter((s) => s.mastered).length;
+  const finished = skills.length > 0 && done === skills.length;
+  for (const slot of document.querySelectorAll(".progress-slot")) {
+    slot.replaceChildren(
+      el(
+        "div",
+        { class: `lesson-progress${finished ? " finished" : ""}` },
+        el("span", {
+          class: "small",
+          text: finished
+            ? `Lesson practice finished ✓ All ${skills.length} skills mastered.`
+            : `Lesson practice: ${done} of ${skills.length} skills mastered`,
+        }),
+        el(
+          "div",
+          { class: "progress-bars", "aria-hidden": "true" },
+          ...skills.map((s) => {
+            const fill = el("span");
+            fill.style.width = s.mastered ? "100%" : percent(s.mastery);
+            return el("div", { class: `bar${s.mastered ? " full" : ""}`, title: s.name }, fill);
+          }),
+        ),
+      ),
+    );
+  }
+}
+
 function renderMastery(mastery, activeName = null) {
   state.mastery = mastery;
   const inLesson = new Set(state.lesson ? state.lesson.skills : []);
@@ -335,6 +379,7 @@ function renderMastery(mastery, activeName = null) {
   $("mastery-lesson").replaceChildren(...mastery.filter((s) => inLesson.has(s.id)).map(row));
   $("mastery").replaceChildren(...mastery.filter((s) => !inLesson.has(s.id)).map(row));
   if (state.lesson) renderLessonNav(); // a lesson's ✓ can change after any answer
+  renderProgress();
 }
 
 // ---------- the next problem ----------
@@ -857,6 +902,7 @@ async function onCheck(event, step) {
 function endStep(form, className, ...message) {
   for (const control of form.querySelectorAll("input, button")) control.disabled = true;
   for (const box of form.querySelectorAll("math-field")) box.setAttribute("read-only", "");
+  form.querySelector(":scope > .actions").hidden = true; // Check and Show hint are done
   const last = state.stepIndex === state.problem.steps.length - 1;
   const next = el("button", {
     class: "btn primary",
@@ -908,6 +954,11 @@ function finishProblem() {
     }),
   );
   renderMastery(state.mastery);
+  const finished = lessonDone(state.lesson);
+  if (finished) {
+    $("summary-line").textContent += " You've mastered every skill in this lesson, so its practice is finished. Keep going for extra practice, or move on.";
+  }
+  $("summary-next-lesson").hidden = !(finished && nextLesson());
   show("summary-view");
 }
 

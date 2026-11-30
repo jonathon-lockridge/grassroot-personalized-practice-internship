@@ -15,6 +15,7 @@
       <span class="nav-item active">Learn</span>
       <span class="nav-item fake">Library</span>
     </nav>
+    <button id="skills-toggle" class="btn quiet skills-toggle" type="button" aria-controls="skills-panel" aria-expanded="false" hidden>Show my skills</button>
     <span id="who" class="who" hidden></span>
   </header>
 
@@ -37,7 +38,7 @@
   </main>
 
   <!-- Screen 2: a lesson, then its practice. -->
-  <div id="app" class="layout" hidden>
+  <div id="app" class="layout skills-hidden" hidden>
     <nav class="lessons" aria-label="Lessons">
       <details id="lesson-picker" open>
         <summary class="eyebrow">Lessons<span id="lesson-picker-current" class="picker-current"></span></summary>
@@ -57,6 +58,7 @@
             <span class="chip">Lesson (mock)</span>
           </div>
           <ul id="lesson-notes" class="lesson-notes"></ul>
+          <div class="progress-slot"></div>
           <div class="practice-cta">
             <div>
               <h2>Practice this lesson</h2>
@@ -72,6 +74,7 @@
           <button class="btn quiet back-to-lesson" type="button">← Back to lesson</button>
           <span id="practice-count" class="small muted"></span>
         </div>
+        <div class="progress-slot"></div>
         <div id="why-banner"></div>
         <div class="card problem-card">
           <div class="problem-head">
@@ -87,10 +90,12 @@
       <section id="summary-view" hidden>
         <div class="card">
           <h2 id="summary-title" tabindex="-1"></h2>
+          <div class="progress-slot"></div>
           <p id="summary-line"></p>
           <ul id="summary-skills" class="summary-skills"></ul>
           <div class="actions">
             <button id="next-problem" class="btn primary" type="button">Next problem →</button>
+            <button id="summary-next-lesson" class="btn" type="button" hidden>Next lesson →</button>
             <button class="btn back-to-lesson" type="button">Back to lesson</button>
           </div>
         </div>
@@ -108,7 +113,7 @@
       </section>
     </main>
 
-    <aside class="skills" aria-label="Your skills">
+    <aside id="skills-panel" class="skills" aria-label="Your skills" hidden>
       <h2>Your skills</h2>
       <p class="small muted">Where you are on each skill. Only your first try at a step counts.</p>
       <h3 class="skill-group">This lesson</h3>
