@@ -9,6 +9,7 @@ import pytest
 # checks below can break an ordinary problem (see plain_course.py).
 from plain_course import COURSE, REAL_COURSE
 
+from practice_engine.formulas import show_number
 from practice_engine.models import (
     Course,
     NumberRange,
@@ -348,6 +349,45 @@ def test_the_work_lesson_problems_are_templates_at_ap_level() -> None:
     assert sum(is_template(p) for p in problems) >= 4
     assert "expression" in kinds  # "derive an expression", as AP questions ask
     assert any(p.graph is not None for p in problems)  # reading a graph
+
+
+def work_lesson_templates() -> list:
+    course = load_course(REAL_COURSE)
+    lesson = next(x for u in course.units for x in u.lessons if x.id == "3_2_work")
+    return [
+        p
+        for p in course.problems
+        if is_template(p) and {s.skill for s in p.steps} & set(lesson.skills)
+    ]
+
+
+def test_every_work_lesson_step_says_why_its_answer_is_right() -> None:
+    # Asked for in my 3.2 tryout: explain a right answer, not only a wrong one.
+    for problem in work_lesson_templates():
+        for position, step in enumerate(problem.steps, start=1):
+            assert step.explanation, f"{problem.id} step {position} has no explanation"
+
+
+def test_a_work_lesson_hint_never_shows_its_own_answer() -> None:
+    # From my 3.2 tryout: a hint that works the numbers out gives the answer away.
+    for problem in work_lesson_templates():
+        for variant in range(1, 201):
+            filled = fill_problem(problem, variant)
+            for position, step in enumerate(filled.steps, start=1):
+                if step.kind == "number":
+                    shown = {show_number(step.answer), f"{step.answer:g}".replace("-", "−")}
+                    # A given number that happens to equal the answer gives nothing away.
+                    shown = {a for a in shown if a not in filled.prompt}
+                    assert not any(answer in step.hint for answer in shown), (
+                        f"{problem.id} variant {variant} step {position}: the hint shows the answer"
+                    )
+
+
+def test_an_empty_explanation_is_refused() -> None:
+    course = load_course(COURSE)
+    course.problems[0].steps[0].explanation = "  "
+
+    assert any("explanation is empty" in c for c in validate_course(course))
 
 
 def test_a_drag_crate_variant_has_physically_sound_numbers() -> None:

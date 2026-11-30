@@ -92,7 +92,7 @@
     {
       "id": "push_cart",
       "title": "Pushing a cart",
-      "prompt": "A {m} kg {thing} starts at rest on a frictionless {track}. You push it with a constant {F} N horizontal force for {d} m.",
+      "prompt": "A {m} kg {thing} starts at rest on a level {track}. You push it with a constant horizontal force of {F} N while it moves {d} m. Friction and air resistance are negligible. Your goal: find how fast the {thing} is moving at the end of the push.",
       "difficulty": 1,
       "numbers": {
         "m": {
@@ -131,7 +131,7 @@
       },
       "steps": [
         {
-          "prompt": "Which principle links your push to the {thing}'s final speed, using the force and the distance but not the time?",
+          "prompt": "To find the {thing}'s speed at the end of the push, you know the force and the distance but not the time. Which principle should you start from?",
           "kind": "choice",
           "options": [
             "Conservation of mechanical energy",
@@ -145,29 +145,33 @@
             "Conservation of momentum": "Momentum isn't conserved here: your push is an outside force.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "You'd first need the time from kinematics. Work-energy uses the force and the distance directly."
           },
-          "hint": "You know a force and a distance. Force times distance is work, and the net work on the {thing} changes its kinetic energy.",
+          "hint": "Force times distance is work. Which principle connects the work done on an object to its speed?",
+          "explanation": "The work-energy theorem says the net work on the {thing} equals its change in kinetic energy. Work needs exactly what you know, a force and a distance, so you never need the time.",
           "skill": "choose_principle"
         },
         {
           "prompt": "How much work does your push do on the {thing}, in joules?",
           "kind": "number",
           "answer": "W",
-          "hint": "The force points along the motion, so W = Fd = {F} × {d}.",
+          "hint": "For a constant force that points along the motion, work is force times the distance moved: W = Fd.",
+          "explanation": "Your push points the same way the {thing} moves, so W = Fd = {F} N × {d} m = {W} J.",
           "skill": "work_constant_force"
         },
         {
-          "prompt": "Derive an expression for the {thing}'s final speed, in terms of F, d and m.",
+          "prompt": "Derive an expression for the {thing}'s speed at the end of the push, in terms of F, d and m.",
           "kind": "expression",
           "answer": "sqrt(2*F*d/m)",
           "symbols": ["F", "d", "m"],
-          "hint": "All the work becomes kinetic energy: ½mv² = Fd. Solve for v.",
+          "hint": "The {thing} starts at rest, so its kinetic energy goes from 0 to ½mv². Set ½mv² equal to the work Fd, then solve for v.",
+          "explanation": "Starting from rest, ½mv² = Fd. So v² = 2Fd/m, and v = √(2Fd/m).",
           "skill": "kinetic_energy"
         },
         {
-          "prompt": "What is the {thing}'s final speed, in m/s?",
+          "prompt": "What is the {thing}'s speed at the end of the push, in m/s?",
           "kind": "number",
           "answer": "v",
-          "hint": "½({m})v² = {W} J, so v = √(2 × {W} / {m}).",
+          "hint": "Use your expression from the last step with F = {F} N, d = {d} m and m = {m} kg.",
+          "explanation": "v = √(2Fd/m) = √(2 × {W} J ÷ {m} kg) = {v} m/s.",
           "skill": "kinetic_energy"
         },
         {
@@ -186,6 +190,7 @@
             "It would be twice as large": "A heavier {thing} speeds up less: the same work goes into twice the mass."
           },
           "hint": "From your formula, v = √(2Fd/m). What happens to v when m is doubled?",
+          "explanation": "The push does the same work, so ½mv² is the same. With twice the mass, v² is cut in half, so v is divided by √2: about 0.71 times as fast.",
           "skill": "kinetic_energy"
         }
       ]
@@ -193,7 +198,7 @@
     {
       "id": "force_graph",
       "title": "A push shown on a graph",
-      "prompt": "A {m} kg {thing} starts at rest on a frictionless {track}. A horizontal force acts on it along the x-axis. The graph shows the force F against the position x, from x = 0 to x = {c} m. A negative F points backward.",
+      "prompt": "A {m} kg {thing} starts at rest at x = 0 on a level {track}. One horizontal force F acts on it along the x-axis. The graph shows F against the position x, from x = 0 to x = {c} m: a positive F points forward (+x) and a negative F points backward. Friction is negligible. Your goal: find the {thing}'s speed at x = {c} m.",
       "difficulty": 2,
       "numbers": {
         "m": {
@@ -248,7 +253,9 @@
         "F1": "F0*q/p",
         "Wa": "0.5*a*F0",
         "W": "0.5*a*F0 + flat*F0 + 0.5*p*F0 - 0.5*q*F0*q/p",
-        "v": "sqrt(2*W/m)"
+        "v": "sqrt(2*W/m)",
+        "Wup": "0.5*a*F0 + flat*F0 + 0.5*p*F0",
+        "Wdown": "0.5*q*F1"
       },
       "graph": {
         "x_label": "x (m)",
@@ -257,7 +264,7 @@
       },
       "steps": [
         {
-          "prompt": "Which principle links the force on the graph to the {thing}'s speed at x = {c} m?",
+          "prompt": "To find the {thing}'s speed at x = {c} m from a graph of force against position, which principle should you start from?",
           "kind": "choice",
           "options": [
             "Conservation of mechanical energy",
@@ -271,7 +278,8 @@
             "Conservation of momentum": "Momentum isn't conserved: the push is an outside force on the {thing}.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs force against time, and this graph gives force against position."
           },
-          "hint": "The graph gives force against position. A force over a distance does work, and net work changes kinetic energy.",
+          "hint": "The graph shows the force over a distance, not over time. Which principle uses a force over a distance to find a change in speed?",
+          "explanation": "A force over a distance does work, and the work-energy theorem says the net work equals the change in kinetic energy. A force-position graph gives the work directly, so you never need the time.",
           "skill": "choose_principle"
         },
         {
@@ -287,28 +295,32 @@
             "The slope of the F–x graph": "The slope says how fast the force changes with position, not how much work it does.",
             "The largest force times {c} m": "That treats the force as {F0} N the whole way, but it starts at 0, drops back to 0 and then points backward."
           },
-          "hint": "Work is ∫F dx, which is the area between the graph and the x-axis.",
+          "hint": "For a force that changes with position, W = ∫F dx. What does an integral look like on a graph?",
+          "explanation": "W = ∫F dx, which is the area between the graph and the x-axis. Where F is negative the force points backward, so that area counts as negative work.",
           "skill": "work_variable_force"
         },
         {
           "prompt": "How much work does the force do from x = 0 to x = {a} m, in joules?",
           "kind": "number",
           "answer": "Wa",
-          "hint": "That part of the graph is a triangle: area = ½ × {a} m × {F0} N.",
+          "hint": "From x = 0 to x = {a} m the graph makes a triangle. The area of a triangle is ½ × base × height.",
+          "explanation": "That part is a triangle with base {a} m and height {F0} N, so W = ½ × {a} m × {F0} N = {Wa} J.",
           "skill": "work_variable_force"
         },
         {
           "prompt": "How much work does the force do from x = 0 to x = {c} m, in joules?",
           "kind": "number",
           "answer": "W",
-          "hint": "Add the areas above the axis (a triangle, a rectangle and a triangle) and subtract the small triangle below the axis, ½ × {q} × {F1}.",
+          "hint": "Split the area into shapes: a triangle, a rectangle and a triangle above the axis, then a small triangle below it. Add the areas above the axis and subtract the area below.",
+          "explanation": "Above the axis: ½({a})({F0}) + ({flat})({F0}) + ½({p})({F0}) = {Wup} J. Below the axis: ½({q})({F1}) = {Wdown} J, counted as negative. Net work = {Wup} − {Wdown} = {W} J.",
           "skill": "work_variable_force"
         },
         {
           "prompt": "What is the {thing}'s speed at x = {c} m, in m/s?",
           "kind": "number",
           "answer": "v",
-          "hint": "All {W:.2f} J of net work becomes kinetic energy: ½({m})v² = {W:.2f}.",
+          "hint": "The {thing} starts at rest, so all the net work becomes kinetic energy: ½mv² = net work. Solve for v.",
+          "explanation": "½({m} kg)v² = {W} J, so v = √(2 × {W} ÷ {m}) = {v} m/s.",
           "skill": "work_energy_theorem"
         },
         {
@@ -327,6 +339,7 @@
             "Anywhere from x = {a} m to x = {b} m, because the force is constant there": "A constant forward force means constant acceleration, so the speed keeps growing there."
           },
           "hint": "Ask, at each part of the graph: is the force speeding the {thing} up or slowing it down?",
+          "explanation": "Before x = {z} m the force points forward, so it speeds the {thing} up. After x = {z} m it points backward and slows the {thing} down. So the speed is greatest at x = {z} m, where F = 0.",
           "skill": "work_energy_theorem"
         }
       ]
@@ -334,7 +347,7 @@
     {
       "id": "drag_crate",
       "title": "Pulling at an angle",
-      "prompt": "A {m} kg {thing} starts at rest on a level {surface}. A rope pulls it {d} m with a constant {F} N force at θ = {theta}° above the horizontal, and the {thing} slides. The coefficient of kinetic friction between the {thing} and the {surface} is μ = {mu:.2f}. Use g = 9.8 m/s².",
+      "prompt": "A {m} kg {thing} starts at rest on a level {surface}. A rope pulls on it with a constant force of {F} N at θ = {theta}° above the horizontal, and the {thing} slides {d} m along the {surface}. The coefficient of kinetic friction between the {thing} and the {surface} is μ = {mu:.2f}. Use g = 9.8 m/s² and ignore air resistance. Your goal: find the {thing}'s speed after it has moved {d} m.",
       "difficulty": 2,
       "numbers": {
         "m": {
@@ -382,11 +395,12 @@
         "N": "m*9.8 - F*sin(rad)",
         "Wrope": "F*d*cos(rad)",
         "Wfric": "-mu*N*d",
-        "v": "sqrt(2*(Wrope + Wfric)/m)"
+        "v": "sqrt(2*(Wrope + Wfric)/m)",
+        "Wnet": "Wrope + Wfric"
       },
       "steps": [
         {
-          "prompt": "Which principle links the rope's pull, friction and the {d} m to the {thing}'s final speed?",
+          "prompt": "To find the {thing}'s speed after {d} m, you know the forces and the distance but not the time. Which principle should you start from?",
           "kind": "choice",
           "options": [
             "Conservation of mechanical energy",
@@ -400,7 +414,8 @@
             "Conservation of momentum": "Momentum isn't conserved: the rope and friction are outside forces on the {thing}.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs how long the forces act, and you know the distance, not the time."
           },
-          "hint": "Forces acting over a distance do work. Add up every force's work, and the total changes the {thing}'s kinetic energy.",
+          "hint": "Forces that act over a distance do work. Which principle connects the total work on an object to its speed?",
+          "explanation": "The work-energy theorem: the net work done by all the forces equals the change in kinetic energy. The rope does positive work and friction does negative work.",
           "skill": "choose_principle"
         },
         {
@@ -408,14 +423,16 @@
           "kind": "expression",
           "answer": "m*g - F*sin(theta)",
           "symbols": ["m", "g", "F", "theta"],
-          "hint": "Nothing moves up or down, so the vertical forces balance: N + F sin θ = mg. The rope lifts part of the weight.",
+          "hint": "The {thing} does not move up or down, so the upward forces balance the downward force. There are two upward forces (one is part of the rope's pull) and one downward force. Solve that balance for N.",
+          "explanation": "Vertically, N + F sin θ = mg, so N = mg − F sin θ. The rope lifts part of the weight, so the {surface} pushes up less.",
           "skill": "newtons_laws"
         },
         {
           "prompt": "How much work does the rope do on the {thing}, in joules?",
           "kind": "number",
           "answer": "Wrope",
-          "hint": "Only the part of the pull along the motion does work: W = Fd cos θ = {F} × {d} × cos {theta}°.",
+          "hint": "Only the part of the pull along the motion does work. The rope is θ above the horizontal, so that part is F cos θ, and the work is that part times the distance moved.",
+          "explanation": "W = Fd cos θ = {F} N × {d} m × cos {theta}° = {Wrope} J.",
           "skill": "work_constant_force"
         },
         {
@@ -434,6 +451,7 @@
             "Each does work, but the two amounts cancel": "Neither does any work at all: both are perpendicular to the motion, so W = Fd cos 90° = 0 for each."
           },
           "hint": "W = Fd cos θ, where θ is the angle between the force and the motion.",
+          "explanation": "Gravity points down and the normal force points up, but the {thing} moves sideways. Each is at 90° to the motion, and cos 90° = 0, so each does zero work.",
           "skill": "work_constant_force"
         },
         {
@@ -450,28 +468,32 @@
             "It would be the same, because friction depends only on μ and the distance": "Friction is μN, and N depends on the rope: pulling upward at an angle lifts part of the weight and lowers N."
           },
           "hint": "Friction's size is μN. Write N for the angled rope and for a horizontal rope, then compare.",
+          "explanation": "At an angle, the rope lifts part of the weight, so N = mg − F sin θ. Pulled level, N = mg, which is larger. Friction's size, μN, grows, so friction does more negative work.",
           "skill": "work_constant_force"
         },
         {
           "prompt": "How much work does friction do on the {thing}, in joules? Include the sign.",
           "kind": "number",
           "answer": "Wfric",
-          "hint": "W = −μNd, with N = mg − F sin θ = {N:.1f} N.",
+          "hint": "Friction's size is μ times the normal force N you found in step 2. It points against the motion, so its work is negative: W = −(μN) × (distance moved).",
+          "explanation": "N = mg − F sin θ = {N:.1f} N, so W = −μNd = −{mu:.2f} × {N:.1f} N × {d} m = {Wfric} J.",
           "skill": "work_constant_force"
         },
         {
-          "prompt": "Derive an expression for the {thing}'s speed after it moves a distance d, in terms of F, θ, μ, m, g and d.",
+          "prompt": "Derive an expression for the net work done on the {thing} as it moves a distance d, in terms of F, θ, μ, m, g and d.",
           "kind": "expression",
-          "answer": "sqrt(2*d*(F*cos(theta) - mu*(m*g - F*sin(theta)))/m)",
+          "answer": "F*d*cos(theta) - mu*(m*g - F*sin(theta))*d",
           "symbols": ["F", "theta", "mu", "m", "g", "d"],
-          "hint": "Net work = Fd cos θ − μ(mg − F sin θ)d, and it all becomes kinetic energy: ½mv² = net work.",
+          "hint": "Net work is the sum of each force's work. Only the rope and friction do work here. Write the rope's work (Fd cos θ), then friction's work (negative: its size is μ times the normal force from step 2, times d), and add them.",
+          "explanation": "W_net = W_rope + W_friction = Fd cos θ − μ(mg − F sin θ)d. Gravity and the normal force add nothing, because they are perpendicular to the motion.",
           "skill": "work_energy_theorem"
         },
         {
-          "prompt": "What is the {thing}'s speed after {d} m, in m/s?",
+          "prompt": "What is the {thing}'s speed after it has moved {d} m, in m/s?",
           "kind": "number",
           "answer": "v",
-          "hint": "Net work = {Wrope:.0f} J + ({Wfric:.0f} J). Set ½({m})v² equal to it.",
+          "hint": "The {thing} starts at rest, so ½mv² equals the net work: the rope's work plus friction's negative work.",
+          "explanation": "Net work = {Wrope} J + ({Wfric} J) = {Wnet} J. Then ½({m} kg)v² = {Wnet} J, so v = {v} m/s.",
           "skill": "work_energy_theorem"
         }
       ]
@@ -479,7 +501,7 @@
     {
       "id": "changing_force",
       "title": "A force that grows with distance",
-      "prompt": "A {m} kg block starts at rest on a frictionless surface. A force F(x) = αx², with α = {alpha} N/m², pushes it along the x-axis from x = 0 to x = D = {D} m.",
+      "prompt": "A {m} kg block starts at rest at x = 0 on a level, frictionless surface. A horizontal force F(x) = αx², where α = {alpha} N/m² and x is in meters, pushes the block along the +x axis from x = 0 to x = D = {D} m. No other force does work on the block. Your goal: find the block's speed at x = D.",
       "difficulty": 3,
       "numbers": {
         "m": {
@@ -504,7 +526,7 @@
       },
       "steps": [
         {
-          "prompt": "Which principle links the force F(x) over the distance D to the block's speed at x = D?",
+          "prompt": "To find the block's speed at x = D when the force is given as a function of position, which principle should you start from?",
           "kind": "choice",
           "options": [
             "Conservation of mechanical energy",
@@ -518,7 +540,8 @@
             "Conservation of momentum": "Momentum isn't conserved: the force is an outside push on the block.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and here it is given as a function of position."
           },
-          "hint": "The force is given along the path (as a function of x). A force over a distance does work, and net work changes kinetic energy.",
+          "hint": "The force is given along the path, as a function of x. Which principle uses a force over a distance to find a change in speed?",
+          "explanation": "A force over a distance does work, and the work-energy theorem says that work equals the block's change in kinetic energy.",
           "skill": "choose_principle"
         },
         {
@@ -534,7 +557,8 @@
             "Multiply the force at x = D by D": "That works only for a constant force, and this force changes with x.",
             "Multiply the average of F(0) and F(D) by D": "Averaging the two ends works only for a force that grows in a straight line, and αx² curves."
           },
-          "hint": "The force changes as the block moves, so add up F dx over every small bit of the path.",
+          "hint": "The force is different at every x. How do you add up force × (a tiny distance) over the whole path?",
+          "explanation": "Because the force changes with x, W = ∫F dx from 0 to D. Multiplying one force by D only works when the force is constant.",
           "skill": "work_variable_force"
         },
         {
@@ -542,14 +566,16 @@
           "kind": "expression",
           "answer": "alpha*D^3/3",
           "symbols": ["alpha", "D"],
-          "hint": "∫αx² dx = αx³/3. Evaluate it from 0 to D.",
+          "hint": "Integrate αx² with respect to x using the power rule, ∫xⁿ dx = xⁿ⁺¹/(n + 1), then put in the limits x = 0 and x = D.",
+          "explanation": "W = ∫₀ᴰ αx² dx = [αx³/3] from 0 to D = αD³/3.",
           "skill": "work_variable_force"
         },
         {
           "prompt": "How much work does the force do, in joules?",
           "kind": "number",
           "answer": "W",
-          "hint": "W = αD³/3 = {alpha} × {D}³ / 3.",
+          "hint": "Put α = {alpha} N/m² and D = {D} m into your expression from the last step.",
+          "explanation": "W = αD³/3 = {alpha} × {D}³ ÷ 3 = {W} J.",
           "skill": "work_variable_force"
         },
         {
@@ -557,14 +583,16 @@
           "kind": "expression",
           "answer": "sqrt(2*alpha*D^3/(3*m))",
           "symbols": ["alpha", "D", "m"],
-          "hint": "All the work becomes kinetic energy: ½mv² = αD³/3. Solve for v.",
+          "hint": "The block starts at rest, so ½mv² equals the work, αD³/3. Solve for v.",
+          "explanation": "½mv² = αD³/3, so v² = 2αD³/(3m), and v = √(2αD³/(3m)).",
           "skill": "work_energy_theorem"
         },
         {
           "prompt": "What is the block's speed at x = D = {D} m, in m/s?",
           "kind": "number",
           "answer": "v",
-          "hint": "½({m})v² = {W:.2f} J.",
+          "hint": "Use ½mv² = W with the work from step 4, or put the numbers into your expression for v.",
+          "explanation": "½({m} kg)v² = {W} J, so v = {v} m/s.",
           "skill": "work_energy_theorem"
         },
         {
@@ -583,6 +611,7 @@
             "It would be 8 times as large": "8 times is how the work grows (D³). The speed grows as the square root of the work: √8 ≈ 2.8."
           },
           "hint": "v is proportional to √(D³) = D^1.5. Doubling D multiplies v by 2^1.5.",
+          "explanation": "W grows as D³, so twice the distance gives 2³ = 8 times the work. Speed grows as √W, so v grows by √8 = 2√2 ≈ 2.8.",
           "skill": "work_energy_theorem"
         }
       ]
@@ -1592,7 +1621,7 @@
     {
       "id": "foam_bumper",
       "title": "Into a foam bumper",
-      "prompt": "A {m} kg {thing} moves at v₀ = {v0} m/s along a frictionless track into a foam bumper. The foam crushes and does not spring back. When squeezed a distance x, it pushes back on the {thing} with a force of size βx², where β = {beta} N/m².",
+      "prompt": "A {m} kg {thing} moves at v₀ = {v0} m/s along a level, frictionless track into a foam bumper. The foam crushes and does not spring back. When the foam is squeezed a distance x, it pushes back on the {thing} with a force of size βx², where β = {beta} N/m². Ignore air resistance. Your goal: find how far the {thing} squeezes the foam before it stops.",
       "difficulty": 3,
       "numbers": {
         "m": {
@@ -1628,7 +1657,7 @@
       },
       "steps": [
         {
-          "prompt": "Which principle links the {thing}'s starting speed to how far it squeezes the foam, given the foam's force?",
+          "prompt": "To find how far the {thing} squeezes the foam, when the foam's force is given as a function of distance, which principle should you start from?",
           "kind": "choice",
           "options": [
             "Conservation of mechanical energy",
@@ -1642,7 +1671,8 @@
             "Conservation of momentum": "Momentum isn't conserved: the bumper is an outside force that stops the {thing}.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and here it is given as a function of distance."
           },
-          "hint": "The foam's force is given along the path. A force over a distance does work, and that work takes away the {thing}'s kinetic energy.",
+          "hint": "The foam's force is given along the squeeze, as a function of x. Which principle uses a force over a distance to find a change in speed?",
+          "explanation": "The foam's force acts over a distance, so it does work, and the work-energy theorem says that work takes away the {thing}'s kinetic energy.",
           "skill": "choose_principle"
         },
         {
@@ -1659,20 +1689,23 @@
             "−½ × βd² × d": "Half the biggest force works only for a force that grows in a straight line, and βx² curves."
           },
           "hint": "The force changes as the foam squeezes, so add up F dx. The work is negative because the foam pushes against the motion.",
+          "explanation": "The force changes as the foam squeezes, so the work is an integral, ∫βx² dx from 0 to d. It is negative because the foam pushes against the motion.",
           "skill": "work_variable_force"
         },
         {
           "prompt": "What is the {thing}'s kinetic energy just before it reaches the bumper, in joules?",
           "kind": "number",
           "answer": "K",
-          "hint": "K = ½mv₀² = ½ × {m} × {v0}².",
+          "hint": "Kinetic energy is K = ½mv², using the speed before the bumper, v₀.",
+          "explanation": "K = ½mv₀² = ½ × {m} kg × ({v0} m/s)² = {K} J.",
           "skill": "kinetic_energy"
         },
         {
           "prompt": "How much work does the foam do on the {thing} by the time it stops, in joules? Include the sign.",
           "kind": "number",
           "answer": "-K",
-          "hint": "The foam is the only force doing work, and the {thing} stops, so its work equals ΔK = 0 − {K:.2f} J.",
+          "hint": "The foam is the only force doing work, and the {thing} ends at rest. By the work-energy theorem, the foam's work equals the change in kinetic energy: final minus starting.",
+          "explanation": "W = ΔK = 0 − {K} J = −{K} J. The foam takes away all the kinetic energy.",
           "skill": "work_energy_theorem"
         },
         {
@@ -1680,14 +1713,16 @@
           "kind": "expression",
           "answer": "(3*m*v0^2/(2*beta))^(1/3)",
           "symbols": ["m", "v0", "beta"],
-          "hint": "−∫βx² dx from 0 to d is −βd³/3. Set it equal to −½mv₀² and solve for d.",
+          "hint": "Work out −∫βx² dx from 0 to d (the power rule gives −βd³/3). Set it equal to the change in kinetic energy, −½mv₀², and solve for d.",
+          "explanation": "−βd³/3 = −½mv₀², so d³ = 3mv₀²/(2β), and d = ∛(3mv₀²/(2β)).",
           "skill": "work_variable_force"
         },
         {
           "prompt": "How far does the {thing} squeeze the foam, in meters?",
           "kind": "number",
           "answer": "d",
-          "hint": "βd³/3 = {K:.2f} J, so d³ = 3 × {K:.2f} / {beta}.",
+          "hint": "Use your expression for d, or βd³/3 = K with the kinetic energy from step 3.",
+          "explanation": "βd³/3 = {K} J, so d³ = 3 × {K} ÷ {beta} and d = {d} m.",
           "skill": "work_variable_force"
         }
       ]

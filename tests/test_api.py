@@ -528,6 +528,26 @@ def test_a_wrong_formula_shows_the_right_one_after_the_second_try(client: TestCl
     second = send(client, problem, 3, "alpha*D^2", attempt=2).json()
 
     assert second["correct"] is False and second["right_answer"] == "α·D³/3"
+    assert second["right_answer_latex"] == r"\frac{\alpha D^{3}}{3}"
+
+
+def test_the_why_comes_only_once_a_step_is_finished(client: TestClient) -> None:
+    problem = open_variant(client)
+
+    wrong = send(client, problem, 1, WRONG_PRINCIPLE).json()
+    right = send(client, problem, 1, PRINCIPLE, attempt=2).json()
+
+    assert "explanation" not in problem["steps"][0]  # not sent with the question
+    assert wrong["explanation"] is None  # a second try is still to come
+    assert "work-energy theorem" in right["explanation"]
+
+
+def test_a_formula_from_the_math_box_is_checked(client: TestClient) -> None:
+    problem = open_variant(client)
+
+    right = send(client, problem, 3, r"\frac{\alpha D^3}{3}").json()
+
+    assert right["correct"] is True
 
 
 def test_a_second_try_with_other_numbers_is_refused(client: TestClient) -> None:

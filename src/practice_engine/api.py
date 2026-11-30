@@ -55,7 +55,7 @@ from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from practice_engine import __version__
 from practice_engine.checking import can_read, check_answer, why_unreadable
-from practice_engine.formulas import pretty, show_number
+from practice_engine.formulas import pretty, show_number, to_latex
 from practice_engine.mastery import is_mastered
 from practice_engine.models import (
     TEMPLATE_VARIANTS,
@@ -391,7 +391,16 @@ def create_app(
             "step_done": correct or last_try,
             "why": None if correct else _why_wrong(step, given),
             "hint": None if correct else step.hint,
+            # Why the answer is right, only once the step is finished, so it never
+            # gives the answer away.
+            "explanation": step.explanation if (correct or last_try) else None,
             "right_answer": _right_answer(step) if not correct and last_try else None,
+            # An expression step's right answer as math, for the page's math view.
+            "right_answer_latex": (
+                to_latex(step.answer, step.symbols)
+                if step.kind == "expression" and not correct and last_try
+                else None
+            ),
             "mastery": mastery,
         }
 

@@ -10,6 +10,7 @@ from practice_engine.formulas import (
     parse,
     pretty,
     show_number,
+    to_latex,
 )
 
 NAMES = ["F", "theta", "mu", "m", "g", "d", "v0", "beta", "alpha", "D", "h"]
@@ -151,3 +152,85 @@ def test_bad_format_specs_and_minus_zero() -> None:
 @pytest.mark.parametrize(("x", "shown"), [(99.95, "100"), (1234.5, "1230"), (1e300, "1e+300")])
 def test_show_number_rounds_to_three_figures_first(x: float, shown: str) -> None:
     assert show_number(x) == shown
+
+
+# ---------- the math box (LaTeX) ----------
+
+
+@pytest.mark.parametrize(
+    ("typed", "answer", "names"),
+    [
+        # Jonathon's tryout answer: "/" in the math box makes one fraction.
+        (r"\sqrt[3]{\frac{3mv0^2}{2\beta}}", "(3*m*v0^2/(2*beta))^(1/3)", ["m", "v0", "beta"]),
+        (
+            r"\left(\frac{3mv_{0}^{2}}{2\beta}\right)^{\frac13}",
+            "(3*m*v0^2/(2*beta))^(1/3)",
+            ["m", "v0", "beta"],
+        ),
+        (r"\sqrt{\frac{2Fd}{m}}", "sqrt(2*F*d/m)", ["F", "d", "m"]),
+        (r"v=\sqrt{\frac{2Fd}{m}}", "sqrt(2*F*d/m)", ["F", "d", "m"]),
+        (
+            r"\sqrt{\frac{2d\left(F\cos\theta-\mu\left(mg-F\sin\theta\right)\right)}{m}}",
+            "sqrt(2*d*(F*cos(theta)-mu*(m*g-F*sin(theta)))/m)",
+            ["F", "theta", "mu", "m", "g", "d"],
+        ),
+        (r"\frac12mv^2", "0.5*m*v^2", ["m", "v"]),
+        (r"Fd\cos\left(\theta\right)", "F*d*cos(theta)", ["F", "d", "theta"]),
+        (r"2\cdot F\times d", "2*F*d", ["F", "d"]),
+        (r"\frac{\alpha D^3}{3}", "alpha*D^3/3", ["alpha", "D"]),
+    ],
+)
+def test_the_math_box_latex_is_read(typed: str, answer: str, names: list[str]) -> None:
+    assert equivalent(typed, answer, names)
+
+
+def test_a_math_box_fraction_keeps_its_bottom_together() -> None:
+    # As plain text, 3m/2b means (3m/2)·b; drawn as a fraction it means 3m/(2b).
+    assert equivalent(r"\frac{3m}{2b}", "3*m/(2*b)", ["m", "b"])
+    assert not equivalent(r"\frac{3m}{2b}", "3*m/2*b", ["m", "b"])
+
+
+@pytest.mark.parametrize(
+    ("typed", "message"),
+    [
+        (r"\frac{1}{\placeholder{}}", "still empty"),
+        (r"\int x", "cannot be used"),
+        (r"\frac{1}{2", "not closed"),
+        (r"x_{\frac12}", "must be plain"),
+    ],
+)
+def test_math_box_latex_that_cannot_be_read_says_why(typed: str, message: str) -> None:
+    with pytest.raises(FormulaError, match=message):
+        parse(typed, ["x"])
+
+
+@pytest.mark.parametrize(
+    ("formula", "names"),
+    [
+        ("(3*m*v0^2/(2*beta))^(1/3)", ["m", "v0", "beta"]),
+        ("sqrt(2*d*(F*cos(theta)-mu*(m*g-F*sin(theta)))/m)", ["F", "theta", "mu", "m", "g", "d"]),
+        ("alpha*D^3/3", ["alpha", "D"]),
+        ("0.5*m*v^2 - 2*m", ["m", "v"]),
+        ("-(a+b)^2", ["a", "b"]),
+        ("2*3*x", ["x"]),
+    ],
+)
+def test_to_latex_reads_back_as_the_same_formula(formula: str, names: list[str]) -> None:
+    assert equivalent(to_latex(formula, names), formula, names)
+
+
+def test_to_latex_looks_like_math() -> None:
+    assert to_latex("sqrt(2*F*d/m)", ["F", "d", "m"]) == r"\sqrt{\frac{2Fd}{m}}"
+    assert to_latex("(3*m*v0^2/(2*beta))^(1/3)", ["m", "v0", "beta"]) == (
+        r"\sqrt[3]{\frac{3mv_{0}^{2}}{2\beta }}"
+    )
+
+
+def test_a_plain_subscript_from_the_math_box_is_read() -> None:
+    # The math box writes v_0 with no braces, so "_" alone must mean LaTeX too.
+    assert equivalent("x_0+v_0t", "x0 + v0*t", ["x0", "v0", "t"])
+
+
+def test_to_latex_keeps_brackets_where_the_reader_needs_them() -> None:
+    assert equivalent(to_latex("exp(x)", ["x"]), "exp(x)", ["x"])
+    assert to_latex("omega0*t", ["omega0", "t"]) == r"\omega _{0}t"

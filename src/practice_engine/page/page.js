@@ -20,6 +20,32 @@ const CHALLENGE_WORDS = {
 const LEVELS = { 1: "Easy", 2: "Medium", 3: "Hard" };
 // How a symbol in an expression step looks, and what to type for it.
 const SYMBOL_LOOKS = { theta: "θ", mu: "μ", alpha: "α", beta: "β", omega: "ω", phi: "φ", lambda: "λ", v0: "v₀", x0: "x₀" };
+// The math box (MathLive, a free open-source math editor like Desmos's; decided
+// 2026-11-29): typing these words turns them into math. Only these, so "Fsinθ" never
+// turns into an integral sign the way the editor's built-in list would.
+const MATH_WORDS = {
+  sqrt: "\\sqrt{#?}", cbrt: "\\sqrt[3]{#?}", sin: "\\sin", cos: "\\cos", tan: "\\tan",
+  theta: "\\theta", mu: "\\mu", alpha: "\\alpha", beta: "\\beta", omega: "\\omega",
+  phi: "\\phi", lambda: "\\lambda", pi: "\\pi",
+};
+// The buttons under the math box, after the step's own symbols: [label, LaTeX, name read aloud].
+const MATH_KEYS = [
+  ["a⁄b", "\\frac{#@}{#?}", "fraction"],
+  ["x²", "#@^{2}", "squared"],
+  ["xʸ", "#@^{#?}", "power"],
+  ["√", "\\sqrt{#0}", "square root"],
+  ["∛", "\\sqrt[3]{#0}", "cube root"],
+  ["( )", "\\left(#0\\right)", "brackets"],
+  ["×", "\\cdot", "times"],
+  ["sin", "\\sin\\left(#0\\right)", "sine"],
+  ["cos", "\\cos\\left(#0\\right)", "cosine"],
+  ["tan", "\\tan\\left(#0\\right)", "tangent"],
+];
+const HAS_MATH_BOX = Boolean(window.MathfieldElement);
+if (HAS_MATH_BOX) {
+  MathfieldElement.soundsDirectory = null; // no clicking sounds
+  MathfieldElement.fontsDirectory = "/page/vendor/mathlive/fonts";
+}
 const SVG = "http://www.w3.org/2000/svg";
 // The skills panel shows a level, not a raw number, so a new student does not read a
 // column of low percentages as failing grades. ALMOST is the mastery number from which
@@ -471,7 +497,7 @@ function renderSteps() {
   $("steps").replaceChildren(...items);
   const current = steps[state.stepIndex];
   renderMastery(state.mastery, current ? current.skill_name : null);
-  const focus = $("steps").querySelector(".step.current input:not([disabled]), .step.current .order-item button:not([disabled])");
+  const focus = $("steps").querySelector(".step.current input:not([disabled]), .step.current math-field, .step.current .order-item button:not([disabled])");
   // A choice step keeps the keyboard on its first option; a typed answer on its box.
   if (focus) focus.focus({ preventScroll: true });
 }
@@ -507,7 +533,10 @@ function doneStep(step, result) {
     { class: "step done" },
     stepHead(step, mark),
     el("p", { class: "step-prompt", text: step.prompt }),
-    el("p", { class: "step-given", text: `Answer: ${answerText(result.shown)}` }),
+    result.shownLatex
+      ? el("p", { class: "step-given" }, "Answer: ", mathView(result.shownLatex))
+      : el("p", { class: "step-given", text: `Answer: ${answerText(result.shown)}` }),
+    result.explanation ? el("p", { class: "step-why", text: `Why: ${result.explanation}` }) : null,
   );
 }
 
@@ -561,26 +590,7 @@ function answerInput(step) {
     );
   }
   if (step.kind === "expression") {
-    const symbols = step.symbols.map((s) => (SYMBOL_LOOKS[s] ? `${SYMBOL_LOOKS[s]} (type ${s})` : s));
-    return el(
-      "div",
-      { class: "expression-box" },
-      el("input", {
-        type: "text",
-        name: "expression",
-        "aria-labelledby": `prompt-${step.position}`,
-        "aria-describedby": `symbols-${step.position}`,
-        placeholder: "type a formula",
-        autocomplete: "off",
-        autocapitalize: "off",
-        spellcheck: "false",
-      }),
-      el(
-        "p",
-        { class: "small muted", id: `symbols-${step.position}` },
-        `You can use: ${symbols.join(", ")}. Write * for times (2Fd also means 2·F·d), / to divide, ^ for powers, and sqrt( ), sin( ), cos( ).`,
-      ),
-    );
+    return HAS_MATH_BOX ? mathInput(step) : textFormulaInput(step);
   }
   if (step.kind === "number") {
     return el(
@@ -633,6 +643,102 @@ function answerInput(step) {
   return list;
 }
 
+// How a symbol looks in the math box, as LaTeX: theta is \\theta, v0 is v_0.
+function symbolLatex(symbol) {
+  if (SYMBOL_LOOKS[symbol] && /^[a-z]+$/.test(symbol)) return `\\${symbol}`;
+  const sub = symbol.match(/^([A-Za-z]+?)(\d+)$/);
+  return sub ? `${sub[1]}_{${sub[2]}}` : symbol;
+}
+
+// A formula as math, for answers already given. Read-only, so it is only for looking.
+function mathView(latex) {
+  if (!HAS_MATH_BOX) return el("span", { text: latex });
+  const view = document.createElement("math-field");
+  view.className = "math-view";
+  view.setAttribute("read-only", "");
+  view.textContent = latex; // a math box starts from the text inside it
+  return view;
+}
+
+// The math box: "/" makes a fraction, "^" a power, and words like sqrt or theta turn
+// into √ and θ. The buttons under it do the same for anyone using a mouse.
+function mathInput(step) {
+  const box = document.createElement("math-field");
+  box.className = "math-input";
+  box.setAttribute("aria-labelledby", `prompt-${step.position}`);
+  box.setAttribute("aria-describedby", `symbols-${step.position}`);
+  box.setAttribute("math-virtual-keyboard-policy", "manual");
+  const words = { ...MATH_WORDS };
+  for (const symbol of step.symbols) {
+    if (/\d/.test(symbol)) words[symbol] = symbolLatex(symbol); // typing v0 shows v₀
+  }
+  // These can only be set once the box is on the page.
+  box.addEventListener("mount", () => {
+    box.inlineShortcuts = words;
+    box.menuItems = [];
+  }, { once: true });
+  // A second try starts from the first answer, so a small slip is a small fix.
+  const first = state.attempt === 2 ? state.results[state.stepIndex]?.firstGiven : null;
+  if (typeof first === "string") box.textContent = first;
+  // Enter checks the answer, as in the other answer boxes.
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (!box.hasAttribute("read-only")) box.closest("form").requestSubmit();
+    }
+  }, { capture: true });
+  const press = (latex) => {
+    box.executeCommand(["insert", latex, { focus: true, selectionMode: "placeholder" }]);
+    box.focus();
+  };
+  const key = (label, latex, name) => el("button", {
+    type: "button",
+    class: "math-key",
+    text: label,
+    "aria-label": `Insert ${name}`,
+    onmousedown: (event) => event.preventDefault(), // keep the cursor in the box
+    onclick: () => press(latex),
+  });
+  const symbolKeys = step.symbols.map((s) => key(SYMBOL_LOOKS[s] || s, symbolLatex(s), SYMBOL_LOOKS[s] || s));
+  const typed = step.symbols.filter((s) => SYMBOL_LOOKS[s]).map((s) => `${s} for ${SYMBOL_LOOKS[s]}`);
+  return el(
+    "div",
+    { class: "expression-box" },
+    box,
+    el("div", { class: "math-keys", role: "group", "aria-label": "Symbols" }, ...symbolKeys),
+    el("div", { class: "math-keys", role: "group", "aria-label": "Math" }, ...MATH_KEYS.map((k) => key(...k))),
+    el(
+      "p",
+      { class: "small muted", id: `symbols-${step.position}` },
+      `Type it like a calculator: / makes a fraction, ^ a power, and → leaves it.${typed.length ? ` Type ${typed.join(", ")}.` : ""} Or press the buttons.`,
+    ),
+  );
+}
+
+// If the math box could not load: a plain text box, read the same way.
+function textFormulaInput(step) {
+  const symbols = step.symbols.map((s) => (SYMBOL_LOOKS[s] ? `${SYMBOL_LOOKS[s]} (type ${s})` : s));
+  return el(
+    "div",
+    { class: "expression-box" },
+    el("input", {
+      type: "text",
+      name: "expression",
+      "aria-labelledby": `prompt-${step.position}`,
+      "aria-describedby": `symbols-${step.position}`,
+      placeholder: "type a formula",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+    }),
+    el(
+      "p",
+      { class: "small muted", id: `symbols-${step.position}` },
+      `You can use: ${symbols.join(", ")}. Write * for times, / to divide, ^ for powers, and sqrt( ), sin( ), cos( ). Use brackets: 3m/(2β).`,
+    ),
+  );
+}
+
 function readGiven(form, step) {
   if (step.kind === "choice") {
     const picked = form.querySelector("input[type=radio]:checked");
@@ -643,7 +749,8 @@ function readGiven(form, step) {
     return typed === "" ? null : typed;
   }
   if (step.kind === "expression") {
-    const typed = form.querySelector("input[name=expression]").value.trim();
+    const box = form.querySelector("math-field, input[name=expression]");
+    const typed = box.value.trim();
     return typed === "" ? null : typed;
   }
   return [...state.order.items];
@@ -707,9 +814,11 @@ async function onCheck(event, step) {
     };
   }
   const record = state.results[state.stepIndex];
+  record.explanation = result.explanation; // why the answer is right, once the step is done
   if (result.correct) {
     record.outcome = state.attempt === 1 ? "first" : "second";
     record.shown = given;
+    record.shownLatex = step.kind === "expression" && HAS_MATH_BOX ? given : null;
     return endStep(form, "right", "Right!");
   }
   if (!result.step_done) {
@@ -719,7 +828,8 @@ async function onCheck(event, step) {
     state.stepStarted = performance.now();
     renderSteps();
     const newForm = $("steps").querySelector(".step.current form");
-    const typed = step.kind === "number" || step.kind === "expression" ? `You typed ${given}. ` : "";
+    // The math box keeps the first answer, so only a typed number is repeated here.
+    const typed = step.kind === "number" || (step.kind === "expression" && !HAS_MATH_BOX) ? `You typed ${given}. ` : "";
     setFeedback(
       newForm,
       "wrong",
@@ -732,19 +842,21 @@ async function onCheck(event, step) {
   // A wrong second try: show the right answer and move on.
   record.outcome = "shown";
   record.shown = result.right_answer;
+  record.shownLatex = HAS_MATH_BOX ? result.right_answer_latex : null;
   endStep(
     form,
     "wrong",
     el("strong", { text: "Not this time. " }),
     result.why ? `${result.why} ` : "",
     "The answer is ",
-    el("strong", { text: answerText(result.right_answer) }),
-    ".",
+    record.shownLatex ? mathView(record.shownLatex) : el("strong", { text: answerText(result.right_answer) }),
+    record.shownLatex ? "" : ".",
   );
 }
 
 function endStep(form, className, ...message) {
   for (const control of form.querySelectorAll("input, button")) control.disabled = true;
+  for (const box of form.querySelectorAll("math-field")) box.setAttribute("read-only", "");
   const last = state.stepIndex === state.problem.steps.length - 1;
   const next = el("button", {
     class: "btn primary",
@@ -757,7 +869,10 @@ function endStep(form, className, ...message) {
     },
   });
   setFeedback(form, className, ...message);
-  form.querySelector(".feedback-slot").append(el("div", { class: "actions" }, next));
+  const why = state.results[state.stepIndex]?.explanation;
+  const slot = form.querySelector(".feedback-slot");
+  if (why) slot.append(el("p", { class: "explain" }, el("strong", { text: "Why: " }), why));
+  slot.append(el("div", { class: "actions" }, next));
   next.focus();
 }
 

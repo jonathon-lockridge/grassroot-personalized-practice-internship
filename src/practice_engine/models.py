@@ -132,6 +132,10 @@ class Step(CourseShape):
     feedback: dict[str, str] | None = None
     # Only expression steps have symbols: the names the student may use, like "m".
     symbols: list[str] | None = None
+    # Why the answer is right, in a sentence or two, shown once the step is finished
+    # (right, or the answer shown). Explaining a right answer, not only a wrong one,
+    # was asked for in my 3.2 tryout (decided 2026-11-29). May be left out for now.
+    explanation: str | None = None
 
 
 class NumberRange(CourseShape):
@@ -305,6 +309,8 @@ def fill_problem(problem: Problem, variant: int | None) -> Problem:
     for step in problem.steps:
         filled = step.model_copy(deep=True)
         filled.prompt, filled.hint = text(step.prompt), text(step.hint)
+        if step.explanation is not None:
+            filled.explanation = text(step.explanation)
         if step.kind == "choice":
             filled.options = [text(option) for option in step.options or []]
             filled.answer = text(step.answer) if isinstance(step.answer, str) else step.answer
@@ -629,6 +635,8 @@ def _check_step(step: Step, where: str, template: bool = False) -> list[str]:
         complaints.append(f"{where}: the prompt (the question text) is empty.")
     if not step.hint.strip():
         complaints.append(f"{where}: the hint is empty.")
+    if step.explanation is not None and not step.explanation.strip():
+        complaints.append(f"{where}: the explanation is empty; write one or leave it out.")
     if step.kind not in STEP_KINDS:
         kinds = ", ".join(STEP_KINDS)  # one text: "choice, number, order"
         complaints.append(f"{where}: kind must be one of {kinds}, not '{step.kind}'.")

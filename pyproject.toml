@@ -29,7 +29,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-practice_engine = ["page/*"]
+practice_engine = ["page/*", "page/vendor/mathlive/*", "page/vendor/mathlive/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

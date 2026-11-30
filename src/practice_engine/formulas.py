@@ -22,6 +22,8 @@ The helpers:
 - fill(text, values): put values into a text's {blanks}, like "a {m} kg cart".
 - show_number(x): a number as a student reads it, to 3 significant figures.
 - pretty(text): a course formula as a student reads it, like √(2·g·h).
+- from_latex(text): the math box's LaTeX, like \\frac{2Fd}{m}, as a formula: (2Fd)/(m).
+- to_latex(text, names): a course formula as LaTeX, so the page can show it as math.
 
 What a student may type: numbers, the given symbols, + - * / and ^ (or **) for
 powers, brackets, sqrt, cbrt, sin, cos, tan, ln, exp, abs, and pi. Writing two things
@@ -76,7 +78,7 @@ _MAX_DRAWS = 400
 _MIN_GOOD_SAMPLES = 8
 _SAME = 1e-7  # relative difference below which two values count as equal
 _TINY = 1e-12  # ...plus this, so two values that are both about 0 count as equal
-_MAX_BRACKETS = 40
+_MAX_BRACKETS = 60
 # Functions that may be written without brackets before a single angle, like "cos θ".
 _TRIG = {"sin", "cos", "tan"}
 
@@ -102,6 +104,10 @@ def _parse(text: str, names: frozenset[str]) -> Formula:
     variant. The result is made of tuples, so it can never be changed by a caller."""
     if not text.strip():
         raise FormulaError("The formula is empty.")
+    if len(text) > 600:
+        raise FormulaError("The formula is too long.")
+    if "\\" in text or "{" in text or re.search(r"[A-Za-z]_[A-Za-z0-9]", text):
+        text = from_latex(text)  # from the page's math box
     if len(text) > 300:
         raise FormulaError("The formula is too long.")
     # "v = sqrt(2gh)": a student may write what the formula is for; keep the right side.
@@ -256,6 +262,220 @@ def show_number(x: float) -> str:
     if digits > 0 and text.endswith("0") and significant > 2:
         text = text[:-1]
     return text.rstrip(".").replace("-", "−")
+
+
+# ---------- the math box (LaTeX) ----------
+
+# LaTeX commands that are a name the formula reader knows (Greek letters, functions).
+_LATEX_NAMES = {
+    "theta": "theta",
+    "vartheta": "theta",
+    "mu": "mu",
+    "alpha": "alpha",
+    "beta": "beta",
+    "omega": "omega",
+    "phi": "phi",
+    "varphi": "phi",
+    "lambda": "lambda",
+    "pi": "pi",
+    "sin": "sin",
+    "cos": "cos",
+    "tan": "tan",
+    "ln": "ln",
+    "exp": "exp",
+}
+_LATEX_TIMES = {"cdot", "times", "ast"}
+_LATEX_SPACES = {",", ";", ":", "!", " ", "quad", "qquad", "enspace", "thinspace"}
+_LATEX_TEXT = {"mathrm", "text", "mathit", "operatorname", "mathbf", "textrm"}
+_LATEX_FRACTIONS = {"frac", "dfrac", "tfrac", "cfrac"}
+_LATEX_TOKEN = re.compile(r"\\([A-Za-z]+)|\\(.)|(\s+)|(.)", flags=re.DOTALL)
+
+
+def from_latex(text: str) -> str:
+    """The math box's LaTeX as a formula the reader understands, such as
+    \\frac{3mv_0^2}{2\\beta} as ((3mv0^2)/(2 beta )). A fraction keeps its top and
+    bottom in brackets, so what the student saw as one fraction is read as one."""
+    tokens = []
+    for command, symbol, _space, other in _LATEX_TOKEN.findall(text):
+        if command:
+            tokens.append(("cmd", command))
+        elif symbol:
+            tokens.append(("cmd", symbol))
+        elif other:
+            tokens.append(("char", other))
+    reader = _LatexReader(tokens)
+    try:
+        result = reader.until(None)
+    except RecursionError:
+        raise FormulaError("The formula is nested too deeply.") from None
+    return result
+
+
+class _LatexReader:
+    """Turns LaTeX tokens into formula text, one piece at a time."""
+
+    def __init__(self, tokens: list[tuple[str, str]]) -> None:
+        self.tokens = tokens
+        self.position = 0
+
+    def next(self) -> tuple[str, str] | None:
+        if self.position >= len(self.tokens):
+            return None
+        token = self.tokens[self.position]
+        self.position += 1
+        return token
+
+    def until(self, stop: str | None) -> str:
+        """Everything up to the closing `stop` character ("}" or "]"), or the end."""
+        parts = []
+        while True:
+            token = self.next()
+            if token is None:
+                if stop is not None:
+                    raise FormulaError("A bracket is not closed.")
+                return "".join(parts)
+            if token == ("char", stop):
+                return "".join(parts)
+            parts.append(self.piece(token))
+
+    def argument(self) -> str:
+        """What a command or ^ applies to: {a group}, a command, or one character."""
+        token = self.next()
+        if token is None:
+            raise FormulaError("The formula stops too early.")
+        if token == ("char", "{"):
+            return f"({self.until('}')})"
+        return self.piece(token)
+
+    def plain(self) -> str:
+        """A group's text, without the brackets a group gets, as in v_{0}."""
+        token = self.next()
+        if token == ("char", "{"):
+            return self.until("}")
+        if token is None:
+            raise FormulaError("The formula stops too early.")
+        return self.piece(token)
+
+    def piece(self, token: tuple[str, str]) -> str:
+        kind, text = token
+        if kind == "char":
+            if text == "{":
+                return f"({self.until('}')})"
+            if text == "}":
+                raise FormulaError("There is a closing bracket with no opening one.")
+            if text == "^":
+                return f"^{self.argument()}"
+            if text == "_":
+                below = self.plain().strip()
+                if not re.fullmatch(r"[A-Za-z0-9]+", below):
+                    raise FormulaError("A small number or letter below a symbol must be plain.")
+                return below  # v_0 is the symbol v0
+            if text in "[]":
+                return "(" if text == "[" else ")"
+            return text
+        if text in _LATEX_FRACTIONS:
+            top, bottom = self.argument(), self.argument()
+            return f"(({top})/({bottom}))"
+        if text == "sqrt":
+            if self.tokens[self.position : self.position + 1] == [("char", "[")]:
+                self.position += 1
+                root = self.until("]")
+                return f"(({self.argument()})^(1/({root})))"
+            return f"sqrt({self.argument()})"
+        if text in ("left", "right", "mleft", "mright", "bigl", "bigr", "Bigl", "Bigr"):
+            fence = self.next()
+            if fence in (("char", "("), ("char", "["), ("cmd", "{")):
+                return "("
+            if fence in (("char", ")"), ("char", "]"), ("cmd", "}")):
+                return ")"
+            if fence == ("char", "."):
+                return ""
+            if fence == ("char", "|"):
+                return "abs(" if text.endswith("left") else ")"
+            raise FormulaError("Use round brackets ( ) in a formula.")
+        if text in _LATEX_NAMES:
+            return f" {_LATEX_NAMES[text]} "
+        if text in _LATEX_TIMES:
+            return "*"
+        if text == "div":
+            return "/"
+        if text in ("{", "}"):
+            return "(" if text == "{" else ")"
+        if text in _LATEX_SPACES:
+            return " "
+        if text in _LATEX_TEXT:
+            return f" {self.plain()} "
+        if text == "placeholder":
+            raise FormulaError("A box in the formula is still empty. Fill it in or delete it.")
+        raise FormulaError(f"'\\{text}' cannot be used in a formula.")
+
+
+_LATEX_LOOKS = {"theta", "mu", "alpha", "beta", "omega", "phi", "lambda", "pi"}
+
+
+def to_latex(text: str, names: Iterable[str]) -> str:
+    """A course formula as LaTeX, like \\sqrt{\\frac{2Fd}{m}}, so the page shows the
+    right answer as real math, the way the student typed it in the math box."""
+    return _latex(parse(text, names))
+
+
+def _latex(formula: Formula) -> str:
+    kind = formula[0]
+    if kind == "num":
+        value = formula[1]
+        if value == math.pi:
+            return "\\pi "
+        if value == 0.5:
+            return "\\frac{1}{2}"
+        return str(int(value)) if value == int(value) else repr(value)
+    if kind == "name":
+        name = formula[1]
+        if name in _LATEX_LOOKS:
+            return f"\\{name} "  # the space keeps \\alpha D from reading as \\alphaD
+        match = re.fullmatch(r"([A-Za-z]+?)(\d+)", name)
+        if not match:
+            return name
+        base = f"\\{match.group(1)} " if match.group(1) in _LATEX_LOOKS else match.group(1)
+        return f"{base}_{{{match.group(2)}}}"
+    if kind == "neg":
+        return f"-{_latex_wrap(formula[1], ('+', '-'))}"
+    if kind == "call":
+        name, inside = formula[1], formula[2]
+        if name == "sqrt":
+            return f"\\sqrt{{{_latex(inside)}}}"
+        if name == "cbrt":
+            return f"\\sqrt[3]{{{_latex(inside)}}}"
+        if name == "abs":
+            return f"\\left|{_latex(inside)}\\right|"
+        command = f"\\{name}" if name in ("sin", "cos", "tan", "ln", "exp") else name
+        if name in _TRIG and inside[0] in ("name", "num"):
+            return f"{command} {_latex(inside)}"
+        return f"{command}\\left({_latex(inside)}\\right)"
+    left, right = formula[1], formula[2]
+    if kind == "+":
+        return f"{_latex(left)}+{_latex(right)}"
+    if kind == "-":
+        return f"{_latex(left)}-{_latex_wrap(right, ('+', '-'))}"
+    if kind == "/":
+        return f"\\frac{{{_latex(left)}}}{{{_latex(right)}}}"
+    if kind == "^":
+        if right == ("/", ("num", 1.0), ("num", 3.0)):
+            return f"\\sqrt[3]{{{_latex(left)}}}"
+        if right == ("/", ("num", 1.0), ("num", 2.0)):
+            return f"\\sqrt{{{_latex(left)}}}"
+        base = _latex_wrap(left, ("+", "-", "*", "/", "neg", "^", "call"))
+        return f"{base}^{{{_latex(right)}}}"
+    # "*": side by side, with a dot only between two numbers or before a number.
+    first = _latex_wrap(left, ("+", "-"))
+    second = _latex_wrap(right, ("+", "-", "neg"))
+    dot = second[:1].isdigit() or (second.startswith("\\frac") and first[-1:].isdigit())
+    return f"{first}\\cdot {second}" if dot else f"{first}{second}"
+
+
+def _latex_wrap(formula: Formula, kinds: tuple[str, ...]) -> str:
+    """The formula in brackets if it is one of `kinds`, so it is read as one piece."""
+    inner = _latex(formula)
+    return f"\\left({inner}\\right)" if formula[0] in kinds else inner
 
 
 # ---------- reading ----------
