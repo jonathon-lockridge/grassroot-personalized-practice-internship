@@ -6,9 +6,9 @@ A practice engine that checks every step of a physics problem and picks the stud
 
 I'm Jonathon Lockridge, a high-school student and product design intern at [Grassroot Academy](https://grassroot.academy). I design and lead this project, mentored by Grassroot's cofounder. I wrote the plan ([PRD.md](PRD.md)), chose the subject and the rules for picking problems, and decide how the engine is judged.
 
-Result so far: on 50 simulated students, the engine got 41 to 42 to learn every skill within 600 steps, against 6 to 8 for a teacher's usual order. No real students have used it yet.
+Result so far: on 50 simulated students, the engine got 38 to 43 to learn every skill within 600 steps, against 6 to 8 for a teacher's usual order. No real students have used it yet.
 
-Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I'm trying it now, and the other lessons follow the same way.
+Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. The other lessons follow the same way.
 
 ## The idea
 
@@ -71,20 +71,20 @@ No real students have used it yet; T8 will test it on real people. For now it is
 
 The result that counts uses learning-curve students. They improve a little with each step, more slowly when an earlier skill is missing, and forget a little each day. That is closer to how real students learn. It is a different model from the engine's, so the engine is not graded by its own math. It does share the course's map of which skills build on which, which the engine also uses, so this test favors any order that teaches the basics first.
 
-On both test runs below, the engine got far more students to learn every skill than the teacher's order, and its students knew more at every checkpoint. (The numbers are from the course with the AP-level 3.2 Work problems, 2026-11-27; with the longer problems the teacher's order now rarely finishes within 600 steps.) A test run's seed fixes the simulation's random draws, so the same seed always prints the same report. The engine's rules were tuned on seeds 1, 7 and 11; seed 3 was never used for tuning.
+On both test runs below, the engine got far more students to learn every skill than the teacher's order, and its students knew more at every checkpoint. (The numbers are from the course after my 3.2 Work tryout changes, 2026-11-29; with the longer problems the teacher's order now rarely finishes within 600 steps.) A test run's seed fixes the simulation's random draws, so the same seed always prints the same report. The engine's rules were tuned on seeds 1, 7 and 11; seed 3 was never used for tuning.
 
 | Test run (seed) | Order | Learned every skill (of 50) | Average known after 100 / 200 / 300 steps |
 |---|---|---|---|
-| 1 | Engine | 41 | 46% / 72% / 89% |
-| 1 | Expert | 6 | 39% / 69% / 85% |
-| 1 | Random | 7 | 36% / 62% / 79% |
-| 3 | Engine | 42 | 46% / 72% / 89% |
-| 3 | Expert | 8 | 39% / 69% / 86% |
-| 3 | Random | 10 | 35% / 61% / 79% |
+| 1 | Engine | 38 | 46% / 70% / 85% |
+| 1 | Expert | 6 | 43% / 67% / 84% |
+| 1 | Random | 8 | 36% / 62% / 79% |
+| 3 | Engine | 43 | 46% / 70% / 86% |
+| 3 | Expert | 8 | 43% / 67% / 84% |
+| 3 | Random | 3 | 36% / 62% / 79% |
 
 "Learned every skill" counts students who truly knew every skill at once within 600 steps. "Average known" is the students' average true knowledge.
 
-A second test uses simpler, BKT-like students: each one follows the same kind of model as the engine (knows a skill or not, with guesses and slips, at its own chances) and can learn advanced skills before the basics, which real students mostly cannot. With them the engine still gets the most students to the finish (48 and 44 of 50 on seeds 1 and 3, against 34 and 35 for expert and 39 and 37 for random). But both other orders are ahead early (on seed 1, 66% for expert and 62% for random against 57% after 100 steps), and the engine catches up by 300 steps. I chose the first kind as the real test because it learns more like real students. The simulated students' settings were fixed before the first run, but they are a model, and real students may learn differently.
+A second test uses simpler, BKT-like students: each one follows the same kind of model as the engine (knows a skill or not, with guesses and slips, at its own chances) and can learn advanced skills before the basics, which real students mostly cannot. With them the engine still gets the most students to the finish (47 and 48 of 50 on seeds 1 and 3, against 37 and 36 for expert and 27 and 32 for random). But both other orders are ahead early (on seed 1, 61% for expert and 59% for random against 56% after 100 steps), and the engine catches up by 300 steps. I chose the first kind as the real test because it learns more like real students. The simulated students' settings were fixed before the first run, but they are a model, and real students may learn differently.
 
 ## Research behind the design
 

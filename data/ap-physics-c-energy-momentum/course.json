@@ -269,6 +269,7 @@
           "options": [
             "Conservation of mechanical energy",
             "Work-energy theorem (net work equals change in kinetic energy)",
+            "Newton's second law (net force equals mass times acceleration)",
             "Conservation of momentum",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
@@ -276,7 +277,8 @@
           "feedback": {
             "Conservation of mechanical energy": "Mechanical energy isn't conserved: the push is an outside force that adds energy.",
             "Conservation of momentum": "Momentum isn't conserved: the push is an outside force on the {thing}.",
-            "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs force against time, and this graph gives force against position."
+            "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs force against time, and this graph gives force against position.",
+            "Newton's second law (net force equals mass times acceleration)": "The force keeps changing with position, so the acceleration does too, and the constant-acceleration equations don't apply. Work-energy uses the area under the graph directly."
           },
           "hint": "The graph shows the force over a distance, not over time. Which principle uses a force over a distance to find a change in speed?",
           "explanation": "A force over a distance does work, and the work-energy theorem says the net work equals the change in kinetic energy. A force-position graph gives the work directly, so you never need the time.",
@@ -499,6 +501,136 @@
       ]
     },
     {
+      "id": "timed_push",
+      "title": "How long is the push?",
+      "prompt": "A {m} kg {thing} starts at rest on a level {surface}. You push it with a constant horizontal force of {F} N for {d} m. The coefficient of kinetic friction between the {thing} and the {surface} is μ = {mu:.2f}. Use g = 9.8 m/s² and ignore air resistance. Your goal: find how long the push takes, then the work done and the {thing}'s final speed.",
+      "difficulty": 2,
+      "numbers": {
+        "m": {
+          "start": 3,
+          "stop": 6,
+          "step": 1
+        },
+        "F": {
+          "start": 20,
+          "stop": 35,
+          "step": 5
+        },
+        "mu": {
+          "start": 0.1,
+          "stop": 0.25,
+          "step": 0.05
+        },
+        "d": {
+          "start": 1.5,
+          "stop": 3,
+          "step": 0.5
+        }
+      },
+      "settings": [
+        {
+          "thing": "box",
+          "surface": "tile floor"
+        },
+        {
+          "thing": "crate",
+          "surface": "concrete floor"
+        },
+        {
+          "thing": "toboggan",
+          "surface": "snowy field"
+        }
+      ],
+      "values": {
+        "f": "mu*m*9.8",
+        "Fnet": "F - f",
+        "a": "Fnet/m",
+        "t": "sqrt(2*d/a)",
+        "Wpush": "F*d",
+        "Wfric": "-f*d",
+        "Wnet": "Wpush + Wfric",
+        "v": "sqrt(2*Wnet/m)"
+      },
+      "steps": [
+        {
+          "prompt": "Your first goal is how long the push takes. Which principle should you start from?",
+          "kind": "choice",
+          "options": [
+            "Conservation of mechanical energy",
+            "Work-energy theorem (net work equals change in kinetic energy)",
+            "Newton's second law (net force equals mass times acceleration)",
+            "Conservation of momentum"
+          ],
+          "answer": "Newton's second law (net force equals mass times acceleration)",
+          "feedback": {
+            "Conservation of mechanical energy": "Mechanical energy isn't conserved: your push adds energy and friction turns some into heat. Energy also says nothing about time.",
+            "Work-energy theorem (net work equals change in kinetic energy)": "Work-energy links forces and distance to speed, but it never gives a time. For a time you need the acceleration.",
+            "Conservation of momentum": "Momentum isn't conserved: your push and friction are outside forces on the {thing}."
+          },
+          "hint": "Time is not part of work or energy. Which principle gives the acceleration, so you can use a motion equation for the time?",
+          "explanation": "Newton's second law gives the acceleration from the net force, a = ΣF/m. The forces are constant, so the acceleration is too, and d = ½at² gives the time.",
+          "skill": "choose_principle"
+        },
+        {
+          "prompt": "What is the {thing}'s acceleration, in m/s²?",
+          "kind": "number",
+          "answer": "a",
+          "hint": "The net force is your push minus friction, and friction's size is μ times the normal force. On a level {surface} the normal force equals the weight, mg. Then a = net force ÷ m.",
+          "explanation": "Friction = μmg = {mu:.2f} × {m} kg × 9.8 m/s² = {f} N. Net force = {F} − {f} = {Fnet} N, so a = {Fnet} N ÷ {m} kg = {a} m/s².",
+          "skill": "newtons_laws"
+        },
+        {
+          "prompt": "How long does the push take, in seconds?",
+          "kind": "number",
+          "answer": "t",
+          "hint": "The {thing} starts at rest and the acceleration is constant, so d = ½at². Solve for t.",
+          "explanation": "d = ½at², so t = √(2d/a) = √(2 × {d} m ÷ {a} m/s²) = {t} s.",
+          "skill": "newtons_laws"
+        },
+        {
+          "prompt": "How much work does your push do on the {thing}, in joules?",
+          "kind": "number",
+          "answer": "Wpush",
+          "hint": "Your push is constant and points along the motion, so its work is force times the distance moved.",
+          "explanation": "W = Fd = {F} N × {d} m = {Wpush} J.",
+          "skill": "work_constant_force"
+        },
+        {
+          "prompt": "How much work does friction do on the {thing}, in joules? Include the sign.",
+          "kind": "number",
+          "answer": "Wfric",
+          "hint": "Friction (size μmg, as in step 2) points against the motion, so its work is negative: −(friction) × (distance moved).",
+          "explanation": "W = −μmg·d = −{f} N × {d} m = {Wfric} J.",
+          "skill": "work_constant_force"
+        },
+        {
+          "prompt": "Use the work-energy theorem to find the {thing}'s speed at the end of the push, in m/s.",
+          "kind": "number",
+          "answer": "v",
+          "hint": "The {thing} starts at rest, so ½mv² equals the net work: your push's work plus friction's negative work.",
+          "explanation": "Net work = {Wpush} J + ({Wfric} J) = {Wnet} J, and ½({m} kg)v² = {Wnet} J gives v = {v} m/s. That matches v = at from Newton's law.",
+          "skill": "work_energy_theorem"
+        },
+        {
+          "prompt": "Suppose the question had asked only for the final speed, not the time. Which principle gets there most directly?",
+          "kind": "choice",
+          "options": [
+            "Work-energy theorem (net work equals change in kinetic energy)",
+            "Newton's second law (net force equals mass times acceleration)",
+            "Conservation of mechanical energy"
+          ],
+          "answer": "Work-energy theorem (net work equals change in kinetic energy)",
+          "feedback": {
+            "Newton's second law (net force equals mass times acceleration)": "Newton's law works too, but it takes two steps: find a, then a motion equation. Work-energy goes from forces and distance straight to speed.",
+            "Conservation of mechanical energy": "Mechanical energy isn't conserved here: your push adds energy and friction removes some."
+          },
+          "hint": "You know the forces and the distance, and the speed is the goal. Which principle links those in one equation?",
+          "explanation": "With forces and a distance, and speed as the goal, the work-energy theorem gets there in one equation. When the goal is a time, start from Newton's second law.",
+          "skill": "choose_principle"
+        }
+      ]
+    },
+    {
       "id": "changing_force",
       "title": "A force that grows with distance",
       "prompt": "A {m} kg block starts at rest at x = 0 on a level, frictionless surface. A horizontal force F(x) = αx², where α = {alpha} N/m² and x is in meters, pushes the block along the +x axis from x = 0 to x = D = {D} m. No other force does work on the block. Your goal: find the block's speed at x = D.",
@@ -531,6 +663,7 @@
           "options": [
             "Conservation of mechanical energy",
             "Work-energy theorem (net work equals change in kinetic energy)",
+            "Newton's second law (net force equals mass times acceleration)",
             "Conservation of momentum",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
@@ -538,7 +671,8 @@
           "feedback": {
             "Conservation of mechanical energy": "Mechanical energy isn't conserved: the force is an outside push that adds energy to the block.",
             "Conservation of momentum": "Momentum isn't conserved: the force is an outside push on the block.",
-            "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and here it is given as a function of position."
+            "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and here it is given as a function of position.",
+            "Newton's second law (net force equals mass times acceleration)": "F = αx² changes with position, so the acceleration does too, and the constant-acceleration equations don't apply. Work-energy handles a changing force with ∫F dx."
           },
           "hint": "The force is given along the path, as a function of x. Which principle uses a force over a distance to find a change in speed?",
           "explanation": "A force over a distance does work, and the work-energy theorem says that work equals the block's change in kinetic energy.",
@@ -1662,6 +1796,7 @@
           "options": [
             "Conservation of mechanical energy",
             "Work-energy theorem (net work equals change in kinetic energy)",
+            "Newton's second law (net force equals mass times acceleration)",
             "Conservation of momentum",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
@@ -1669,7 +1804,8 @@
           "feedback": {
             "Conservation of mechanical energy": "Mechanical energy isn't conserved: the foam crushes and doesn't spring back, so it stores no potential energy.",
             "Conservation of momentum": "Momentum isn't conserved: the bumper is an outside force that stops the {thing}.",
-            "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and here it is given as a function of distance."
+            "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and here it is given as a function of distance.",
+            "Newton's second law (net force equals mass times acceleration)": "The foam's force grows as it squeezes, so the deceleration keeps changing and the constant-acceleration equations don't apply. Work-energy handles it with ∫F dx."
           },
           "hint": "The foam's force is given along the squeeze, as a function of x. Which principle uses a force over a distance to find a change in speed?",
           "explanation": "The foam's force acts over a distance, so it does work, and the work-energy theorem says that work takes away the {thing}'s kinetic energy.",

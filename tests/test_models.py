@@ -383,6 +383,16 @@ def test_a_work_lesson_hint_never_shows_its_own_answer() -> None:
                     )
 
 
+def test_the_work_lesson_does_not_always_start_from_the_same_principle() -> None:
+    # Decided 2026-11-29: mostly work-energy, since this is 3.2, but not always, so the
+    # first step asks you to read what is being found instead of being a giveaway.
+    answers = [p.steps[0].answer for p in work_lesson_templates()]
+    work_energy = "Work-energy theorem (net work equals change in kinetic energy)"
+
+    assert answers.count(work_energy) > len(answers) / 2
+    assert len(set(answers)) > 1
+
+
 def test_an_empty_explanation_is_refused() -> None:
     course = load_course(COURSE)
     course.problems[0].steps[0].explanation = "  "
