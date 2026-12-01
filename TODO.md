@@ -7,7 +7,7 @@
 - [ ] **T7 AI-written practice problems.** For a lesson in any subject, an AI writes creative step-by-step practice problems, and only problems that pass four automatic checks reach a student (PRD decision 16). Lesson material stays Grassroot's job. I use OpenAI on my own account; the key lives in a private `.env` file. Tests never call the real service: they use a scripted stand-in. **Done when:** AI-written problems pass every check for the physics course and for AP US History, each for under $5, and I can practice three problems of each on the page.
   - [x] T7a The course file says which skills are general (like "choose the principle"), and marks AI-written problems as generated. (done 2026-12-01)
   - [x] T7b One small interface to the AI service, with a scripted stand-in for tests, a spending limit in code, and plain messages when a setting is missing. (done 2026-12-01)
-  - [ ] T7c House rules checked by code: no hint shows its own answer, every step says why, 2 to 9 steps.
+  - [x] T7c House rules checked by code: no hint shows its own answer, every step says why, 2 to 9 steps, at least 3 options in a choice step. (done 2026-12-01)
   - [ ] T7d Blind re-solve: a second AI sees only what a student sees and must reach the stored answers.
   - [ ] T7e Quality review: an AI reviewer grades each problem against a written rubric (clear, one right answer, assumptions stated, right level, helpful hints, a real "why", different from the lesson's other problems, worth doing).
   - [ ] T7f Ideas first: the AI brainstorms many different problem ideas for a lesson, a varied set is chosen, and each is written as a problem. The AI designs the steps, including whether a "which approach?" step belongs.
