@@ -1,0 +1,219 @@
+"""The one small interface to the AI service that writes and checks practice problems (T7).
+
+Every AI call in the project goes through `ask(role, system, user, schema)`: `system`
+says what the AI is for, `user` is the request, and `schema` describes the shape of
+JSON the reply must have. The reply comes back as that JSON. Keeping it this small
+means the rest of the code never knows which service is behind it (decided 2026-11-29).
+
+Two things answer `ask`:
+
+- OpenAIClient: the real service, on my own OpenAI account. It counts what each call
+  costs and stops at a spending limit, retries when the service is briefly down, and
+  turns every failure into one plain sentence.
+- FakeAI: a scripted stand-in for tests. It never touches the network or costs money.
+
+Settings come from the environment (a private `.env` file, read by load_env_file),
+never from code, so the key is never saved in the project. `.env.example` lists them.
+
+How to read this file: see models.py. `Protocol` describes what a thing must be able
+to do, without saying how; anything with a matching `ask` and `spent_usd` will do.
+"""
+
+import json
+import os
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any, Protocol
+
+# What each AI call is for. The checks ("solve", "review") may use a different model
+# from the writing, so a second model checks the first one's work.
+ROLES = ("outline", "ideas", "choose", "write", "solve", "review")
+CHECK_ROLES = ("solve", "review")
+# Seconds to wait before each retry when the service is down or overloaded.
+RETRY_WAITS = (2, 4, 8)
+# The spending limit when GENERATE_BUDGET_USD is not set, in US dollars.
+DEFAULT_BUDGET_USD = 10.0
+
+
+class AIConfigError(RuntimeError):
+    """A setting is missing or wrong, such as the key. Nothing was spent."""
+
+
+class BudgetExceeded(RuntimeError):
+    """The spending limit for this run is reached."""
+
+
+class AIUnavailable(RuntimeError):
+    """The AI service could not be reached or gave no usable reply, even after retries."""
+
+
+class AIClient(Protocol):
+    """Anything that answers AI calls: OpenAIClient, or FakeAI in tests."""
+
+    spent_usd: float
+
+    def ask(self, role: str, system: str, user: str, schema: dict) -> dict: ...
+
+
+class FakeAI:
+    """A scripted AI for tests. `replies` gives, for each role, either a list of
+    replies (used up one per call) or a function that works out the reply from the
+    `user` text. `calls` records each (role, user) asked, in order."""
+
+    def __init__(self, replies: dict[str, list[dict] | Callable[[str], dict]]) -> None:
+        self.replies = {role: r if callable(r) else list(r) for role, r in replies.items()}
+        self.calls: list[tuple[str, str]] = []
+        self.spent_usd = 0.0
+
+    def ask(self, role: str, system: str, user: str, schema: dict) -> dict:
+        self.calls.append((role, user))
+        script = self.replies.get(role)
+        if callable(script):
+            return script(user)
+        if not script:
+            raise AssertionError(f"no reply left for role '{role}'")
+        return script.pop(0)
+
+
+class OpenAIClient:
+    """The real AI service. Roles in CHECK_ROLES use `check_model`; the rest use
+    `model`. Prices are dollars per million tokens (a token is a piece of a word),
+    taken from OpenAI's pricing page into `.env`."""
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        check_model: str,
+        budget_usd: float,
+        price_in_per_m: float,
+        price_out_per_m: float,
+    ) -> None:
+        self.api_key = api_key
+        self.model = model
+        self.check_model = check_model
+        self.budget_usd = budget_usd
+        self.price_in_per_m = price_in_per_m
+        self.price_out_per_m = price_out_per_m
+        self.spent_usd = 0.0
+        self._client: Any = None  # the library's own client, made on the first call
+        self._sleep: Callable[[float], None] = time.sleep  # tests replace this
+
+    def ask(self, role: str, system: str, user: str, schema: dict) -> dict:
+        if role not in ROLES:
+            raise ValueError(f"Unknown AI role '{role}'; the roles are {', '.join(ROLES)}.")
+        if self.spent_usd >= self.budget_usd:
+            raise BudgetExceeded(self._budget_sentence())
+        import openai  # here, not at the top, so nothing needs the library until a real call
+
+        if self._client is None:
+            # The library's own retries are off: this class retries, so it can count them.
+            self._client = openai.OpenAI(api_key=self.api_key, max_retries=0)
+        model = self.check_model if role in CHECK_ROLES else self.model
+        problem = ""
+        for wait in (*RETRY_WAITS, None):  # None: the last try, with no retry after it
+            try:
+                response = self._client.responses.create(
+                    model=model,
+                    instructions=system,
+                    input=user,
+                    text={
+                        "format": {
+                            "type": "json_schema",
+                            "name": role,
+                            "schema": schema,
+                            "strict": True,
+                        }
+                    },
+                    store=False,  # OpenAI keeps no copy of the conversation
+                )
+            except openai.AuthenticationError as error:
+                raise AIConfigError(
+                    "OpenAI refused the key in OPENAI_API_KEY: check it in the .env file."
+                ) from error
+            except (openai.NotFoundError, openai.PermissionDeniedError) as error:
+                raise AIConfigError(
+                    f"OpenAI has no model '{model}' for this key: check OPENAI_MODEL and "
+                    "OPENAI_CHECK_MODEL in the .env file."
+                ) from error
+            except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError):
+                problem = "OpenAI could not be reached or was overloaded"
+            except openai.APIStatusError as error:
+                raise AIUnavailable(
+                    f"OpenAI refused the request ({error.status_code}): {error.message}"
+                ) from error
+            else:
+                self._charge(response.usage.input_tokens, response.usage.output_tokens)
+                try:
+                    reply = json.loads(response.output_text)
+                except (json.JSONDecodeError, TypeError):
+                    problem = "OpenAI's reply could not be read"
+                else:
+                    if isinstance(reply, dict):
+                        return reply
+                    problem = "OpenAI's reply was not in the asked-for shape"
+            if wait is not None:
+                self._sleep(wait)
+        raise AIUnavailable(f"{problem}, {len(RETRY_WAITS) + 1} times in a row. Try again later.")
+
+    def _charge(self, tokens_in: int, tokens_out: int) -> None:
+        """Add one call's cost to `spent_usd`; past the budget, stop the run."""
+        self.spent_usd += (
+            tokens_in * self.price_in_per_m + tokens_out * self.price_out_per_m
+        ) / 1_000_000
+        if self.spent_usd > self.budget_usd:
+            raise BudgetExceeded(self._budget_sentence())
+
+    def _budget_sentence(self) -> str:
+        return (
+            f"The spending budget of ${self.budget_usd:.2f} is used up "
+            f"(${self.spent_usd:.2f} spent); raise GENERATE_BUDGET_USD to go on."
+        )
+
+
+def client_from_env(env: Mapping[str, str] = os.environ) -> OpenAIClient:
+    """An OpenAIClient from the settings in `env` (see .env.example). A missing or
+    wrong setting stops here with one plain sentence naming it, before anything is
+    spent."""
+
+    def required(name: str) -> str:
+        value = env.get(name, "").strip()
+        if not value:
+            raise AIConfigError(f"{name} is missing: set it in the .env file (see .env.example).")
+        return value
+
+    def amount(name: str, value: str) -> float:
+        try:
+            number = float(value)
+        except ValueError:
+            number = -1.0
+        if number < 0:
+            raise AIConfigError(f"{name} must be a number of dollars, like 2.5; it is '{value}'.")
+        return number
+
+    api_key = required("OPENAI_API_KEY")
+    model = required("OPENAI_MODEL")
+    price_in = amount("OPENAI_PRICE_IN_PER_M", required("OPENAI_PRICE_IN_PER_M"))
+    price_out = amount("OPENAI_PRICE_OUT_PER_M", required("OPENAI_PRICE_OUT_PER_M"))
+    check_model = env.get("OPENAI_CHECK_MODEL", "").strip() or model
+    budget_text = env.get("GENERATE_BUDGET_USD", "").strip() or str(DEFAULT_BUDGET_USD)
+    budget = amount("GENERATE_BUDGET_USD", budget_text)
+    return OpenAIClient(api_key, model, check_model, budget, price_in, price_out)
+
+
+def load_env_file(path: str | Path = ".env") -> None:
+    """Read NAME=value lines from `path` into the environment. A setting already in
+    the environment wins; blank lines and lines starting with # are skipped; a missing
+    file does nothing (the settings may come from the shell instead)."""
+    path = Path(path)
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name, value = name.strip(), value.strip().strip("\"'")
+        if name not in os.environ:
+            os.environ[name] = value
