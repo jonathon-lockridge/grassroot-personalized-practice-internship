@@ -48,8 +48,8 @@ START = datetime(2026, 1, 5, 16, 0, tzinfo=UTC)
 
 
 def tiny_course() -> Course:
-    """Three skills: "a", "b" (needs "a") and "c", and five problems of number
-    steps. Every problem starts with a step on "a", so "a" is in every problem."""
+    """Three skills: "a" (general), "b" (needs "a") and "c", and five problems of
+    number steps. Every problem starts with a step on "a", like a "which idea?" step."""
     problems = {
         "p1": (1, ["a", "a"]),
         "p2": (1, ["a", "c"]),
@@ -61,7 +61,7 @@ def tiny_course() -> Course:
         id="tiny",
         title="Tiny course",
         skills=[
-            Skill(id="a", name="Skill a"),
+            Skill(id="a", name="Skill a", general=True),
             Skill(id="b", name="Skill b", prerequisites=["a"]),
             Skill(id="c", name="Skill c"),
         ],
@@ -220,7 +220,7 @@ def test_the_batch_checks_catch_each_broken_rule():
     course = tiny_course()
     assert _batch_faults(course, [pick("p2", "c"), pick("p3", "b")]) == []
     assert "empty" in _batch_faults(course, [])[0]
-    assert "every problem" in _batch_faults(course, [pick("p1", "a")])[0]
+    assert "general" in _batch_faults(course, [pick("p1", "a")])[0]
     assert "not in the course" in _batch_faults(course, [pick("nope", "c")])[0]
     many = [pick("p2", "c"), pick("p3", "b"), pick("p4", "x"), pick("p5", "y")]
     assert any("more than" in fault for fault in _batch_faults(course, many))
@@ -299,7 +299,7 @@ def test_the_report_names_every_order_and_student_type():
 def test_the_all_correct_scenario_lists_when_each_skill_was_first_targeted():
     course = tiny_course()
     scenario = run_scenario(course, wrong_skills=set(), rounds=10, start=START)
-    # "a" is in every problem, so the engine never targets it.
+    # "a" is general, so the engine never targets it.
     assert "a" not in scenario.first_targeted
     assert set(scenario.first_targeted) | set(scenario.never_targeted) == {"b", "c"}
 

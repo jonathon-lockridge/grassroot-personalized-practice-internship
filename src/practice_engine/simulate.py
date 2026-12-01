@@ -52,7 +52,7 @@ import numpy as np
 from practice_engine.mastery import new_mastery_state, update_mastery
 from practice_engine.models import Course, MasteryState, Step, StepAnswer, load_course
 from practice_engine.selection import MAX_BATCH_SKILLS, Pick, next_problems
-from practice_engine.selection import _skills_in_every_problem as skills_in_every_problem
+from practice_engine.selection import _general as general_skills
 
 # A policy is anything that is given (course, mastery state, answers so far, time now)
 # and gives back the ids of the next problems to do, in order. It never gets the student.
@@ -247,7 +247,7 @@ def make_random_policy(seed: int) -> Policy:
 def expert_order(course: Course) -> list[str]:
     """Every problem id once, in a fixed teacher's order: skills in course order with
     each skill's prerequisites first, and each problem placed at the latest skill it
-    uses (leaving out a skill every problem has), easy before hard."""
+    uses (leaving out a general skill), easy before hard."""
     skill_order: list[str] = []
     prerequisites = {skill.id: skill.prerequisites for skill in course.skills}
 
@@ -261,11 +261,11 @@ def expert_order(course: Course) -> list[str]:
 
     for skill in course.skills:
         place(skill.id)
-    everywhere = skills_in_every_problem(course)
+    general = general_skills(course)
 
     def latest_skill(index: int) -> int:
         skills = {step.skill for step in course.problems[index].steps}
-        skills = (skills - everywhere) or skills
+        skills = (skills - general) or skills
         return max(skill_order.index(skill_id) for skill_id in skills)
 
     indexes = sorted(
@@ -292,8 +292,8 @@ def _batch_faults(course: Course, picks: list[Pick]) -> list[str]:
     targets = {pick.target_skill for pick in picks}
     if len(targets) > MAX_BATCH_SKILLS:
         faults.append(f"the batch targets {len(targets)} skills, more than {MAX_BATCH_SKILLS}")
-    for skill_id in targets & skills_in_every_problem(course):
-        faults.append(f"a pick targets '{skill_id}', which every problem already practices")
+    for skill_id in targets & general_skills(course):
+        faults.append(f"a pick targets '{skill_id}', which is a general skill")
     problem_ids = {problem.id for problem in course.problems}
     for pick in picks:
         if pick.problem_id not in problem_ids:
@@ -318,7 +318,7 @@ class RunResult:
     # Skill id -> steps answered when the student first truly knew it (0: from the start).
     steps_to_known: dict[str, int] = field(default_factory=dict)
     # Of the steps before every skill was known: how many, and how many of those were
-    # on a skill the student already truly knew (leaving out a skill every problem has).
+    # on a skill the student already truly knew (leaving out a general skill).
     counted_steps: int = 0
     over_practice: int = 0
     batches: list[list[str]] = field(default_factory=list)  # each batch's problem ids
@@ -341,7 +341,7 @@ def run_student(
     state = new_mastery_state(course, "sim")
     history: list[StepAnswer] = []
     problems = {problem.id: problem for problem in course.problems}
-    everywhere = skills_in_every_problem(course)
+    general = general_skills(course)
     last_done: dict[str, datetime] = {}  # problem id -> when it was last done
     now, problems_today, day = start, 0, 0
 
@@ -377,7 +377,7 @@ def run_student(
             for position, step in enumerate(problem.steps, start=1):
                 if result.steps_to_all_known is None:
                     result.counted_steps += 1
-                    if step.skill not in everywhere and student.knows(step.skill, now):
+                    if step.skill not in general and student.knows(step.skill, now):
                         result.over_practice += 1
                 answer = StepAnswer(
                     nickname=state.nickname,
@@ -521,13 +521,13 @@ def _head_to_head(engine: list[RunResult], other: list[RunResult]) -> tuple[int,
 
 def _batch_checks(course: Course, runs: list[RunResult]) -> tuple[float, float, float, int]:
     """Four checks over every batch of `runs`: how many skills were started in the first
-    NEW_SKILL_WINDOW problems (not counting a skill every problem has); the share of
+    NEW_SKILL_WINDOW problems (not counting a general skill); the share of
     batches whose problems start with 2 or more different first-step answers (different
     principles); the share of picks that
     repeat a problem from the last day; and the longest run of the same first pick.
     The principles check assumes a problem's first step is its "which principle?" step."""
     problems = {problem.id: problem for problem in course.problems}
-    everywhere = skills_in_every_problem(course)
+    general = general_skills(course)
     started_counts, mixed, multi, repeats, picks, longest = [], 0, 0, 0, 0, 0
     for run in runs:
         order = [problem_id for batch in run.batches for problem_id in batch]
@@ -535,7 +535,7 @@ def _batch_checks(course: Course, runs: list[RunResult]) -> tuple[float, float, 
             step.skill
             for problem_id in order[:NEW_SKILL_WINDOW]
             for step in problems[problem_id].steps
-        } - everywhere
+        } - general
         started_counts.append(len(started))
         for batch in run.batches:
             if len(batch) >= 2:
@@ -595,8 +595,8 @@ def run_scenario(
     first_targeted: dict[str, int] = {}
     for number, pick in enumerate(all_picks, start=1):
         first_targeted.setdefault(pick.target_skill, number)
-    everywhere = skills_in_every_problem(course)
-    never = [s.id for s in course.skills if s.id not in first_targeted and s.id not in everywhere]
+    general = general_skills(course)
+    never = [s.id for s in course.skills if s.id not in first_targeted and s.id not in general]
     first_picks = [batch[0] for batch in run.batches]
     return ScenarioResult(first_picks, first_targeted, never, _longest_run(first_picks))
 
@@ -613,9 +613,9 @@ def format_scenarios(course: Course, rounds: int) -> str:
     lines.append("")
     lines.append(f"Scenario: a student who always gets one skill wrong ({rounds} batches)")
     lines.append(f"  {'Skill always wrong':<32}{'Same first pick':>16}{'Never targeted':>16}")
-    everywhere = skills_in_every_problem(course)
+    general = general_skills(course)
     for skill in course.skills:
-        if skill.id in everywhere:
+        if skill.id in general:
             continue
         wrong = run_scenario(course, {skill.id}, rounds)
         lines.append(
@@ -655,7 +655,7 @@ def main(argv: list[str] | None = None) -> None:
     print("steps, before finishing, spent on a skill the student already knew.")
     print("Known @N: average true knowledge after N steps (only students who got that far).")
     print(f"Started in {NEW_SKILL_WINDOW}: skills begun in the first {NEW_SKILL_WINDOW} problems,")
-    print("out of the skills not in every problem.")
+    print("out of the skills that are not general.")
     print("Repeats <24h: each simulated day starts at the same clock time, so yesterday's")
     print("problems are just under 24 hours old and the engine's 24-hour rule still blocks them.")
     print()

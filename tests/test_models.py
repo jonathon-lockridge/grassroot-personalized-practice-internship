@@ -14,6 +14,7 @@ from practice_engine.models import (
     Course,
     NumberRange,
     fill_problem,
+    general_skills,
     is_template,
     load_course,
     validate_course,
@@ -273,6 +274,30 @@ def test_physics_course_lessons_follow_the_curriculum() -> None:
     assert lesson_of["gravitational_energy"].startswith("6.6")
     assert lesson_of["center_of_mass"].startswith("2.1")
     assert all(lesson.notes for unit in course.units for lesson in unit.lessons)
+
+
+# General skills (decided 2026-11-29): the course file says which skills are
+# practiced across lessons, instead of the engine counting which are in every problem.
+
+
+def test_a_general_skill_needs_no_lesson() -> None:
+    course = load_course(REAL_COURSE)
+
+    assert general_skills(course) == {"choose_principle"}
+    assert validate_course(course) == []
+
+
+def test_an_ordinary_skill_outside_every_lesson_is_refused() -> None:
+    course = load_course(REAL_COURSE)
+    next(s for s in course.skills if s.id == "choose_principle").general = False
+
+    assert any("choose_principle" in c for c in validate_course(course))
+
+
+def test_a_problem_written_by_hand_is_not_marked_generated() -> None:
+    course = load_course(REAL_COURSE)
+
+    assert not any(problem.generated for problem in course.problems)
 
 
 def test_a_course_without_units_is_still_sound() -> None:

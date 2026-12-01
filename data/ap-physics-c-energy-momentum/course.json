@@ -5,7 +5,8 @@
     {
       "id": "choose_principle",
       "name": "Choose the principle that fits the question: energy, work and friction, momentum or impulse",
-      "prerequisites": []
+      "prerequisites": [],
+      "general": true
     },
     {
       "id": "newtons_laws",

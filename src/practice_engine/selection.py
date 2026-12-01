@@ -35,7 +35,7 @@ The rules, most important first:
    a later step of it, minutes after the feedback, shows short-term memory. If the
    skill builds on a skill that is not ready yet, practice that earlier skill
    instead, and say so. If the missed
-   step's skill is in every problem (see "Throughout"), practice the skill rule 3 or
+   step's skill is general (see "Throughout"), practice the skill rule 3 or
    5 would pick first instead, and say so; this comes after the other follow-ups, so
    it never takes a skill that has a follow-up of its own. (rule "follow_up")
    Stuck: if a skill has had many first tries and its number is still low, more of
@@ -59,10 +59,11 @@ Mixing, so a batch always moves forward (decided 2026-11-22):
 
 Throughout:
 
-- A skill used by every problem of the course (such as a "which idea fits?" first
-  step) gets practiced whatever is picked, so no problem is ever picked because of
-  it: no rule targets it. Its mastery is still tracked as usual. This only applies
-  when the course has more than one problem and at least one other skill.
+- A general skill (marked in the course file, such as a "which idea fits?" step)
+  gets practiced across lessons whatever is picked, so no problem is ever picked
+  because of it: no rule targets it. Its mastery is still tracked as usual. This only
+  applies when the problems also use a skill that is not general (decided
+  2026-11-29; before, the engine counted the skills in every problem).
 - A skill is "ready" only when every skill it builds on is known well enough. A
   skill that is not ready is not picked by rules 3 and 5. A course with no
   prerequisites at all switches this off.
@@ -183,7 +184,14 @@ from practice_engine.mastery import (
     step_table,
     update_mastery,
 )
-from practice_engine.models import Course, MasteryState, Problem, StepAnswer, is_template
+from practice_engine.models import (
+    Course,
+    MasteryState,
+    Problem,
+    StepAnswer,
+    general_skills,
+    is_template,
+)
 
 # The numbers behind the rules, set by hand. T6's simulated students are where we test them.
 
@@ -489,14 +497,14 @@ def next_problem(
     the student has not met. Stops with a ValueError as next_problems does."""
     history, skill_of_step = _own_history(course, state, history, now)
     if focus is not None:
-        # A lesson of only skills used everywhere keeps them; otherwise they go.
-        focus = set(focus) - _skills_in_every_problem(course) or set(focus)
+        # A lesson of only general skills keeps them; otherwise they go.
+        focus = set(focus) - _general(course) or set(focus)
     if not history:
         picks = _starting_check(course, state, 1, focus)
         return picks[0] if picks else None
     selector = _Selector(course, state, history, now, skill_of_step, focus)
     if taught is not None:
-        selector.taught = set(taught) | selector.everywhere
+        selector.taught = set(taught) | selector.general
 
     def on_lesson(target: _Target) -> bool:
         return focus is None or target.skill in focus
@@ -542,12 +550,11 @@ def next_problem(
 
 def _lesson_run(course: Course, history: list[StepAnswer], focus: set[str]) -> int:
     """How many of the student's latest problems in a row were only on `focus`: every
-    step on a lesson skill (or a skill used everywhere). A problem that also has a step
+    step on a lesson skill (or a general skill). A problem that also has a step
     on an earlier skill already practiced that skill, so it ends the run."""
-    everywhere = _skills_in_every_problem(course)
+    general = _general(course)
     skills_of = {
-        problem.id: {step.skill for step in problem.steps} - everywhere
-        for problem in course.problems
+        problem.id: {step.skill for step in problem.steps} - general for problem in course.problems
     }
     latest_first: list[str] = []  # problem ids, most recently answered first, once each
     for answer in sorted(history, key=lambda answer: answer.answered_at, reverse=True):
@@ -577,14 +584,14 @@ def _starting_check(
     and only the lesson's skills are covered: the check is on what was just taught.
     """
     starting_skills = {skill.id for skill in course.skills if not skill.prerequisites}
-    # A skill in every problem gets checked anyway, so it counts as covered from the start.
-    covered: set[str] = _skills_in_every_problem(course)
+    # A general skill gets checked anyway, so it counts as covered from the start.
+    covered: set[str] = _general(course)
     if focus:
         starting_skills &= focus
         # Skills outside the lesson count as covered, so only the lesson's are sought.
         covered |= {skill.id for skill in course.skills if skill.id not in focus}
         if focus <= covered:
-            covered -= focus  # a lesson of only "everywhere" skills: check those
+            covered -= focus  # a lesson of only general skills: check those
     picks: list[Pick] = []
     while len(picks) < count:
         best: Problem | None = None
@@ -651,8 +658,8 @@ class _Selector:
             skill.id: state.mastery.get(skill.id, START_MASTERY) for skill in course.skills
         }
         self.prerequisites_of = {skill.id: skill.prerequisites for skill in course.skills}
-        # Skills practiced by every problem: tracked, but never a reason to pick a problem.
-        self.everywhere = _skills_in_every_problem(course)
+        # General skills: tracked, but never a reason to pick a problem.
+        self.general = _general(course)
         # The ready rule switches off when no skill lists any prerequisite.
         self.uses_prerequisites = any(skill.prerequisites for skill in course.skills)
         # Only first tries are evidence, oldest first.
@@ -766,9 +773,9 @@ class _Selector:
     def follow_ups(self) -> list[_Target]:
         """Rule 2: one target per skill on the watch list, newest miss first."""
         watched = self.watch_list()
-        # A skill in every problem goes last, so its follow-up (on another skill) never
+        # A general skill goes last, so its follow-up (on another skill) never
         # takes the place of that other skill's own follow-up. sorted() keeps newest first.
-        watched = sorted(watched, key=lambda item: self.skill_of(item[0]) in self.everywhere)
+        watched = sorted(watched, key=lambda item: self.skill_of(item[0]) in self.general)
         targets: list[_Target] = []
         for answer, rights_since in watched:
             if self.resting(answer, rights_since):
@@ -795,7 +802,7 @@ class _Selector:
             f"you {what} step {answer.step_position} of {title} "
             f"({_skill_name(self.course, missed_skill)})"
         )
-        if missed_skill in self.everywhere:
+        if missed_skill in self.general:
             # Every problem practices this skill anyway, so work on another one: the
             # first that rule 3 (weakest first) or rule 5 would pick and that no other
             # follow-up has.
@@ -830,7 +837,7 @@ class _Selector:
                 easiest=stuck.easiest,
             )
         # If the missed skill is not ready, step down to its weakest unready prerequisite,
-        # and again if that one is not ready either. A skill in every problem is never
+        # and again if that one is not ready either. A general skill is never
         # stepped down to. `seen` stops a broken course with a loop of prerequisites
         # from going round forever.
         target = missed_skill
@@ -839,7 +846,7 @@ class _Selector:
             unready = [
                 p
                 for p in self.prerequisites_of[target]
-                if self.mastery[p] < READY_MASTERY and p not in self.everywhere
+                if self.mastery[p] < READY_MASTERY and p not in self.general
             ]
             if not unready:
                 break
@@ -878,7 +885,7 @@ class _Selector:
         not_mastered = [
             p
             for p in self.prerequisites_of[skill_id]
-            if not self.mastered[p] and p not in self.everywhere
+            if not self.mastered[p] and p not in self.general
         ]
         if not_mastered:
             weakest = min(not_mastered, key=lambda p: self.mastery[p])  # first wins ties
@@ -905,7 +912,7 @@ class _Selector:
             if self.tries_of[skill.id]
             and not self.mastered[skill.id]
             and self.can_start(skill.id)
-            and skill.id not in self.everywhere
+            and skill.id not in self.general
         ]
         # sorted() keeps course order among skills with the same mastery.
         skills = sorted(skills, key=lambda skill_id: self.mastery[skill_id])
@@ -928,7 +935,7 @@ class _Selector:
         """Rule 4: mastered skills whose review gap has passed, most overdue first."""
         due = []  # (how far past due, skill id, when it was mastered)
         for skill in self.course.skills:
-            if not self.mastered[skill.id] or skill.id in self.everywhere:
+            if not self.mastered[skill.id] or skill.id in self.general:
                 continue
             schedule = self._review_schedule(skill.id)
             if schedule is None:
@@ -1013,14 +1020,14 @@ class _Selector:
             for skill in self.course.skills
             if not self.tries_of[skill.id]
             and self.can_start(skill.id)
-            and skill.id not in self.everywhere
+            and skill.id not in self.general
         ]
 
     def any_skill(self) -> list[_Target]:
         """The last loosening: every skill, ready ones first, then weakest first."""
         # Sort by "not ready" (False comes before True), then by mastery.
         skills = sorted(
-            (skill.id for skill in self.course.skills if skill.id not in self.everywhere),
+            (skill.id for skill in self.course.skills if skill.id not in self.general),
             key=lambda skill_id: (not self.can_start(skill_id), self.mastery[skill_id]),
         )
         targets = []
@@ -1043,9 +1050,9 @@ class _Selector:
         1 minus the mastery of its skill, averaged over the steps. A step on a skill that
         is not ready (and is not the target skill) counts as 0: the student cannot yet
         build it, so it is not learning time but a step they will most likely get wrong.
-        A skill in every problem is left out (every problem has it, so it tells problems
-        nothing apart), unless the problem has nothing else."""
-        steps = [step for step in problem.steps if step.skill not in self.everywhere]
+        A general skill is left out (it is practiced across problems, so it tells
+        problems nothing apart), unless the problem has nothing else."""
+        steps = [step for step in problem.steps if step.skill not in self.general]
         steps = steps or problem.steps
         left = sum(
             1 - self.mastery[step.skill]
@@ -1183,19 +1190,15 @@ def _predicted_share(state: MasteryState, problem: Problem) -> float:
     return sum(chances) / len(chances)
 
 
-def _skills_in_every_problem(course: Course) -> set[str]:
-    """The skills that every problem of the course has a step on.
+def _general(course: Course) -> set[str]:
+    """The general skills the engine never targets (see "Throughout").
 
-    Empty when the course has one problem or none (then "every problem" means
-    nothing special), or when these are all the skills the problems use (leaving
-    them out would leave nothing to pick).
+    Empty when the problems use only general skills: leaving them out would leave
+    nothing to pick.
     """
-    if len(course.problems) < 2:
-        return set()
-    skill_sets = [{step.skill for step in problem.steps} for problem in course.problems]
-    everywhere = set.intersection(*skill_sets)  # the skills found in every set
-    all_used = set.union(*skill_sets)  # the skills found in any set
-    return everywhere if everywhere != all_used else set()
+    general = general_skills(course)
+    used = {step.skill for problem in course.problems for step in problem.steps}
+    return general if used - general else set()
 
 
 def skill_families(course: Course) -> dict[str, set[str]]:
@@ -1203,19 +1206,19 @@ def skill_families(course: Course) -> dict[str, set[str]]:
     directly or through other skills (a skill with none is its own family).
 
     Worked out from the prerequisites alone, so it knows nothing about the subject.
-    A skill in every problem belongs to no family and is no other skill's root (it is
+    A general skill belongs to no family and is no other skill's root (it is
     practiced whatever is picked). Every family is empty when no skill lists any
     prerequisite: then there is nothing to tell topics apart by, and the mixing
     tiebreak does nothing.
     """
     if not any(skill.prerequisites for skill in course.skills):
         return {skill.id: set() for skill in course.skills}
-    everywhere = _skills_in_every_problem(course)
+    general = _general(course)
     prerequisites_of = {skill.id: skill.prerequisites for skill in course.skills}
 
     def roots(skill_id: str, seen: set[str]) -> set[str]:
         # `seen` stops a broken course with a loop of prerequisites from going round forever.
-        below = [p for p in prerequisites_of.get(skill_id, []) if p not in everywhere | seen]
+        below = [p for p in prerequisites_of.get(skill_id, []) if p not in general | seen]
         if not below:
             return {skill_id}
         found: set[str] = set()
@@ -1224,7 +1227,7 @@ def skill_families(course: Course) -> dict[str, set[str]]:
         return found
 
     return {
-        skill.id: set() if skill.id in everywhere else roots(skill.id, set())
+        skill.id: set() if skill.id in general else roots(skill.id, set())
         for skill in course.skills
     }
 

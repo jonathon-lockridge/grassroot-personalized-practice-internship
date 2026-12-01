@@ -57,8 +57,11 @@ LAST_WEEK = NOW - timedelta(days=7)
 KNOWN = MASTERED + 0.02  # a mastery number high enough to count as mastered
 
 
-def tiny_course(skills: dict[str, list[str]], problems: list[tuple]) -> Course:
-    """A small course: `skills` is skill id -> prerequisites; each problem is
+def tiny_course(
+    skills: dict[str, list[str]], problems: list[tuple], general: set[str] = frozenset()
+) -> Course:
+    """A small course: `skills` is skill id -> prerequisites, and the skills in
+    `general` are marked general; each problem is
     (id, difficulty, the skill of each step), with an optional fourth item: the
     answer of a choice first step (options "X" and "Y"). Other steps are number steps.
     A problem's title is "Problem <id>"; a skill's name is "Skill <id>"."""
@@ -92,7 +95,12 @@ def tiny_course(skills: dict[str, list[str]], problems: list[tuple]) -> Course:
         id="tiny",
         title="Tiny course",
         skills=[
-            Skill(id=skill_id, name=f"Skill {skill_id}", prerequisites=prerequisites)
+            Skill(
+                id=skill_id,
+                name=f"Skill {skill_id}",
+                prerequisites=prerequisites,
+                general=skill_id in general,
+            )
             for skill_id, prerequisites in skills.items()
         ],
         problems=built,
@@ -140,8 +148,9 @@ def streak(problem_id: str, when: datetime) -> list[StepAnswer]:
 
 
 # A problem on a skill of its own. Added to a tiny course whose problems all share a
-# skill, it stops that skill from counting as "used by every problem", which no rule
-# ever targets (see the tests near the end).
+# skill, it once stopped that skill from counting as "used by every problem"; since
+# general skills are marked in the course file (2026-11-29), it only keeps these
+# tests' courses as they were.
 OTHER_PROBLEM = ("p_other", 1, ["other"])
 
 # An old, right answer: enough history that the student is not new, but it blocks
@@ -878,9 +887,10 @@ def test_count_above_the_skill_cap_can_give_fewer_picks() -> None:
     assert ids(picks) == ["a1", "b1", "c1"]
 
 
-# A skill used by every problem is never a target.
+# A general skill is never a target.
 
-# "pick" is the first step of every problem, like the real course's choose_principle.
+# "pick" is general and the first step of every problem, like the real course's
+# choose_principle.
 EVERY_SKILLS = {"pick": [], "a": [], "b": []}
 EVERY_PROBLEMS = [
     ("p1", 1, ["pick", "a"]),
@@ -891,7 +901,7 @@ EVERY_PROBLEMS = [
 
 
 def test_skill_in_every_problem_is_not_the_starting_check_target() -> None:
-    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS)
+    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS, {"pick"})
 
     picks = next_problems(course, state({}), [], NOW)
 
@@ -899,7 +909,7 @@ def test_skill_in_every_problem_is_not_the_starting_check_target() -> None:
 
 
 def test_a_miss_on_the_skill_in_every_problem_follows_up_on_another_skill() -> None:
-    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS)
+    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS, {"pick"})
     # Step 1 (pick) missed, step 2 (a) right. pick is now the weakest skill.
     history = [answer("p1", 1, False), answer("p1", 2, True)]
     mastery = {"pick": 0.05, "a": 0.4, "b": 0.1}
@@ -920,7 +930,7 @@ def test_a_miss_on_the_skill_in_every_problem_follows_up_on_another_skill() -> N
 
 
 def test_skill_in_every_problem_is_never_a_target_but_is_still_practiced() -> None:
-    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS)
+    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS, {"pick"})
     scenarios = [
         # pick tried and weak (would be partway, weakest first)
         ([answer("p1", 1, True, LAST_WEEK)], {"pick": 0.2, "a": 0.1, "b": 0.1}),
@@ -939,11 +949,12 @@ def test_skill_in_every_problem_is_never_a_target_but_is_still_practiced() -> No
 
 
 def test_skill_in_every_problem_is_never_stepped_back_to() -> None:
-    # b builds on pick, and pick is in every problem, so neither the stuck rule nor
-    # the step down to a prerequisite that is not ready may move to pick.
+    # b builds on pick, and pick is general, so neither the stuck rule nor the step
+    # down to a prerequisite that is not ready may move to pick.
     course = tiny_course(
         {"pick": [], "b": ["pick"], "c": []},
         [("p1", 1, ["pick", "b"]), ("p2", 1, ["pick", "b"]), ("p3", 1, ["pick", "c"])],
+        {"pick"},
     )
     mastery = {"pick": 0.3, "b": 0.3}  # pick is below ready and not mastered
     missed_b = [
@@ -959,10 +970,12 @@ def test_skill_in_every_problem_is_never_stepped_back_to() -> None:
     assert not_stuck[0].reason.endswith("so this problem practices that skill again.")
 
 
-def test_skill_in_every_problem_is_still_a_target_when_it_is_the_only_skill_used() -> None:
-    # One problem, or problems that all use the same skills: nothing else to pick for.
-    single = tiny_course({"a": [], "b": []}, [("p1", 1, ["a", "b"])])
-    shared = tiny_course({"a": [], "b": []}, [("p1", 1, ["a", "b"]), ("p2", 1, ["b", "a"])])
+def test_general_skills_are_still_targets_when_they_are_the_only_skills_used() -> None:
+    # Problems that use only general skills: nothing else to pick for.
+    single = tiny_course({"a": [], "b": []}, [("p1", 1, ["a", "b"])], {"a", "b"})
+    shared = tiny_course(
+        {"a": [], "b": []}, [("p1", 1, ["a", "b"]), ("p2", 1, ["b", "a"])], {"a", "b"}
+    )
 
     assert skills_of(next_problems(single, state({}), [], NOW)) == ["a"]
     assert "a" in skills_of(next_problems(shared, state({}), [], NOW))
@@ -1010,8 +1023,7 @@ def test_real_course_starting_check() -> None:
     picks = next_problems(course, new_mastery_state(course, "sam"), [], NOW)
 
     assert ids(picks) == ["box_slides_to_stop", "push_cart", "bat_hits_ball"]
-    # choose_principle is the first step of every problem, so the check is never
-    # aimed at it.
+    # choose_principle is general, so the check is never aimed at it.
     assert skills_of(picks) == ["newtons_laws", "work_constant_force", "momentum_impulse"]
 
 
@@ -1105,6 +1117,20 @@ def test_real_course_never_targets_choose_principle() -> None:
         next_problems(course, new_mastery_state(course, "sam"), everything, NOW),
     ):
         assert "choose_principle" not in skills_of(later)
+
+
+def test_a_general_skill_is_never_the_target_even_if_some_problems_skip_it() -> None:
+    # AI-written problems won't all start with "choose the principle" (decided
+    # 2026-11-29), so the course file marks it general instead of it being counted.
+    course = load_course(COURSE)
+    course.problems[0].steps = [
+        s for s in course.problems[0].steps if s.skill != "choose_principle"
+    ]
+    state = new_mastery_state(course, "kiwi")
+
+    picks = next_problems(course, state, [], NOW)
+
+    assert all(pick.target_skill != "choose_principle" for pick in picks)
 
 
 def test_real_course_new_student_is_not_given_a_hard_problem_first() -> None:
@@ -1295,7 +1321,7 @@ def test_a_course_of_only_missed_skills_still_mixes_and_is_never_empty() -> None
 
 
 def test_a_miss_on_the_skill_in_every_problem_keeps_an_older_miss_its_own_follow_up() -> None:
-    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS)
+    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS, {"pick"})
     earlier = NOW - timedelta(hours=1)
     # First: step 2 of p1 (a) missed. Then: step 1 of p2 (pick) missed, step 2 (b) right.
     history = [
@@ -1319,7 +1345,7 @@ def test_a_miss_on_the_skill_in_every_problem_keeps_an_older_miss_its_own_follow
 
 
 def test_a_hint_on_the_skill_in_every_problem_is_named_in_the_reason() -> None:
-    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS)
+    course = tiny_course(EVERY_SKILLS, EVERY_PROBLEMS, {"pick"})
     history = [answer("p1", 1, True, hints_used=1), answer("p1", 2, True)]
     mastery = {"pick": 0.3, "a": 0.4, "b": 0.1}
 
@@ -1687,6 +1713,7 @@ def test_a_skills_family_is_the_root_skills_it_builds_on() -> None:
     course = tiny_course(
         {"pick": [], "r1": [], "r2": [], "a": ["r1"], "b": ["a"], "c": ["a", "r2"], "d": ["pick"]},
         [("p1", 1, ["pick", "r1", "a", "b"]), ("p2", 1, ["pick", "r2", "c", "d"])],
+        {"pick"},
     )
 
     families = skill_families(course)
@@ -1695,7 +1722,7 @@ def test_a_skills_family_is_the_root_skills_it_builds_on() -> None:
     assert families["a"] == {"r1"}
     assert families["b"] == {"r1"}
     assert families["c"] == {"r1", "r2"}
-    # pick is in every problem, so it belongs to no family and is no one's root: d,
+    # pick is general, so it belongs to no family and is no one's root: d,
     # which builds only on pick, is a family of its own.
     assert families["pick"] == set()
     assert families["d"] == {"d"}
@@ -1831,8 +1858,8 @@ def test_more_left_to_learn_does_not_beat_the_24_hour_rule() -> None:
     assert ids(picks) == ["p_a_hi"]
 
 
-def test_left_to_learn_leaves_out_a_skill_in_every_problem() -> None:
-    # c is in every problem and still at 0, so counting it would favour the problem
+def test_left_to_learn_leaves_out_a_general_skill() -> None:
+    # c is general and still at 0, so counting it would favour the problem
     # with the most c steps. Leaving it out, both problems have the same left to
     # learn (a at 0.4 and hi at 0 per step), and the success target decides:
     # p_short (0.55) is closer to it than p_many_c (0.41).
@@ -1844,6 +1871,7 @@ def test_left_to_learn_leaves_out_a_skill_in_every_problem() -> None:
             ("p_old", 1, ["c", "a"]),
             ("p_other", 1, ["c", "other"]),
         ],
+        {"c"},
     )
     history = [answer("p_old", 2, True, LAST_WEEK)]  # a tried once, in a seen problem
 

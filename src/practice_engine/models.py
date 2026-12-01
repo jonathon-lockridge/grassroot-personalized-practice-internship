@@ -26,6 +26,7 @@ This file describes those shapes and offers these helpers:
 - is_template(problem) and fill_problem(problem, variant): whether a problem's
   numbers change, and the problem with its numbers filled in for one variant (a
   whole number that picks the numbers; the same variant always gives the same ones).
+- general_skills(course): the ids of the skills the course marks as general.
 
 How to read this file: `name: str` means the field holds text, `int` a whole
 number, `float` a number with a decimal point, `list[str]` a list of texts,
@@ -91,6 +92,11 @@ class Skill(CourseShape):
     name: str
     # A skill may leave prerequisites out of the file; it then counts as an empty list.
     prerequisites: list[str] = []
+    # A general skill, such as "choose the principle", is practiced across lessons: it
+    # needs no lesson, and the engine tracks it but never picks a problem for it.
+    # The course file says so, because AI-written problems won't all have a step on
+    # it, so counting the problems that do can't find it (decided 2026-11-29).
+    general: bool = False
 
 
 class Step(CourseShape):
@@ -175,14 +181,17 @@ class Problem(CourseShape):
     # Values worked out from the numbers, in order, such as {"K": "0.5*m*v^2"}.
     values: dict[str, str] = {}
     graph: Graph | None = None
+    # True for a problem an AI wrote and the automatic checks passed (T7), so it can
+    # be told apart from one written by hand (decided 2026-11-29).
+    generated: bool = False
 
 
 class Lesson(CourseShape):
     """One lesson of a unit, such as "3.2 Work", and the skills it teaches.
 
     `notes` are a few short lines the page shows as the lesson (a stand-in for the
-    real lesson material, which is not this project's job). A skill used everywhere,
-    such as "which idea fits?", may belong to no lesson.
+    real lesson material, which is not this project's job). A general skill, such as
+    "which idea fits?", needs no lesson; every other skill belongs to one.
     """
 
     id: str
@@ -370,18 +379,18 @@ def validate_course(course: Course) -> list[str]:
     return complaints
 
 
+def general_skills(course: Course) -> set[str]:
+    """The ids of the skills the course marks as general (see Skill)."""
+    return {skill.id for skill in course.skills if skill.general}
+
+
 def _check_units(course: Course) -> list[str]:
     """Units and lessons need titles and at least one lesson or skill; lesson ids are
     well formed and used once; every lesson skill is in the course, and a skill
-    belongs to at most one lesson."""
+    belongs to at most one lesson. When a course has units, every skill that is not
+    general belongs to a lesson, and no lesson teaches only general skills."""
     skill_ids = {skill.id for skill in course.skills}
-    # Skills with a step in every problem (with 2 or more problems) are practiced
-    # everywhere, so a lesson of only those has nothing of its own to practice.
-    everywhere: set[str] = set()
-    if len(course.problems) >= 2:
-        everywhere = set.intersection(
-            *({step.skill for step in problem.steps} for problem in course.problems)
-        )
+    general = general_skills(course)
     complaints = []
     seen_lessons: set[str] = set()
     lesson_of: dict[str, str] = {}  # skill id -> the lesson that teaches it
@@ -404,10 +413,10 @@ def _check_units(course: Course) -> list[str]:
                 complaints.append(f"{where} has an empty title.")
             if not lesson.skills:
                 complaints.append(f"{where} teaches no skills.")
-            elif set(lesson.skills) <= everywhere:
+            elif set(lesson.skills) <= general:
                 complaints.append(
-                    f"{where} only teaches skills used in every problem, so it has nothing "
-                    "of its own to practice."
+                    f"{where} only teaches general skills, so it has nothing of its own "
+                    "to practice."
                 )
             if any(not note.strip() for note in lesson.notes):
                 complaints.append(f"{where} has an empty note.")
@@ -423,6 +432,13 @@ def _check_units(course: Course) -> list[str]:
                     )
                 else:
                     lesson_of[skill_id] = lesson.id
+    if course.units:
+        for skill in course.skills:
+            if skill.id not in lesson_of and skill.id not in general:
+                complaints.append(
+                    f"Skill '{skill.id}' is in no lesson. Add it to a lesson, or mark it "
+                    '"general": true if it is practiced across lessons.'
+                )
     return complaints
 
 
