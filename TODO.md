@@ -5,24 +5,29 @@
 ## Now (one step only)
 
 - [ ] **T7 AI-written practice problems.** For a lesson in any subject, an AI writes creative step-by-step practice problems, and only problems that pass four automatic checks reach a student (PRD decision 16). Lesson material stays Grassroot's job. I use OpenAI on my own account; the key lives in a private `.env` file. Tests never call the real service: they use a scripted stand-in. **Done when:** AI-written problems pass every check for the physics course and for AP US History, each for under $5, and I can practice three problems of each on the page.
+  - From my mentor meeting (2026-12-03, PRD decision 17): testing is the main thing. Agents build whole courses again and again, and every failure goes back into the prompts and checks until each small detail of a problem is right for how a student learns.
   - [x] T7a The course file says which skills are general (like "choose the principle"), and marks AI-written problems as generated. (done 2026-12-01)
   - [x] T7b One small interface to the AI service, with a scripted stand-in for tests, a spending limit in code, and plain messages when a setting is missing. (done 2026-12-01)
   - [x] T7c House rules checked by code: no hint shows its own answer, every step says why, 2 to 9 steps, at least 3 options in a choice step. (done 2026-12-01)
   - [ ] T7d Blind re-solve: a second AI sees only what a student sees and must reach the stored answers.
   - [ ] T7e Quality review: an AI reviewer grades each problem against a written rubric (clear, one right answer, assumptions stated, right level, helpful hints, a real "why", different from the lesson's other problems, worth doing).
   - [ ] T7f Ideas first: the AI brainstorms many different problem ideas for a lesson, a varied set is chosen, and each is written as a problem. The AI designs the steps, including whether a "which approach?" step belongs.
-  - [ ] T7g The whole run as one command, with up to 2 rewrites per problem, a saved report, and a clean stop when the budget runs out.
+  - [ ] T7g Write problems live, while a student practices: the next problem is written for what that student needs now, instead of writing every possible problem ahead of time (my mentor, 2026-12-03: saves tokens and money). Up to 2 rewrites per problem, a saved report, and a clean stop when the budget runs out. To decide here: does the student wait for it, or is it written one problem ahead?
   - [ ] T7h A minimal outline for a new subject (units, lessons, skills, and which skills, if any, are general, like "use a source as evidence" in history), or a plain "this subject needs an answer type the engine doesn't have yet".
   - [ ] T7i "Report a problem" on the page; reported problems stop being picked.
   - [ ] T7j Real runs on physics and AP US History: fix the prompts from what fails, and write the pass rates and cost in the README. Needs my OpenAI key.
+  - [ ] T7k Agent test runs: AI agents play a course builder (physics, math, AP US History) and a student, over and over. Each run's failures become fixes to the prompts and checks, and each subject gets the problem format that suits it (physics and math look alike; history does not).
 
 ## Next
 
+- [ ] **T9 Build out the Grassroot page and make it easy to use.** Two goals for everything: usability and functionality (my mentor, 2026-12-03). Clean up the page for students and make it more than a bare mock: clear navigation, a course and lesson view, and practice that is easy to follow. Moved ahead of T8, because real people need a page that is easy to use. **Done when:** a stranger can try it for fifteen minutes without help.
+- [ ] **T10 Simulated students with different learning types** (my mentor, 2026-12-03). Add kinds of simulated students, such as fast and slow learners, quick forgetters and guessers, and rerun the T6 test for each. **Done when:** the engine beats random and expert order for each type, or the types where it doesn't are written down with why.
 - [ ] **T8 Try it on real people.** A handful of friends or classmates under nicknames. Each does the same short check of five questions before and after. For each practice session, compare the step the engine flagged as weak with what the student says they struggled with. **Done when:** at least five sessions are logged, and how often they matched (the hit rate) and the before-and-after scores are written down, with what to fix.
-- [ ] **T9 Make it presentable.** Polish the Grassroot mock using what T8 and the check-ins showed, plus a short write-up of the results from T6 and T8. **Done when:** a stranger can try it for fifteen minutes without help.
 
 ## Later
 
+- Subjects where step-by-step problems don't fit, like AP US History: one-step questions, or a different kind of learning activity than practice problems (my mentor, 2026-12-03; far off)
+- A short write-up of the results from T6, T8 and T10
 - A "My courses" list and a "Learn something new" box on the page, once T7j shows what a course costs
 - New answer types for subjects the engine cannot check yet (a typed word for languages, listening for music)
 - Estimate each problem's difficulty from data instead of setting it by hand
