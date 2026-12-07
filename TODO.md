@@ -4,7 +4,16 @@
 
 ## Now (one step only)
 
-- [ ] **T7 AI-written practice problems.** For a lesson in any subject, an AI writes creative step-by-step practice problems, and only problems that pass four automatic checks reach a student (PRD decision 16). Lesson material stays Grassroot's job. I use OpenAI on my own account; the key lives in a private `.env` file. Tests never call the real service: they use a scripted stand-in. **Done when:** AI-written problems pass every check for the physics course and for AP US History, each for under $5, and I can practice three problems of each on the page.
+- [ ] **T9 Build out the Grassroot page and make it easy to use.** Two goals for everything: usability and functionality (my mentor, 2026-12-03). Clean up the page for students and make it more than a bare mock: clear navigation, a course and lesson view, and practice that is easy to follow. Moved ahead of T8, because real people need a page that is easy to use. **Done when:** a stranger can try it for fifteen minutes without help.
+  - Started 2026-12-06. Draft steps, in order:
+  - [ ] T9a A clear home: the course with its units and lessons, and how far I am in each lesson.
+  - [ ] T9b Navigation that always works: every button leads somewhere, and "back" returns to where I was.
+  - [ ] T9c Practice that is easy to follow: one clear next action at every moment, and it works on a phone.
+  - [ ] T9d A stranger tries it for fifteen minutes without help, and I fix where they got stuck.
+
+## Next
+
+- [ ] **T7 AI-written practice problems (paused 2026-12-06 for T9; next is T7d).** For a lesson in any subject, an AI writes creative step-by-step practice problems, and only problems that pass four automatic checks reach a student (PRD decision 16). Lesson material stays Grassroot's job. I use OpenAI on my own account; the key lives in a private `.env` file. Tests never call the real service: they use a scripted stand-in. **Done when:** AI-written problems pass every check for the physics course and for AP US History, each for under $5, and I can practice three problems of each on the page.
   - From my mentor meeting (2026-12-03, PRD decision 17): testing is the main thing. Agents build whole courses again and again, and every failure goes back into the prompts and checks until each small detail of a problem is right for how a student learns.
   - [x] T7a The course file says which skills are general (like "choose the principle"), and marks AI-written problems as generated. (done 2026-12-01)
   - [x] T7b One small interface to the AI service, with a scripted stand-in for tests, a spending limit in code, and plain messages when a setting is missing. (done 2026-12-01)
@@ -17,10 +26,6 @@
   - [ ] T7i "Report a problem" on the page; reported problems stop being picked.
   - [ ] T7j Real runs on physics and AP US History: fix the prompts from what fails, and write the pass rates and cost in the README. Needs my OpenAI key.
   - [ ] T7k Agent test runs: AI agents play a course builder (physics, math, AP US History) and a student, over and over. Each run's failures become fixes to the prompts and checks, and each subject gets the problem format that suits it (physics and math look alike; history does not).
-
-## Next
-
-- [ ] **T9 Build out the Grassroot page and make it easy to use.** Two goals for everything: usability and functionality (my mentor, 2026-12-03). Clean up the page for students and make it more than a bare mock: clear navigation, a course and lesson view, and practice that is easy to follow. Moved ahead of T8, because real people need a page that is easy to use. **Done when:** a stranger can try it for fifteen minutes without help.
 - [ ] **T10 Simulated students with different learning types** (my mentor, 2026-12-03). Add kinds of simulated students, such as fast and slow learners, quick forgetters and guessers, and rerun the T6 test for each. **Done when:** the engine beats random and expert order for each type, or the types where it doesn't are written down with why.
 - [ ] **T8 Try it on real people.** A handful of friends or classmates under nicknames. Each does the same short check of five questions before and after. For each practice session, compare the step the engine flagged as weak with what the student says they struggled with. **Done when:** at least five sessions are logged, and how often they matched (the hit rate) and the before-and-after scores are written down, with what to fix.
 

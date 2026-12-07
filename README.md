@@ -10,7 +10,7 @@ I'm Jonathon Lockridge, a high-school student and product design intern at [Gras
 
 Result so far: on 50 simulated students, the engine got 38 to 43 to learn every skill within 600 steps, against 6 to 8 for a teacher's usual order. No real students have used it yet.
 
-Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. Next, an AI writes the practice problems for the other lessons and for other subjects, behind automatic checks (step T7).
+Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. Now I'm building out the page so it is easy to use (step T9). After that, an AI writes the practice problems for the other lessons and for other subjects, behind automatic checks (step T7, three of its steps done).
 
 ## The idea
 
@@ -24,7 +24,7 @@ The engine knows nothing about physics. A course is a data file of skills, probl
 - **The test that counts uses realistic students.** Of the two kinds of simulated students, I chose the ones that need the basics before advanced skills, as real students do, as the bar the engine must pass.
 - **Practice follows the lesson.** After a lesson, practice is mostly on that lesson's skills, one problem at a time, with a follow-up first after a miss and a review from an earlier lesson about 1 problem in 4. Lessons follow the College Board's units and topics.
 - **AP-level problems, never the same one twice.** Problems are templates whose numbers and setting change each time, with "derive an expression" steps and graphs like AP questions. I'm piloting this on 3.2 Work.
-- **Only the engine is real.** On my mentor's suggestion, the practice page will sit inside a minimal, abstracted mock of Grassroot, close to what students learn in class. Only the engine and the data it needs are real.
+- **The engine is real, the rest is a mock that grows.** On my mentor's suggestion, the practice page sits inside a minimal mock of Grassroot, close to what students learn in class. After my 2026-12-03 meeting, the mock is being built out so a student can find their way without help.
 
 ## An example
 
@@ -140,9 +140,10 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
 
 ## Roadmap
 
-- T7, AI-written practice problems (now): for a lesson in any subject, an AI brainstorms varied problem ideas and writes them in the course format. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. Done when it passes on physics and on AP US History.
+- T9, an easy-to-use page (now): a clear course home, navigation that always works, and practice that is easy to follow. Done when a stranger can use it for fifteen minutes without help.
+- T7, AI-written practice problems (next, three of eleven steps done): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
+- T10, simulated students with different learning types (fast, slow, forgetful, guessing), each tested like T6.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
-- T9, polish and write-up: polish the mock from what T8 shows, and write up the results of T6 and T8.
 
 ## Design decisions
 
