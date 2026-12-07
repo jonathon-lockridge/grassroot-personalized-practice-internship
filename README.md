@@ -2,7 +2,7 @@
 
 A practice engine that checks every step of a physics problem and picks the student's next problems from the step that went wrong, with a one-sentence reason for each.
 
-The bigger aim: practice as good as a great tutor would make it, for any subject. I build problems by hand in physics to learn what makes one great, turn that into rules, and then an AI writes problems for any subject under those rules.
+The bigger aim: a feature that gives each student the best possible learning process for their course, in any subject. Sometimes that is step-by-step practice problems with Bayesian Knowledge Tracing behind them, sometimes a different kind of learning, always with the smallest details right.
 
 [![CI](https://github.com/jonathon-lockridge/grassroot-personalized-practice-internship/actions/workflows/ci.yml/badge.svg)](https://github.com/jonathon-lockridge/grassroot-personalized-practice-internship/actions/workflows/ci.yml)
 

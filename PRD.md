@@ -7,7 +7,7 @@
 
 ## The bigger aim
 
-Make practice as good as a great tutor would make it, for any subject. I learn by hand what makes a practice problem great (in AP Physics C), turn what I learn into rules, and then an AI writes problems for any subject under those rules, tested again and again before a student sees them. Every problem is picked for the student from how they answered each step. Everything is judged on two things: is it easy to use, and does it work (my mentor, 2026-12-03).
+A feature that gives each student the best possible learning process for their course, in any subject. For some courses that means step-by-step practice problems, with the engine tracking what the student knows (Bayesian Knowledge Tracing) and picking the next problem from it; for others it means a different kind of learning. Each one has the best code behind it and gets the smallest details right, because those details decide how well a student learns, and it works the same way across every course and every kind of learning. How I get there: I build physics problems by hand to learn what makes practice great, turn that into rules, and then an AI writes for any subject under those rules. Everything is judged on two things: is it easy to use, and does it work (my mentor, 2026-12-03).
 
 ## Goal
 
