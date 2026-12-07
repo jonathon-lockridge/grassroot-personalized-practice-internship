@@ -2,6 +2,8 @@
 
 A practice engine that checks every step of a physics problem and picks the student's next problems from the step that went wrong, with a one-sentence reason for each.
 
+The bigger aim: practice as good as a great tutor would make it, for any subject. I build problems by hand in physics to learn what makes one great, turn that into rules, and then an AI writes problems for any subject under those rules.
+
 [![CI](https://github.com/jonathon-lockridge/grassroot-personalized-practice-internship/actions/workflows/ci.yml/badge.svg)](https://github.com/jonathon-lockridge/grassroot-personalized-practice-internship/actions/workflows/ci.yml)
 
 I'm Jonathon Lockridge, a high-school student and product design intern at [Grassroot Academy](https://grassroot.academy). I design and lead this project, mentored by Grassroot's cofounder. I wrote the plan ([PRD.md](PRD.md)), chose the subject and the rules for picking problems, and decide how the engine is judged.

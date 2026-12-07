@@ -3,7 +3,11 @@
 *What I'm building, for whom, and how I'll know it works. The one document to read. Draft, being reviewed section by section.*
 
 **Owner:** me, Jonathon Lockridge, product design intern. **Mentor:** Grassroot Academy's cofounder, who reviews focus and progress at check-ins.
-**Last updated:** 2026-12-03
+**Last updated:** 2026-12-06
+
+## The bigger aim
+
+Make practice as good as a great tutor would make it, for any subject. I learn by hand what makes a practice problem great (in AP Physics C), turn what I learn into rules, and then an AI writes problems for any subject under those rules, tested again and again before a student sees them. Every problem is picked for the student from how they answered each step. Everything is judged on two things: is it easy to use, and does it work (my mentor, 2026-12-03).
 
 ## Goal
 
