@@ -96,7 +96,7 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | Holds back a skill until the skills it builds on are known | Gagné, R. M. (1962). The acquisition of knowledge. *Psychological Review, 69*(4), 355-365. |
 | Brings mastered skills back after spaced gaps (the growing gaps are a design choice) | Cepeda, N. J., Pashler, H., Vul, E., Wixted, J. T., & Rohrer, D. (2006). Distributed practice in verbal recall tasks: A review and quantitative synthesis. *Psychological Bulletin, 132*(3), 354-380. |
 | Mixes topics within a batch | Rohrer, D., & Taylor, K. (2007). The shuffling of mathematics problems improves learning. *Instructional Science, 35*(6), 481-498. |
-| Starts every problem with "which principle applies?" | Chi, M. T. H., Feltovich, P. J., & Glaser, R. (1981). Categorization and representation of physics problems by experts and novices. *Cognitive Science, 5*(2), 121-152. |
+| Asks "which principle applies?" where choosing it is the hard part | Chi, M. T. H., Feltovich, P. J., & Glaser, R. (1981). Categorization and representation of physics problems by experts and novices. *Cognitive Science, 5*(2), 121-152. |
 | Aims solid picks at 70 to 85% right (a result about how machines learn, used here as a rule of thumb, to be checked with real students) | Wilson, R. C., Shenhav, A., Straccia, M., & Cohen, J. D. (2019). The Eighty Five Percent Rule for optimal learning. *Nature Communications, 10*, 4646. |
 | Gives stretch picks that are harder but still at least half right | Bjork, R. A. (1994). Memory and metamemory considerations in the training of human beings. In J. Metcalfe & A. Shimamura (Eds.), *Metacognition: Knowing about knowing* (pp. 185-205). MIT Press. |
 | Gives every wrong option a message saying why it is wrong | Shute, V. J. (2008). Focus on formative feedback. *Review of Educational Research, 78*(1), 153-189. |
@@ -112,6 +112,8 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | `src/practice_engine/selection.py` | The next-problem rules and their reasons |
 | `src/practice_engine/storage.py` | Saved students, answers and picks (SQLite) |
 | `src/practice_engine/simulate.py` | The simulated-student comparison |
+| `src/practice_engine/ai.py` | One small interface to the AI service that will write problems, with a scripted stand-in for tests (T7) |
+| `src/practice_engine/generation_checks.py` | The automatic checks an AI-written problem must pass before a student sees it (T7) |
 | `src/practice_engine/api.py` | A small web server (FastAPI) that connects the practice page to the engine |
 | `src/practice_engine/page/` | The practice page, inside a minimal mock of Grassroot |
 | `data/ap-physics-c-energy-momentum/` | The physics course and its sources |

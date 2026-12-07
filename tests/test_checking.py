@@ -22,8 +22,8 @@ def made_up_step(kind: str, answer: object, **fields: object) -> Step:
     return Step(prompt="A question", kind=kind, answer=answer, hint="A hint", skill="s", **fields)
 
 
-# A right and a wrong answer for each of the three kinds (the Done-when in TODO.md),
-# using real steps from the physics course.
+# A right and a wrong answer for each of the first three kinds (the Done-when in TODO.md),
+# using real steps from the physics course. Formula steps are tested in test_formulas.py.
 
 
 def test_choice_right_and_wrong() -> None:
