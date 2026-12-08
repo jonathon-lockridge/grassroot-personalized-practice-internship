@@ -55,6 +55,7 @@ const ALMOST = 0.6;
 
 const state = {
   nickname: null,
+  courseTitle: "",
   units: [], // [{title, lessons: [{id, title, skills, notes}]}] from the course file
   lesson: null, // the lesson open now: {id, title, skills, notes, unit}
   done: 0, // problems finished in this practice run, for "Problem 3" above a problem
@@ -116,11 +117,15 @@ async function api(path, body) {
 
 // Show one view and move the keyboard to its heading, since the button just pressed is
 // usually hidden by the change. A problem's own first input takes focus instead.
-const VIEW_HEADINGS = { "lesson-view": "lesson-title", "summary-view": "summary-title", "done-view": "done-title" };
+const VIEW_HEADINGS = { "home-view": "home-title", "lesson-view": "lesson-title", "summary-view": "summary-title", "done-view": "done-title" };
 
 function show(view) {
   $("page-error").hidden = true;
-  for (const id of ["lesson-view", "problem-view", "summary-view", "done-view"]) $(id).hidden = id !== view;
+  for (const id of ["home-view", "lesson-view", "problem-view", "summary-view", "done-view"]) {
+    $(id).hidden = id !== view;
+  }
+  // The home already lists every lesson, so the lesson list beside it would say it twice.
+  $("app").classList.toggle("at-home", view === "home-view");
   window.scrollTo({ top: 0 });
   if (VIEW_HEADINGS[view]) $(VIEW_HEADINGS[view]).focus({ preventScroll: true });
 }
@@ -177,6 +182,8 @@ async function init() {
   $("lesson-picker").addEventListener("toggle", () => {
     if (wide.matches && !$("lesson-picker").open) $("lesson-picker").open = true;
   });
+  $("home-link").addEventListener("click", showHome);
+  for (const button of document.querySelectorAll(".to-home")) button.addEventListener("click", showHome);
   for (const button of document.querySelectorAll(".back-to-lesson")) {
     button.addEventListener("click", () => openLesson(state.lesson.id));
   }
@@ -185,6 +192,7 @@ async function init() {
   try {
     const course = await api("/api/course");
     $("course-title").textContent = course.title;
+    state.courseTitle = course.title;
     state.courseId = course.id;
     // A course with no units is practiced as one whole lesson.
     state.units = course.units.length ? course.units : [{
@@ -223,7 +231,7 @@ async function onStart(event) {
     el("button", { class: "btn quiet", type: "button", text: "Change nickname", onclick: () => location.reload() }),
   );
   state.mastery = start.mastery;
-  openLesson(firstLesson());
+  showHome();
 }
 
 // ---------- lessons ----------
@@ -258,6 +266,119 @@ function nextLesson() {
 function lessonDone(lesson) {
   const mastered = new Set(state.mastery.filter((s) => s.mastered).map((s) => s.id));
   return lesson.skills.length > 0 && lesson.skills.every((id) => mastered.has(id));
+}
+
+// Where a student is in a lesson: "done" when every skill is mastered, "started" once
+// any of its skills has been tried, else "new".
+function lessonStatus(lesson) {
+  if (lessonDone(lesson)) return "done";
+  const tried = new Set(state.mastery.filter((s) => s.tried).map((s) => s.id));
+  return lesson.skills.some((id) => tried.has(id)) ? "started" : "new";
+}
+
+const STATUS_WORDS = { new: "Not started", started: "In progress", done: "Done ✓" };
+
+// One small bar per skill of the lesson, filled as far as its mastery, and empty until
+// the skill is tried (a new student's starting estimate is not progress). Spans, not
+// divs, so the bars can sit inside a button.
+function skillBars(lesson) {
+  const skills = state.mastery.filter((s) => lesson.skills.includes(s.id));
+  return el(
+    "span",
+    { class: "progress-bars", "aria-hidden": "true" },
+    ...skills.map((s) => {
+      const fill = el("span");
+      fill.style.width = s.mastered ? "100%" : s.tried ? percent(s.mastery) : "0%";
+      return el("span", { class: `bar${s.mastered ? " full" : ""}`, title: s.name }, fill);
+    }),
+  );
+}
+
+// "1 of 3 skills mastered"
+function skillsMastered(lesson) {
+  const mastered = new Set(state.mastery.filter((s) => s.mastered).map((s) => s.id));
+  const count = lesson.skills.filter((id) => mastered.has(id)).length;
+  return `${count} of ${lesson.skills.length} skill${lesson.skills.length === 1 ? "" : "s"} mastered`;
+}
+
+// ---------- course home ----------
+
+function showHome() {
+  state.lesson = null;
+  state.problem = null; // an answer still on its way must not reopen the problem here
+  renderMastery(state.mastery);
+  renderHome();
+  show("home-view");
+}
+
+function renderHome() {
+  const lessons = allLessons();
+  const done = lessons.filter(lessonDone).length;
+  $("home-title").textContent = state.courseTitle;
+  $("home-summary").textContent =
+    `${done} of ${lessons.length} lesson${lessons.length === 1 ? "" : "s"} done. ` +
+    "A lesson is done when all of its skills are mastered.";
+  // The lesson to go on with: the same one the page would open by itself.
+  const next = lessons.find((lesson) => lesson.id === firstLesson());
+  const allDone = done === lessons.length;
+  // "Continue" once the student has opened this lesson before or practiced its skills.
+  // (A course with no units has one lesson with no id, which is never saved.)
+  const opened = next.id !== null && remember(lessonKey()) === next.id;
+  const fresh = lessonStatus(next) === "new" && !opened;
+  $("continue-card").replaceChildren(
+    el(
+      "div",
+      { class: "card continue-card" },
+      el(
+        "div",
+        {},
+        el("p", { class: "eyebrow", text: allDone ? "Every lesson done" : fresh ? "Start here" : "Continue where you left off" }),
+        el("h2", { text: next.title }),
+        el("p", { class: "small muted", text: `${next.unit} · ${skillsMastered(next)}` }),
+      ),
+      el("button", {
+        class: "btn primary",
+        type: "button",
+        text: allDone ? "Review it →" : fresh ? "Start →" : "Continue →",
+        onclick: () => openLesson(next.id),
+      }),
+    ),
+  );
+  $("home-units").replaceChildren(
+    ...state.units.map((unit) =>
+      el(
+        "section",
+        { class: "card home-unit" },
+        el("h2", { text: unit.title }),
+        el(
+          "ul",
+          { class: "home-lessons" },
+          ...unit.lessons.map((lesson) => {
+            const status = lessonStatus(lesson);
+            return el(
+              "li",
+              {},
+              el(
+                "button",
+                { type: "button", class: `home-lesson ${status}`, onclick: () => openLesson(lesson.id) },
+                el(
+                  "span",
+                  { class: "home-lesson-text" },
+                  el("span", { class: "home-lesson-title", text: lesson.title }),
+                  el("span", {
+                    class: "small muted",
+                    text: skillsMastered(lesson),
+                  }),
+                ),
+                skillBars(lesson),
+                el("span", { class: `chip status-${status}`, text: STATUS_WORDS[status] }),
+              ),
+            );
+          }),
+        ),
+      ),
+    ),
+  );
 }
 
 function renderLessonNav() {
@@ -345,15 +466,7 @@ function renderProgress() {
             ? `Lesson practice finished ✓ ${skills.length === 1 ? "Its skill is" : `All ${skills.length} skills are`} mastered.`
             : `Lesson practice: ${done} of ${skills.length} skill${skills.length === 1 ? "" : "s"} mastered`,
         }),
-        el(
-          "div",
-          { class: "progress-bars", "aria-hidden": "true" },
-          ...skills.map((s) => {
-            const fill = el("span");
-            fill.style.width = s.mastered ? "100%" : percent(s.mastery);
-            return el("div", { class: `bar${s.mastered ? " full" : ""}`, title: s.name }, fill);
-          }),
-        ),
+        skillBars(state.lesson),
       ),
     );
   }
@@ -384,6 +497,7 @@ function renderMastery(mastery, activeName = null) {
   $("mastery-lesson").replaceChildren(...mastery.filter((s) => inLesson.has(s.id)).map(row));
   $("mastery").replaceChildren(...mastery.filter((s) => !inLesson.has(s.id)).map(row));
   if (state.lesson) renderLessonNav(); // a lesson's ✓ can change after any answer
+  if (!$("home-view").hidden) renderHome();
   renderProgress();
 }
 
@@ -399,16 +513,21 @@ async function loadNextProblem() {
   }
 }
 
+// True while the student is still on this lesson (not another one, and not the home).
+function onLesson(lessonId) {
+  return state.lesson !== null && state.lesson.id === lessonId;
+}
+
 async function fetchNextProblem() {
   const lessonId = state.lesson.id;
   let next;
   try {
     next = await api("/api/lesson/next", { nickname: state.nickname, lesson_id: lessonId });
   } catch (error) {
-    showError("Could not get your next problem. Try again in a moment.");
+    if (onLesson(lessonId)) showError("Could not get your next problem. Try again in a moment.");
     return;
   }
-  if (state.lesson.id !== lessonId) return; // the student opened another lesson meanwhile
+  if (!onLesson(lessonId)) return; // the student went elsewhere meanwhile
   if (!next.pick) {
     const did = state.done ? `You did ${state.done} problem${state.done === 1 ? "" : "s"}. ` : "";
     $("done-line").textContent = `${did}Come back tomorrow for new ones, or try another lesson.`;
@@ -450,10 +569,10 @@ async function startProblem(pick) {
   try {
     problem = await api(`/api/problems/${encodeURIComponent(pick.problem_id)}`);
   } catch (error) {
-    showError("Could not open that problem. Try again in a moment.");
+    if (onLesson(lessonId)) showError("Could not open that problem. Try again in a moment.");
     return;
   }
-  if (state.lesson.id !== lessonId) return; // the student opened another lesson meanwhile
+  if (!onLesson(lessonId)) return; // the student went elsewhere meanwhile
   state.problem = problem;
   $("page-error").hidden = true;
   state.pick = pick;
@@ -870,7 +989,12 @@ async function onCheck(event, step) {
   } finally {
     state.busy = false;
   }
-  if (state.problem !== problem) return; // the student left this problem meanwhile
+  if (state.problem !== problem) {
+    // The student left this problem meanwhile. The answer is saved, so the skills it
+    // changed still update (the course home may be showing them).
+    if (result.readable) renderMastery(result.mastery);
+    return;
+  }
   if (!result.readable) {
     const messages = {
       number: "That could not be read as a number. Type just the number, like 5.48 or -240.",

@@ -41,6 +41,7 @@
   <!-- Screen 2: a lesson, then its practice. -->
   <div id="app" class="layout skills-hidden" hidden>
     <nav class="lessons" aria-label="Lessons">
+      <button id="home-link" class="lesson-link home-link" type="button">⌂ Course home</button>
       <details id="lesson-picker" open>
         <summary class="eyebrow">Lessons<span id="lesson-picker-current" class="picker-current"></span></summary>
         <div id="lesson-nav"></div>
@@ -50,8 +51,20 @@
     <main class="practice">
       <p id="page-error" class="error-box" role="alert" hidden></p>
 
+      <!-- The course home: every unit and lesson, and how far the student is in each. -->
+      <section id="home-view" hidden>
+        <p class="eyebrow">Your course</p>
+        <h1 id="home-title" tabindex="-1"></h1>
+        <p id="home-summary" class="muted"></p>
+        <div id="continue-card"></div>
+        <div id="home-units" class="home-units"></div>
+      </section>
+
       <!-- The lesson: a short stand-in for Grassroot's real lesson material. -->
       <section id="lesson-view" hidden>
+        <div class="practice-bar">
+          <button class="btn quiet to-home" type="button">← Course home</button>
+        </div>
         <article class="card lesson-card">
           <p id="lesson-unit" class="eyebrow"></p>
           <div class="lesson-head">
@@ -109,6 +122,7 @@
           <div class="actions">
             <button id="next-lesson" class="btn primary" type="button">Next lesson →</button>
             <button class="btn back-to-lesson" type="button">Back to lesson</button>
+            <button class="btn to-home" type="button">Course home</button>
           </div>
         </div>
       </section>

@@ -256,7 +256,7 @@ math-field::part(menu-toggle) { display: none; }
 .skill-row .skill-top { display: flex; justify-content: space-between; gap: 0.5rem; }
 .skill-name { color: var(--ink); }
 .skill-level { color: var(--muted); white-space: nowrap; }
-.bar { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: 0.2rem; }
+.bar { display: block; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: 0.2rem; }
 .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.4s ease; }
 .skill-row.mastered .bar span { background: var(--good); }
 .lesson-progress { margin: 0 0 0.75rem; }
@@ -265,3 +265,40 @@ math-field::part(menu-toggle) { display: none; }
 .progress-bars .bar.full span { background: var(--good); }
 .lesson-progress.finished .small { color: var(--good); font-weight: 600; }
 .skill-row.mastered .skill-level { color: var(--good); font-weight: 600; }
+
+/* Course home: every unit and lesson, and how far the student is in each */
+.layout.at-home { grid-template-columns: minmax(0, 1fr) 19rem; max-width: 64rem; }
+.layout.at-home.skills-hidden { grid-template-columns: minmax(0, 1fr); max-width: 52rem; }
+.layout.at-home .lessons { display: none; }
+@media (max-width: 1000px) {
+  .layout.at-home, .layout.at-home.skills-hidden { grid-template-columns: minmax(0, 1fr); }
+}
+#home-title:focus { outline: none; }
+#home-summary { margin: 0 0 1rem; }
+.continue-card {
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
+  border-color: var(--accent-soft); background: linear-gradient(var(--card), var(--panel));
+  margin-bottom: 1.25rem;
+}
+.continue-card h2 { margin: 0 0 0.2rem; }
+.continue-card p { margin: 0; }
+.home-units { display: grid; gap: 1rem; }
+.home-unit h2 { font-size: 1rem; margin-bottom: 0.5rem; }
+.home-lessons { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.home-lesson {
+  display: grid; grid-template-columns: minmax(0, 1fr) 7rem 6.5rem; align-items: center; gap: 1rem;
+  width: 100%; text-align: left; border: 1px solid transparent; background: transparent;
+  border-radius: 10px; padding: 0.55rem 0.7rem; cursor: pointer; color: var(--ink);
+}
+.home-lesson:hover { background: var(--panel); border-color: var(--line); }
+.home-lesson:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.home-lesson-text { display: grid; }
+.home-lesson-title { font-weight: 600; }
+.home-lesson .chip { justify-self: end; }
+.chip.status-done { background: var(--good-soft); border-color: var(--good-soft); color: var(--good); }
+.chip.status-started { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); }
+.home-link { margin-bottom: 0.5rem; font-weight: 600; color: var(--ink); }
+@media (max-width: 600px) {
+  .home-lesson { grid-template-columns: minmax(0, 1fr) auto; }
+  .home-lesson .progress-bars { grid-column: 1 / -1; grid-row: 2; }
+}
