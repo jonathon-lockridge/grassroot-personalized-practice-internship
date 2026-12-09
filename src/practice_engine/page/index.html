@@ -7,13 +7,13 @@
   <link rel="stylesheet" href="/page/page.css">
 </head>
 <body>
-  <!-- Everything outside "Practice" is a fake shell, so the page feels like Grassroot. -->
+  <!-- A small shell around practice, so the page feels like Grassroot. -->
   <header class="topbar">
     <span class="brand"><span class="brand-mark" aria-hidden="true">✿</span> Grassroot <span class="mock-tag">mock</span></span>
-    <nav class="topnav" aria-label="Main">
-      <span class="nav-item fake">Home</span>
-      <span class="nav-item active">Learn</span>
-      <span class="nav-item fake">Library</span>
+    <nav id="topnav" class="topnav" aria-label="Main" hidden>
+      <button class="nav-item" type="button" data-place="home">Home</button>
+      <button class="nav-item" type="button" data-place="learn">Learn</button>
+      <button class="nav-item" type="button" data-place="library">Library</button>
     </nav>
     <button id="skills-toggle" class="btn quiet skills-toggle" type="button" aria-controls="skills-panel" aria-expanded="false" hidden>Show my skills</button>
     <span id="who" class="who" hidden></span>
@@ -58,6 +58,14 @@
         <p id="home-summary" class="muted"></p>
         <div id="continue-card"></div>
         <div id="home-units" class="home-units"></div>
+      </section>
+
+      <!-- The library: the student's courses. This demo has one. -->
+      <section id="library-view" hidden>
+        <p class="eyebrow">Library</p>
+        <h1 id="library-title" tabindex="-1">Your courses</h1>
+        <div id="library-courses" class="home-units"></div>
+        <p class="small muted">This demo has one course. More come later.</p>
       </section>
 
       <!-- The lesson: a short stand-in for Grassroot's real lesson material. -->

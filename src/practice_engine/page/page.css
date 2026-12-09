@@ -49,9 +49,13 @@ button, input { font: inherit; }
   border: 1px solid var(--line); border-radius: 999px; padding: 0 0.45rem;
 }
 .topnav { display: flex; gap: 0.25rem; }
-.nav-item { padding: 0.3rem 0.75rem; border-radius: 8px; color: var(--muted); }
+.nav-item {
+  padding: 0.3rem 0.75rem; border: 0; border-radius: 8px; background: transparent;
+  color: var(--muted); cursor: pointer;
+}
+.nav-item:hover { color: var(--ink); background: var(--bg); }
 .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.fake { cursor: default; opacity: 0.75; }
+.nav-item:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .who { margin-left: auto; font-weight: 600; color: var(--muted); white-space: nowrap; }
 
 /* Cards and buttons */
@@ -94,7 +98,7 @@ button, input { font: inherit; }
 .layout.skills-hidden { grid-template-columns: 14rem minmax(0, 1fr); max-width: 64rem; }
 @media (max-width: 1000px) {
   .layout, .layout.skills-hidden { grid-template-columns: minmax(0, 1fr); }  .topbar { flex-wrap: wrap; row-gap: 0.4rem; }
-  .topnav { display: none; } /* the fake links go first when room is short */
+  .topnav { order: 3; width: 100%; } /* its own row when room is short */
 }
 .skills-toggle { margin-left: auto; padding: 0.3rem 0.6rem; }
 .skills-toggle + .who { margin-left: 0.75rem; }
@@ -273,7 +277,7 @@ math-field::part(menu-toggle) { display: none; }
 @media (max-width: 1000px) {
   .layout.at-home, .layout.at-home.skills-hidden { grid-template-columns: minmax(0, 1fr); }
 }
-#home-title:focus { outline: none; }
+#home-title:focus, #library-title:focus { outline: none; }
 #home-summary { margin: 0 0 1rem; }
 .continue-card {
   display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
@@ -298,6 +302,9 @@ math-field::part(menu-toggle) { display: none; }
 .chip.status-done { background: var(--good-soft); border-color: var(--good-soft); color: var(--good); }
 .chip.status-started { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); }
 .home-link { margin-bottom: 0.5rem; font-weight: 600; color: var(--ink); }
+@media (max-width: 1000px) {
+  .home-link { display: none; } /* on a narrow screen, Home in the top bar is right above it */
+}
 @media (max-width: 600px) {
   .home-lesson { grid-template-columns: minmax(0, 1fr) auto; }
   .home-lesson .progress-bars { grid-column: 1 / -1; grid-row: 2; }

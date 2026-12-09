@@ -7,7 +7,7 @@
 - [ ] **T9 Build out the Grassroot page and make it easy to use.** Two goals for everything: usability and functionality (my mentor, 2026-12-03). Clean up the page for students and make it more than a bare mock: clear navigation, a course and lesson view, and practice that is easy to follow. Moved ahead of T8, because real people need a page that is easy to use. **Done when:** a stranger can try it for fifteen minutes without help.
   - Started 2026-12-06. Draft steps, in order:
   - [x] T9a A clear home: the course with its units and lessons, and how far I am in each lesson. (done 2026-12-08: after the nickname, a course home lists every lesson as Not started, In progress or Done with a bar per skill, and a Continue button opens the lesson I'm on; every lesson links back home)
-  - [ ] T9b Navigation that always works: every button leads somewhere, and "back" returns to where I was.
+  - [x] T9b Navigation that always works: every button leads somewhere, and "back" returns to where I was. (done 2026-12-08: Home, Learn and Library in the top bar work, Library lists my course, every screen has its own address, so the browser's Back and Forward and reloading go where I expect)
   - [ ] T9c Practice that is easy to follow: one clear next action at every moment, and it works on a phone.
   - [ ] T9d A stranger tries it for fifteen minutes without help, and I fix where they got stuck.
 

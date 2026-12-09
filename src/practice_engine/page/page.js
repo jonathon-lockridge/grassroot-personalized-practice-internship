@@ -60,7 +60,8 @@ const state = {
   lesson: null, // the lesson open now: {id, title, skills, notes, unit}
   done: 0, // problems finished in this practice run, for "Problem 3" above a problem
   courseId: null,
-  loading: false, // true while the next problem is on its way, so a double click sends one request
+  visit: 0, // counts screen changes; a reply that arrives after the student moved on is dropped
+  loading: null, // the visit whose next problem is on its way, so a double click sends one request
   mastery: [], // [{id, name, mastery, mastered, tried}] in course order
   problem: null, // the problem being worked, as the server sent it
   pick: null, // the pick that led to it
@@ -117,15 +118,22 @@ async function api(path, body) {
 
 // Show one view and move the keyboard to its heading, since the button just pressed is
 // usually hidden by the change. A problem's own first input takes focus instead.
-const VIEW_HEADINGS = { "home-view": "home-title", "lesson-view": "lesson-title", "summary-view": "summary-title", "done-view": "done-title" };
+const VIEW_HEADINGS = { "home-view": "home-title", "library-view": "library-title", "lesson-view": "lesson-title", "summary-view": "summary-title", "done-view": "done-title" };
 
 function show(view) {
   $("page-error").hidden = true;
-  for (const id of ["home-view", "lesson-view", "problem-view", "summary-view", "done-view"]) {
+  for (const id of ["home-view", "library-view", "lesson-view", "problem-view", "summary-view", "done-view"]) {
     $(id).hidden = id !== view;
   }
-  // The home already lists every lesson, so the lesson list beside it would say it twice.
-  $("app").classList.toggle("at-home", view === "home-view");
+  // The home already lists every lesson, so the lesson list beside it would say it twice;
+  // the library is about courses, not lessons.
+  $("app").classList.toggle("at-home", view === "home-view" || view === "library-view");
+  // The top bar marks where the student is: Home, Library, or Learn for a lesson and its practice.
+  const place = { "home-view": "home", "library-view": "library" }[view] || "learn";
+  for (const item of document.querySelectorAll(".nav-item")) {
+    item.classList.toggle("active", item.dataset.place === place);
+    item.setAttribute("aria-current", item.dataset.place === place ? "page" : "false");
+  }
   window.scrollTo({ top: 0 });
   if (VIEW_HEADINGS[view]) $(VIEW_HEADINGS[view]).focus({ preventScroll: true });
 }
@@ -166,10 +174,19 @@ function showError(message) {
 async function init() {
   // Listeners first, so pressing Start early never falls back to a plain form send.
   $("start-form").addEventListener("submit", onStart);
-  $("start-practice").addEventListener("click", startPractice);
+  $("start-practice").addEventListener("click", goPractice);
   $("next-problem").addEventListener("click", loadNextProblem);
-  $("next-lesson").addEventListener("click", () => openLesson(nextLesson().id));
-  $("summary-next-lesson").addEventListener("click", () => openLesson(nextLesson().id));
+  $("next-lesson").addEventListener("click", () => goLesson(nextLesson().id));
+  $("summary-next-lesson").addEventListener("click", () => goLesson(nextLesson().id));
+  // The browser's Back and Forward buttons move between the page's own screens.
+  window.addEventListener("popstate", route);
+  for (const item of document.querySelectorAll(".nav-item")) {
+    item.addEventListener("click", () => {
+      if (item.dataset.place === "home") goHome();
+      else if (item.dataset.place === "library") go("#library");
+      else if (!state.lesson) goLesson(firstLesson()); // Learn: the lesson I'm on
+    });
+  }
   // The skills panel is hidden until asked for, so the problem gets the room
   // (my 3.2 tryout, decided 2026-11-29). The lesson's own progress shows on the page.
   $("skills-toggle").addEventListener("click", () => setSkillsShown($("skills-panel").hidden));
@@ -182,11 +199,9 @@ async function init() {
   $("lesson-picker").addEventListener("toggle", () => {
     if (wide.matches && !$("lesson-picker").open) $("lesson-picker").open = true;
   });
-  $("home-link").addEventListener("click", showHome);
-  for (const button of document.querySelectorAll(".to-home")) button.addEventListener("click", showHome);
-  for (const button of document.querySelectorAll(".back-to-lesson")) {
-    button.addEventListener("click", () => openLesson(state.lesson.id));
-  }
+  $("home-link").addEventListener("click", goHome);
+  for (const button of document.querySelectorAll(".to-home")) button.addEventListener("click", goHome);
+  for (const button of document.querySelectorAll(".back-to-lesson")) button.addEventListener("click", backToLesson);
   const saved = remember("nickname");
   if (saved) $("nickname").value = saved;
   try {
@@ -226,11 +241,74 @@ async function onStart(event) {
   const who = $("who");
   who.hidden = false;
   $("skills-toggle").hidden = false;
+  $("topnav").hidden = false;
   who.replaceChildren(
     `${nickname} · `,
-    el("button", { class: "btn quiet", type: "button", text: "Change nickname", onclick: () => location.reload() }),
+    el("button", { class: "btn quiet", type: "button", text: "Change nickname", onclick: changeNickname }),
   );
   state.mastery = start.mastery;
+  route(); // the screen in the address, so a reload comes back to the same place
+}
+
+// A new nickname starts from the course home, not where the last student was.
+function changeNickname() {
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+}
+
+// ---------- where the student is (the address bar) ----------
+
+// Each screen has its own address (#home, #library, #lesson/3_2_work, #practice/3_2_work),
+// so the browser's Back and Forward buttons and reloading go where the student expects.
+// A course with no units has one lesson with no id; its address word is "all".
+function lessonWord(lessonId) {
+  return lessonId === null ? "all" : lessonId;
+}
+
+function go(address, { replace = false, from = null } = {}) {
+  if (location.hash !== address) history[replace ? "replaceState" : "pushState"]({ from }, "", address);
+  route();
+}
+
+function goHome() {
+  go("#home");
+}
+
+function goLesson(lessonId) {
+  go(`#lesson/${lessonWord(lessonId)}`);
+}
+
+function goPractice() {
+  go(`#practice/${lessonWord(state.lesson.id)}`, { from: location.hash });
+}
+
+// From practice back to its lesson. If the lesson is the screen before this one, step
+// back to it, so Back afterwards doesn't land in the practice again.
+function backToLesson() {
+  const address = `#lesson/${lessonWord(state.lesson.id)}`;
+  if (history.state?.from === address) history.back();
+  else go(address, { replace: true });
+}
+
+function route() {
+  if (!state.nickname) return; // the nickname screen comes first
+  const [place, word] = location.hash.slice(1).split("/");
+  let lesson = null;
+  try {
+    if (word !== undefined) lesson = allLessons().find((l) => lessonWord(l.id) === decodeURIComponent(word));
+  } catch (error) {
+    lesson = null; // a broken address, like "%E0", goes home like any unknown one
+  }
+  if (place === "library") return showLibrary();
+  if (place === "lesson" && lesson) return openLesson(lesson.id);
+  if (place === "practice" && lesson) {
+    const practicing = ["problem-view", "summary-view", "done-view"].some((id) => !$(id).hidden);
+    if (practicing && state.lesson?.id === lesson.id) return; // already there
+    openLesson(lesson.id);
+    startPractice();
+    return;
+  }
+  if (location.hash !== "#home") history.replaceState(null, "", "#home"); // an unknown address
   showHome();
 }
 
@@ -306,6 +384,7 @@ function skillsMastered(lesson) {
 function showHome() {
   state.lesson = null;
   state.problem = null; // an answer still on its way must not reopen the problem here
+  state.visit += 1;
   renderMastery(state.mastery);
   renderHome();
   show("home-view");
@@ -340,7 +419,7 @@ function renderHome() {
         class: "btn primary",
         type: "button",
         text: allDone ? "Review it →" : fresh ? "Start →" : "Continue →",
-        onclick: () => openLesson(next.id),
+        onclick: () => goLesson(next.id),
       }),
     ),
   );
@@ -360,7 +439,7 @@ function renderHome() {
               {},
               el(
                 "button",
-                { type: "button", class: `home-lesson ${status}`, onclick: () => openLesson(lesson.id) },
+                { type: "button", class: `home-lesson ${status}`, onclick: () => goLesson(lesson.id) },
                 el(
                   "span",
                   { class: "home-lesson-text" },
@@ -401,7 +480,7 @@ function renderLessonNav() {
                   type: "button",
                   class: lesson.id === state.lesson?.id ? "lesson-link current" : "lesson-link",
                   "aria-current": lesson.id === state.lesson?.id ? "page" : null,
-                  onclick: () => openLesson(lesson.id),
+                  onclick: () => goLesson(lesson.id),
                 },
                 lesson.title,
                 lessonDone(lesson) ? el("span", { class: "lesson-check", "aria-hidden": "true", text: " ✓" }) : null,
@@ -415,8 +494,35 @@ function renderLessonNav() {
   );
 }
 
+// ---------- library ----------
+
+function showLibrary() {
+  state.lesson = null;
+  state.problem = null; // an answer still on its way must not reopen the problem here
+  state.visit += 1;
+  renderMastery(state.mastery);
+  const lessons = allLessons();
+  const done = lessons.filter(lessonDone).length;
+  $("library-courses").replaceChildren(
+    el(
+      "div",
+      { class: "card continue-card" },
+      el(
+        "div",
+        {},
+        el("h2", { text: state.courseTitle }),
+        el("p", { class: "small muted", text: `${done} of ${lessons.length} lesson${lessons.length === 1 ? "" : "s"} done` }),
+      ),
+      el("button", { class: "btn primary", type: "button", text: "Open course →", onclick: goHome }),
+    ),
+  );
+  show("library-view");
+}
+
 function openLesson(lessonId) {
   state.lesson = allLessons().find((lesson) => lesson.id === lessonId);
+  state.problem = null; // an answer still on its way must not reopen the problem here
+  state.visit += 1;
   if (lessonId !== null) remember(lessonKey(), lessonId);
   $("lesson-unit").textContent = state.lesson.unit;
   $("lesson-title").textContent = state.lesson.title;
@@ -504,30 +610,32 @@ function renderMastery(mastery, activeName = null) {
 // ---------- the next problem ----------
 
 async function loadNextProblem() {
-  if (state.loading) return; // a double click must not ask twice
-  state.loading = true;
+  const visit = state.visit;
+  if (state.loading === visit) return; // a double click must not ask twice
+  state.loading = visit;
   try {
-    await fetchNextProblem();
+    await fetchNextProblem(visit);
   } finally {
-    state.loading = false; // only once the problem is open (or failed)
+    if (state.loading === visit) state.loading = null; // only once the problem is open (or failed)
   }
 }
 
-// True while the student is still on this lesson (not another one, and not the home).
-function onLesson(lessonId) {
-  return state.lesson !== null && state.lesson.id === lessonId;
+// True while the student is still on the screen that asked (they may have gone back,
+// home, or to another lesson meanwhile).
+function stillHere(visit) {
+  return state.visit === visit;
 }
 
-async function fetchNextProblem() {
+async function fetchNextProblem(visit) {
   const lessonId = state.lesson.id;
   let next;
   try {
     next = await api("/api/lesson/next", { nickname: state.nickname, lesson_id: lessonId });
   } catch (error) {
-    if (onLesson(lessonId)) showError("Could not get your next problem. Try again in a moment.");
+    if (stillHere(visit)) showError("Could not get your next problem. Try again in a moment.");
     return;
   }
-  if (!onLesson(lessonId)) return; // the student went elsewhere meanwhile
+  if (!stillHere(visit)) return; // the student went elsewhere meanwhile
   if (!next.pick) {
     const did = state.done ? `You did ${state.done} problem${state.done === 1 ? "" : "s"}. ` : "";
     $("done-line").textContent = `${did}Come back tomorrow for new ones, or try another lesson.`;
@@ -535,7 +643,7 @@ async function fetchNextProblem() {
     show("done-view");
     return;
   }
-  await startProblem(next.pick);
+  await startProblem(next.pick, visit);
 }
 
 function pickTags(pick) {
@@ -563,16 +671,15 @@ function missedBox(pick) {
 
 // ---------- working a problem ----------
 
-async function startProblem(pick) {
-  const lessonId = state.lesson.id;
+async function startProblem(pick, visit) {
   let problem;
   try {
     problem = await api(`/api/problems/${encodeURIComponent(pick.problem_id)}`);
   } catch (error) {
-    if (onLesson(lessonId)) showError("Could not open that problem. Try again in a moment.");
+    if (stillHere(visit)) showError("Could not open that problem. Try again in a moment.");
     return;
   }
-  if (!onLesson(lessonId)) return; // the student went elsewhere meanwhile
+  if (!stillHere(visit)) return; // the student went elsewhere meanwhile
   state.problem = problem;
   $("page-error").hidden = true;
   state.pick = pick;
