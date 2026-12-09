@@ -128,6 +128,8 @@ function show(view) {
   // The home already lists every lesson, so the lesson list beside it would say it twice;
   // the library is about courses, not lessons.
   $("app").classList.toggle("at-home", view === "home-view" || view === "library-view");
+  // While practicing on a phone the lesson list steps aside, so the problem comes first.
+  $("app").classList.toggle("practicing", ["problem-view", "summary-view", "done-view"].includes(view));
   // The top bar marks where the student is: Home, Library, or Learn for a lesson and its practice.
   const place = { "home-view": "home", "library-view": "library" }[view] || "learn";
   for (const item of document.querySelectorAll(".nav-item")) {
@@ -199,6 +201,16 @@ async function init() {
   $("lesson-picker").addEventListener("toggle", () => {
     if (wide.matches && !$("lesson-picker").open) $("lesson-picker").open = true;
   });
+  // On a touch screen the math box's own keyboard covers the bottom of the page; keep
+  // room for it, so Check and the hint are never hidden under it.
+  if (window.mathVirtualKeyboard) {
+    mathVirtualKeyboard.addEventListener("geometrychange", () => {
+      const height = Math.round(mathVirtualKeyboard.boundingRect.height);
+      document.documentElement.style.setProperty("--keyboard", `${height}px`);
+      const actions = document.querySelector(".step.current form > .actions:not([hidden])");
+      if (height && actions) actions.scrollIntoView({ block: "nearest" });
+    });
+  }
   $("home-link").addEventListener("click", goHome);
   for (const button of document.querySelectorAll(".to-home")) button.addEventListener("click", goHome);
   for (const button of document.querySelectorAll(".back-to-lesson")) button.addEventListener("click", backToLesson);
@@ -769,16 +781,24 @@ function startStep() {
 
 function renderSteps() {
   const steps = state.problem.steps;
+  // Finished steps the student opened stay open when the steps are drawn again.
+  const opened = [...$("steps").querySelectorAll(".step.done details")].map((d) => d.open);
   const items = [];
   for (let i = 0; i <= state.stepIndex && i < steps.length; i++) {
     items.push(i < state.stepIndex ? doneStep(steps[i], state.results[i]) : currentStep(steps[i]));
   }
   $("steps").replaceChildren(...items);
+  $("steps").querySelectorAll(".step.done details").forEach((d, i) => {
+    d.open = Boolean(opened[i]);
+  });
   const current = steps[state.stepIndex];
   renderMastery(state.mastery, current ? current.skill_name : null);
   const focus = $("steps").querySelector(".step.current input:not([disabled]), .step.current math-field, .step.current .order-item button:not([disabled])");
   // A choice step keeps the keyboard on its first option; a typed answer on its box.
   if (focus) focus.focus({ preventScroll: true });
+  // A new step scrolls into sight (on a phone it would start below the screen).
+  const shown = $("steps").querySelector(".step.current");
+  if (shown && state.stepIndex > 0 && state.attempt === 1) shown.scrollIntoView({ block: "nearest" });
 }
 
 function stepHead(step, mark) {
@@ -797,6 +817,8 @@ function stepHead(step, mark) {
   );
 }
 
+// A finished step folds into two short lines (its mark and its answer), so the problem's
+// numbers stay close to the step being worked. Tapping it opens the question and the why.
 function doneStep(step, result) {
   let mark;
   if (result.outcome === "first") {
@@ -807,15 +829,35 @@ function doneStep(step, result) {
   } else {
     mark = el("span", { class: "step-mark wrong", text: "Answer shown" });
   }
+  let answer;
+  if (result.shownLatex) {
+    const math = mathView(result.shownLatex);
+    math.tabIndex = -1; // the fold itself takes the click and the keyboard
+    // A screen reader can't read the drawn formula inside the fold, so it gets the
+    // formula in words instead ("the square root of ...").
+    math.setAttribute("aria-hidden", "true");
+    const spoken = el("span", { class: "visually-hidden", text: spokenMath(result.shownLatex) });
+    answer = el("span", { class: "step-given" }, "Answer: ", math, spoken);
+  } else {
+    answer = el("span", { class: "step-given", text: `Answer: ${answerText(result.shown)}` });
+  }
   return el(
     "li",
     { class: "step done" },
-    stepHead(step, mark),
-    el("p", { class: "step-prompt", text: step.prompt }),
-    result.shownLatex
-      ? el("p", { class: "step-given" }, "Answer: ", mathView(result.shownLatex))
-      : el("p", { class: "step-given", text: `Answer: ${answerText(result.shown)}` }),
-    result.explanation ? el("p", { class: "step-why", text: `Why: ${result.explanation}` }) : null,
+    el(
+      "details",
+      {},
+      el(
+        "summary",
+        { class: "step-summary" },
+        el("span", { class: "step-num", text: `Step ${step.position} of ${state.problem.steps.length}` }),
+        mark,
+        answer,
+      ),
+      el("p", { class: "step-skill", text: step.skill_name }),
+      el("p", { class: "step-prompt", text: step.prompt }),
+      result.explanation ? el("p", { class: "step-why", text: `Why: ${result.explanation}` }) : null,
+    ),
   );
 }
 
@@ -932,6 +974,13 @@ function symbolLatex(symbol) {
   if (SYMBOL_LOOKS[symbol] && /^[a-z]+$/.test(symbol)) return `\\${symbol}`;
   const sub = symbol.match(/^([A-Za-z]+?)(\d+)$/);
   return sub ? `${sub[1]}_{${sub[2]}}` : symbol;
+}
+
+// A formula in words, for screen readers, using the math box's own reader.
+function spokenMath(latex) {
+  const speak = window.MathLive?.convertLatexToSpeakableText;
+  if (!speak) return latex;
+  return speak(latex).replace(/<[^>]*>/g, " ").replace(/'/g, "").replace(/[\s,]+$/, "").replace(/\s+/g, " ").trim();
 }
 
 // A formula as math, for answers already given. Read-only, so it is only for looking.
@@ -1143,6 +1192,8 @@ async function onCheck(event, step) {
       typed,
       result.why || "Read the hint below, then try once more.",
     );
+    // Why it was wrong, the hint and Check all come into sight, not below the screen.
+    newForm.querySelector(":scope > .actions").scrollIntoView({ block: "nearest" });
     return;
   }
   // A wrong second try: show the right answer and move on.
