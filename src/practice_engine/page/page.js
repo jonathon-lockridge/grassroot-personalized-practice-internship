@@ -666,11 +666,24 @@ async function fetchNextProblem(visit) {
   await startProblem(next.pick, visit);
 }
 
-function pickTags(pick) {
+// The why-tag goes on the steps that practice the skill the problem was picked for, so
+// it shows up right when that skill does (decided 2026-12-09). Only a problem with no
+// such step keeps it at the top.
+function ruleLabel(pick) {
+  return RULE_LABELS[pick.rule] || pick.rule;
+}
+
+function hasTargetStep(problem, pick) {
+  return problem.steps.some((step) => step.skill_name === pick.skill_name);
+}
+
+function pickTags(pick, problem) {
   return el(
     "div",
     { class: "pick-tags" },
-    el("span", { class: pick.is_follow_up ? "chip follow" : "chip", text: RULE_LABELS[pick.rule] || pick.rule }),
+    hasTargetStep(problem, pick)
+      ? null
+      : el("span", { class: pick.is_follow_up ? "chip follow" : "chip", text: ruleLabel(pick) }),
     el("span", { class: `chip ${pick.challenge}`, text: CHALLENGE_WORDS[pick.challenge] }),
     state.lesson.skills.includes(pick.skill_id)
       ? null
@@ -716,7 +729,7 @@ async function startProblem(pick, visit) {
   $("problem-size").textContent = `${count} step${count === 1 ? "" : "s"}`;
   $("problem-prompt").textContent = state.problem.prompt;
   renderGraph(state.problem.graph);
-  const banner = [pickTags(pick), el("p", { class: "why-plain", text: plainReason(pick.reason) }), missedBox(pick)];
+  const banner = [pickTags(pick, problem), el("p", { class: "why-plain", text: plainReason(pick.reason) }), missedBox(pick)];
   $("why-banner").replaceChildren(...banner.filter(Boolean)); // no missed step: no box
   show("problem-view");
   startStep();
@@ -813,10 +826,10 @@ function renderSteps() {
 }
 
 function stepHead(step, mark) {
-  // Mark the steps that practice the skill this problem was picked for, so the
-  // reason above points at something the student can see while working.
+  // The steps that practice the skill this problem was picked for carry the why-tag,
+  // so the reason above points at something the student can see while working.
   const target = step.skill_name === state.pick.skill_name
-    ? el("span", { class: "chip follow small", text: "Your focus" })
+    ? el("span", { class: "chip follow small", text: ruleLabel(state.pick) })
     : null;
   return el(
     "div",

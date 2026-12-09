@@ -8,7 +8,7 @@
   - Started 2026-12-06. Draft steps, in order:
   - [x] T9a A clear home: the course with its units and lessons, and how far I am in each lesson. (done 2026-12-08: after the nickname, a course home lists every lesson as Not started, In progress or Done with a bar per skill, and a Continue button opens the lesson I'm on; every lesson links back home)
   - [x] T9b Navigation that always works: every button leads somewhere, and "back" returns to where I was. (done 2026-12-08: Home, Learn and Library in the top bar work, Library lists my course, every screen has its own address, so the browser's Back and Forward and reloading go where I expect)
-  - [x] T9c Practice that is easy to follow: one clear next action at every moment, and it works on a phone. (done 2026-12-08: a finished step folds into its answer, so the problem's numbers stay close; after a miss, why it was wrong and the hint come into sight; on a phone the lesson list steps aside during practice. 2026-12-09: clearer tags on a problem; "Easy" became the number of steps, since it could contradict "A stretch, worth it")
+  - [x] T9c Practice that is easy to follow: one clear next action at every moment, and it works on a phone. (done 2026-12-08: a finished step folds into its answer, so the problem's numbers stay close; after a miss, why it was wrong and the hint come into sight; on a phone the lesson list steps aside during practice. 2026-12-09: clearer tags on a problem; "Easy" became the number of steps, since it could contradict "A stretch, worth it"; the why-tag now sits on the steps it is about)
   - [ ] T9d A stranger tries it for fifteen minutes without help, and I fix where they got stuck.
 
 ## Next
