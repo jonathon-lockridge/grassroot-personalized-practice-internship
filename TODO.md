@@ -22,7 +22,7 @@
   - [ ] T7e Quality review: an AI reviewer grades each problem against a written rubric (clear, one right answer, assumptions stated, right level, helpful hints, a real "why", different from the lesson's other problems, worth doing).
   - [ ] T7f Ideas first: the AI brainstorms many different problem ideas for a lesson, a varied set is chosen, and each is written as a problem. The AI designs the steps, including whether a "which approach?" step belongs.
   - [ ] T7g Write problems live, while a student practices: the next problem is written for what that student needs now, instead of writing every possible problem ahead of time (my mentor, 2026-12-03: saves tokens and money). Up to 2 rewrites per problem, a saved report, and a clean stop when the budget runs out. To decide here: does the student wait for it, or is it written one problem ahead?
-  - [ ] T7h A minimal outline for a new subject (units, lessons, skills, and which skills, if any, are general, like "use a source as evidence" in history), or a plain "this subject needs an answer type the engine doesn't have yet".
+  - [ ] T7h A minimal outline for a new subject (units, lessons, skills, and which skills, if any, are general, like "use a source as evidence" in history), or a plain "this subject needs an answer type the engine doesn't have yet" For AP US History, problems are built around a source, with 3 or 4 questions as steps (PRD decision 18); the page shows the source and its credit.
   - [ ] T7i "Report a problem" on the page; reported problems stop being picked.
   - [ ] T7j Real runs on physics and AP US History: fix the prompts from what fails, and write the pass rates and cost in the README. Needs my OpenAI key.
   - [ ] T7k Agent test runs: AI agents play a course builder (physics, math, AP US History) and a student, over and over. Each run's failures become fixes to the prompts and checks, and each subject gets the problem format that suits it (physics and math look alike; history does not).
@@ -31,7 +31,7 @@
 
 ## Later
 
-- Subjects where step-by-step problems don't fit, like AP US History: one-step questions, or a different kind of learning activity than practice problems (my mentor, 2026-12-03; far off)
+- A different kind of learning for subjects like AP US History, such as short written answers with feedback, once source-based problems work (my mentor, 2026-12-03; I decided source-based problems come first, 2026-12-09)
 - A short write-up of the results from T6, T8 and T10
 - A "My courses" list and a "Learn something new" box on the page, once T7j shows what a course costs
 - New answer types for subjects the engine cannot check yet (a typed word for languages, listening for music)
