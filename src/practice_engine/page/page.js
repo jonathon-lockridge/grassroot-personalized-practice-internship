@@ -3,21 +3,29 @@
 // All text goes in with textContent, never as HTML, so no text can run as code.
 "use strict";
 
+// The tag that says why this problem came next, in the student's words (decided
+// 2026-12-09). The reason sentence under it says the details.
 const RULE_LABELS = {
   starting_check: "Starting check",
-  follow_up: "Picked for you",
-  stuck: "Picked for you",
+  follow_up: "Another go",
+  stuck: "Building up to it",
   partway: "Keep going",
-  review: "Review",
+  review: "Keeping it fresh",
   new_skill: "New skill",
   relaxed: "More practice",
 };
 // Solid and stretch (PRD decision 12), said in plain words on the card itself.
 const CHALLENGE_WORDS = {
-  solid: "Should feel doable",
+  solid: "Within reach",
   stretch: "A stretch, worth it",
 };
-const LEVELS = { 1: "Easy", 2: "Medium", 3: "Hard" };
+// The engine's reasons start with a label ("Picked for you: ...") that the tag above
+// already says, so the page drops it rather than say it twice.
+const REASON_LABEL = /^(Starting check|Picked for you|Review): /;
+function plainReason(reason) {
+  const rest = reason.replace(REASON_LABEL, "");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
 // How a symbol in an expression step looks, and what to type for it.
 const SYMBOL_LOOKS = { theta: "θ", mu: "μ", alpha: "α", beta: "β", omega: "ω", phi: "φ", lambda: "λ", v0: "v₀", x0: "x₀" };
 // The math box (MathLive, a free open-source math editor like Desmos's; decided
@@ -702,10 +710,13 @@ async function startProblem(pick, visit) {
   );
   $("practice-count").textContent = `${state.lesson.title} · problem ${state.done + 1}`;
   $("problem-title").textContent = state.problem.title;
-  $("problem-level").textContent = LEVELS[state.problem.difficulty];
+  // How long the problem is, not "Easy" or "Hard": a label for everyone could
+  // contradict the stretch tag, which is about this student (decided 2026-12-09).
+  const count = state.problem.steps.length;
+  $("problem-size").textContent = `${count} step${count === 1 ? "" : "s"}`;
   $("problem-prompt").textContent = state.problem.prompt;
   renderGraph(state.problem.graph);
-  const banner = [pickTags(pick), el("p", { class: "why-plain", text: pick.reason }), missedBox(pick)];
+  const banner = [pickTags(pick), el("p", { class: "why-plain", text: plainReason(pick.reason) }), missedBox(pick)];
   $("why-banner").replaceChildren(...banner.filter(Boolean)); // no missed step: no box
   show("problem-view");
   startStep();
@@ -805,7 +816,7 @@ function stepHead(step, mark) {
   // Mark the steps that practice the skill this problem was picked for, so the
   // reason above points at something the student can see while working.
   const target = step.skill_name === state.pick.skill_name
-    ? el("span", { class: "chip follow small", text: "Picked for this skill" })
+    ? el("span", { class: "chip follow small", text: "Your focus" })
     : null;
   return el(
     "div",
