@@ -4,7 +4,7 @@
 "use strict";
 
 // The tag that says why this problem came next, in the student's words (decided
-// 2026-12-09). The reason sentence under it says the details.
+// 2026-12-09). It heads the card shown before the problem.
 const RULE_LABELS = {
   starting_check: "Starting check",
   follow_up: "Another go",
@@ -19,12 +19,27 @@ const CHALLENGE_WORDS = {
   solid: "Within reach",
   stretch: "A stretch, worth it",
 };
-// The engine's reasons start with a label ("Picked for you: ...") that the tag above
-// already says, so the page drops it rather than say it twice.
+// The reason is said once, before the student sees the problem, as "You're doing this
+// problem because ..." (decided 2026-12-10, from my mentor: one thing at a time). The
+// engine's reasons start with a label ("Picked for you: ...") the tag already says, and
+// a few are not "because" sentences, so the page turns them into one.
 const REASON_LABEL = /^(Starting check|Picked for you|Review): /;
-function plainReason(reason) {
-  const rest = reason.replace(REASON_LABEL, "");
-  return rest.charAt(0).toUpperCase() + rest.slice(1);
+function becauseLine(reason) {
+  let rest = reason.replace(REASON_LABEL, "").replace(/\.$/, "");
+  rest = rest
+    .replace(/^This problem starts you on (.+)$/, "it starts you on $1")
+    .replace(/^More practice with (.+)$/, "you need more practice with $1")
+    .replace(/^you'll practice (.+) again here, and this problem also works on (.+)$/, "it works on $2, and you'll practice $1 again too")
+    .replace(/^You /, "you ");
+  // "Because X, so Y" reads badly, so it becomes two sentences: the cause, then what
+  // the problem does. Only a ", so" in the first sentence is the cause's end.
+  const so = rest.indexOf(", so ");
+  const stop = rest.indexOf(". ");
+  if (so >= 0 && (stop < 0 || so < stop)) {
+    const then = rest.slice(so + 5);
+    return `You're doing this problem because ${rest.slice(0, so)}. ${then.charAt(0).toUpperCase()}${then.slice(1)}.`;
+  }
+  return `You're doing this problem because ${rest}.`;
 }
 // How a symbol in an expression step looks, and what to type for it.
 const SYMBOL_LOOKS = { theta: "θ", mu: "μ", alpha: "α", beta: "β", omega: "ω", phi: "φ", lambda: "λ", v0: "v₀", x0: "x₀" };
@@ -186,6 +201,7 @@ async function init() {
   $("start-form").addEventListener("submit", onStart);
   $("start-practice").addEventListener("click", goPractice);
   $("next-problem").addEventListener("click", loadNextProblem);
+  $("start-problem").addEventListener("click", openProblem);
   $("next-lesson").addEventListener("click", () => goLesson(nextLesson().id));
   $("summary-next-lesson").addEventListener("click", () => goLesson(nextLesson().id));
   // The browser's Back and Forward buttons move between the page's own screens.
@@ -666,24 +682,16 @@ async function fetchNextProblem(visit) {
   await startProblem(next.pick, visit);
 }
 
-// The why-tag goes on the steps that practice the skill the problem was picked for, so
-// it shows up right when that skill does (decided 2026-12-09). Only a problem with no
-// such step keeps it at the top.
+// Why this problem comes first, on its own card; the problem stays hidden until the
+// student presses Start, so the two are never on screen together (decided 2026-12-10).
 function ruleLabel(pick) {
   return RULE_LABELS[pick.rule] || pick.rule;
 }
 
-function hasTargetStep(problem, pick) {
-  return problem.steps.some((step) => step.skill_name === pick.skill_name);
-}
-
-function pickTags(pick, problem) {
+function pickTags(pick) {
   return el(
     "div",
     { class: "pick-tags" },
-    hasTargetStep(problem, pick)
-      ? null
-      : el("span", { class: pick.is_follow_up ? "chip follow" : "chip", text: ruleLabel(pick) }),
     el("span", { class: `chip ${pick.challenge}`, text: CHALLENGE_WORDS[pick.challenge] }),
     state.lesson.skills.includes(pick.skill_id)
       ? null
@@ -729,12 +737,24 @@ async function startProblem(pick, visit) {
   $("problem-size").textContent = `${count} step${count === 1 ? "" : "s"}`;
   $("problem-prompt").textContent = state.problem.prompt;
   renderGraph(state.problem.graph);
-  const banner = [pickTags(pick, problem), el("p", { class: "why-plain", text: plainReason(pick.reason) }), missedBox(pick)];
-  $("why-banner").replaceChildren(...banner.filter(Boolean)); // no missed step: no box
+  $("why-tag").textContent = ruleLabel(pick);
+  $("why-line").textContent = becauseLine(pick.reason);
+  $("why-extra").replaceChildren(...[missedBox(pick), pickTags(pick)].filter(Boolean)); // no missed step: no box
+  $("why-card").hidden = false;
+  $("problem-card").hidden = true;
   show("problem-view");
+  $("why-line").focus({ preventScroll: true }); // a screen reader reads the reason first
+}
+
+// Start: the reason steps aside and the problem takes its place. The first step's clock
+// starts here, so time spent reading the reason does not count as time on the step.
+function openProblem() {
+  if (!state.problem || !$("problem-card").hidden) return; // a second click does nothing
+  $("why-card").hidden = true;
+  $("problem-card").hidden = false;
   startStep();
-  // A new problem starts at its title, so a screen reader reads the reason and the
-  // scenario before the first question; Tab then goes to the first answer.
+  // The problem starts at its title, so a screen reader reads the scenario before the
+  // first question; Tab then goes to the first answer.
   $("problem-title").focus({ preventScroll: true });
 }
 
@@ -826,17 +846,11 @@ function renderSteps() {
 }
 
 function stepHead(step, mark) {
-  // The steps that practice the skill this problem was picked for carry the why-tag,
-  // so the reason above points at something the student can see while working.
-  const target = step.skill_name === state.pick.skill_name
-    ? el("span", { class: "chip follow small", text: ruleLabel(state.pick) })
-    : null;
   return el(
     "div",
     { class: "step-head" },
     el("span", { class: "step-num", text: `Step ${step.position} of ${state.problem.steps.length}` }),
     el("span", { class: "step-skill", text: step.skill_name }),
-    target,
     mark,
   );
 }
