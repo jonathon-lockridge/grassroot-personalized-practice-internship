@@ -10,7 +10,7 @@ I'm Jonathon Lockridge, a high-school student and product design intern at [Gras
 
 Result so far: on 50 simulated students, the engine got 38 to 43 to learn every skill within 600 steps, against 6 to 8 for a teacher's usual order. No real students have used it yet.
 
-Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. Now I'm building out the page so it is easy to use (step T9). After that, an AI writes the practice problems for the other lessons and for other subjects, behind automatic checks (step T7, three of its steps done).
+Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. The page now has a course home, navigation that always works, and practice that is easy to follow (step T9). Now an AI writes the practice problems for the other lessons and for other subjects, behind automatic checks (step T7, three of its steps done).
 
 ## The idea
 
@@ -142,8 +142,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
 
 ## Roadmap
 
-- T9, an easy-to-use page (now): a clear course home, navigation that always works, and practice that is easy to follow. Done when a stranger can use it for fifteen minutes without help.
-- T7, AI-written practice problems (next, three of eleven steps done): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
+- T7, AI-written practice problems (now, three of eleven steps done): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
 - T10, simulated students with different learning types (fast, slow, forgetful, guessing), each tested like T6.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 
