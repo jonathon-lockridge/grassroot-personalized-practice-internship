@@ -12,6 +12,7 @@ import json
 from ai_fakes import (
     assert_strict,
     fixed_push_cart,
+    real_course,
     real_problem,
     right_answers,
     view_in,
@@ -24,12 +25,13 @@ from practice_engine.generation_checks import (
     MIN_STEPS,
     PASS_SCORE,
     SOLVE_VARIANTS,
+    giveaway_faults,
     resolve_faults,
     review_faults,
     rule_faults,
     student_view,
 )
-from practice_engine.models import fill_problem
+from practice_engine.models import Problem, fill_problem
 from practice_engine.prompts import REVIEW_SYSTEM, RUBRIC, review_schema, solver_schema
 
 
@@ -164,7 +166,13 @@ def test_a_fixed_problem_is_solved_three_times_too() -> None:
 
 def test_a_disagreeing_or_unreadable_solver_is_a_fault_not_a_crash() -> None:
     problem = real_problem("push_cart")
-    wrong = ["Conservation of momentum", "about twelve J", "F/d", "0", ["B"]]
+    wrong = [
+        "Conservation of momentum (total momentum stays constant with no outside force)",
+        "about twelve J",
+        "F/d",
+        "0",
+        ["B"],
+    ]
     ai = FakeAI({"solve": lambda user: {"steps": [{"work": "", "answer": a} for a in wrong]}})
 
     faults = resolve_faults(ai, problem)
@@ -222,12 +230,13 @@ def review(scores: dict | None = None, notes: dict | None = None) -> FakeAI:
     )
 
 
-def test_the_rubric_asks_eight_strict_questions() -> None:
+def test_the_rubric_asks_nine_strict_questions() -> None:
     assert list(RUBRIC) == [
         "clear",
         "one_right_answer",
         "assumptions_stated",
         "right_level",
+        "skill_fit",
         "hints_help",
         "why_explains",
         "different",
@@ -355,3 +364,81 @@ def test_the_reviewer_is_told_the_two_percent_margin_is_on_purpose() -> None:
 
     assert f"within {TEMPLATE_TOLERANCE:.0%}" in REVIEW_SYSTEM
     assert "do not ask for a tighter" in REVIEW_SYSTEM
+
+
+def test_no_choice_in_the_course_gives_its_answer_away() -> None:
+    for problem in real_course().problems:
+        assert giveaway_faults(problem) == [], problem.id
+
+
+def a_choice_problem(
+    answer: str, wrong: list[str], hint: str = "Think about the forces."
+) -> Problem:
+    """A two-step fixed problem whose first step is a choice."""
+    return Problem.model_validate(
+        {
+            "id": "choice_check",
+            "title": "Choice check",
+            "prompt": "A crate is pushed. Your goal: pick the idea.",
+            "difficulty": 1,
+            "steps": [
+                {
+                    "prompt": "Which is right?",
+                    "kind": "choice",
+                    "options": [answer, *wrong],
+                    "answer": answer,
+                    "feedback": {option: "Not this one." for option in wrong},
+                    "hint": hint,
+                    "skill": "choose_principle",
+                    "explanation": "It is.",
+                },
+                {
+                    "prompt": "Which is also right?",
+                    "kind": "choice",
+                    "options": ["Yes", "No", "Maybe"],
+                    "answer": "Yes",
+                    "feedback": {"No": "Not this one.", "Maybe": "Not this one."},
+                    "hint": "Look again at the setting.",
+                    "skill": "choose_principle",
+                    "explanation": "It is.",
+                },
+            ],
+        }
+    )
+
+
+def test_a_right_option_that_is_longest_by_far_is_a_fault() -> None:
+    problem = a_choice_problem(
+        "The work-energy theorem, since net work equals the change in kinetic energy",
+        ["Momentum", "Impulse", "Newton's law"],
+    )
+    assert any("longest by far" in fault for fault in giveaway_faults(problem))
+    even = a_choice_problem("Work-energy theorem", ["Conservation of momentum", "Impulse"])
+    assert giveaway_faults(even) == []
+
+
+def test_cue_words_only_in_wrong_options_are_a_fault() -> None:
+    problem = a_choice_problem(
+        "Both are conserved", ["Only momentum is conserved", "Energy is never conserved"]
+    )
+    assert any("never, only" in fault for fault in giveaway_faults(problem))
+
+
+def test_a_reason_only_on_the_right_option_is_a_fault() -> None:
+    problem = a_choice_problem(
+        "None, because it is perpendicular", ["Positive work", "Negative work"]
+    )
+    assert any("because" in fault for fault in giveaway_faults(problem))
+
+
+def test_two_steps_with_the_same_hint_or_right_option_are_faults() -> None:
+    problem = a_choice_problem("Yes", ["No", "Maybe"], hint="Look again at the setting.")
+    faults = rule_faults(problem)
+    assert any("step 2: the hint is the same as step 1" in fault for fault in faults)
+    assert any("step 2: the right option is the same as step 1" in fault for fault in faults)
+
+
+def test_a_fixed_problem_with_number_steps_must_change_its_numbers() -> None:
+    faults = rule_faults(fixed_push_cart())
+    assert any("numbers never change" in fault for fault in faults)
+    assert not any("numbers never change" in f for f in rule_faults(real_problem("push_cart")))

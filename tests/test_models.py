@@ -178,8 +178,15 @@ OTHER_BREAKAGES = [
     ),
     (
         "missing feedback for a wrong option",
-        lambda c: c.problems[0].steps[0].feedback.pop("Conservation of momentum"),
-        "wrong option 'Conservation of momentum' needs a feedback message",
+        lambda c: (
+            c.problems[0]
+            .steps[0]
+            .feedback.pop(
+                "Conservation of momentum (total momentum stays constant with no outside force)"
+            )
+        ),
+        "wrong option 'Conservation of momentum (total momentum stays constant with no outside "
+        "force)' needs a feedback message",
     ),
 ]
 

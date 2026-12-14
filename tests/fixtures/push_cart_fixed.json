@@ -8,15 +8,15 @@
       "prompt": "Which principle links your push to the cart's final speed, using the force and the distance but not the time?",
       "kind": "choice",
       "options": [
-        "Conservation of mechanical energy",
+        "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
         "Work-energy theorem (net work equals change in kinetic energy)",
-        "Conservation of momentum",
+        "Conservation of momentum (total momentum stays constant with no outside force)",
         "Impulse-momentum theorem (impulse equals change in momentum)"
       ],
       "answer": "Work-energy theorem (net work equals change in kinetic energy)",
       "feedback": {
-        "Conservation of mechanical energy": "Mechanical energy isn't conserved here: your push does work on the cart and adds energy.",
-        "Conservation of momentum": "Momentum isn't conserved here: your push is an outside force.",
+        "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved here: your push does work on the cart and adds energy.",
+        "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved here: your push is an outside force.",
         "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs how long the push lasts, and you know the distance, not the time."
       },
       "hint": "You know a force and a distance. Force times distance is work, and the net work on the cart changes its kinetic energy.",

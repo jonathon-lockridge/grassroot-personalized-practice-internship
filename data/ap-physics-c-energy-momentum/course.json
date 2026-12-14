@@ -135,15 +135,15 @@
           "prompt": "To find the {thing}'s speed at the end of the push, you know the force and the distance but not the time. Which principle should you start from?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved here: your push does work on the {thing} and adds energy.",
-            "Conservation of momentum": "Momentum isn't conserved here: your push is an outside force.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved here: your push does work on the {thing} and adds energy.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved here: your push is an outside force.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "You'd first need the time from kinematics. Work-energy uses the force and the distance directly."
           },
           "hint": "Force times distance is work. Which principle connects the work done on an object to its speed?",
@@ -179,16 +179,16 @@
           "prompt": "If the {thing} had twice the mass, with the same push over the same distance, how would its final speed change?",
           "kind": "choice",
           "options": [
-            "It would be 1/√2 ≈ 0.71 times as large",
-            "It would be half as large",
-            "It would be the same",
-            "It would be twice as large"
+            "0.71 times as large (divided by √2)",
+            "0.50 times as large (divided by 2)",
+            "1.00 times as large (no change)",
+            "2.00 times as large (doubled)"
           ],
-          "answer": "It would be 1/√2 ≈ 0.71 times as large",
+          "answer": "0.71 times as large (divided by √2)",
           "feedback": {
-            "It would be half as large": "The work Fd is the same, so ½mv² is the same: doubling m divides v² by 2, so v is divided by √2, not 2.",
-            "It would be the same": "The push does the same work, but the same kinetic energy in twice the mass means a lower speed.",
-            "It would be twice as large": "A heavier {thing} speeds up less: the same work goes into twice the mass."
+            "0.50 times as large (divided by 2)": "The work Fd is the same, so ½mv² is the same: doubling m divides v² by 2, so v is divided by √2, not 2.",
+            "1.00 times as large (no change)": "The push does the same work, but the same kinetic energy in twice the mass means a lower speed.",
+            "2.00 times as large (doubled)": "A heavier {thing} speeds up less: the same work goes into twice the mass."
           },
           "hint": "From your formula, v = √(2Fd/m). What happens to v when m is doubled?",
           "explanation": "The push does the same work, so ½mv² is the same. With twice the mass, v² is cut in half, so v is divided by √2: about 0.71 times as fast.",
@@ -268,16 +268,16 @@
           "prompt": "To find the {thing}'s speed at x = {c} m from a graph of force against position, which principle should you start from?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
             "Newton's second law (net force equals mass times acceleration)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the push is an outside force that adds energy.",
-            "Conservation of momentum": "Momentum isn't conserved: the push is an outside force on the {thing}.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the push is an outside force that adds energy.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the push is an outside force on the {thing}.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs force against time, and this graph gives force against position.",
             "Newton's second law (net force equals mass times acceleration)": "The force keeps changing with position, so the acceleration does too, and the constant-acceleration equations don't apply. Work-energy uses the area under the graph directly."
           },
@@ -289,14 +289,14 @@
           "prompt": "How do you find the work the force does from x = 0 to x = {c} m?",
           "kind": "choice",
           "options": [
-            "The area between the F–x graph and the x-axis from x = 0 to x = {c} m, counting area below the axis as negative",
-            "The slope of the F–x graph",
-            "The largest force times {c} m"
+            "The area under the F–x graph from 0 to {c} m, with area below the axis negative",
+            "The slope of the F–x graph at x = {c} m, the end of the push",
+            "The largest force on the graph times the whole distance of {c} m"
           ],
-          "answer": "The area between the F–x graph and the x-axis from x = 0 to x = {c} m, counting area below the axis as negative",
+          "answer": "The area under the F–x graph from 0 to {c} m, with area below the axis negative",
           "feedback": {
-            "The slope of the F–x graph": "The slope says how fast the force changes with position, not how much work it does.",
-            "The largest force times {c} m": "That treats the force as {F0} N the whole way, but it starts at 0, drops back to 0 and then points backward."
+            "The slope of the F–x graph at x = {c} m, the end of the push": "The slope says how fast the force changes with position, not how much work it does.",
+            "The largest force on the graph times the whole distance of {c} m": "That treats the force as {F0} N the whole way, but it starts at 0, drops back to 0 and then points backward."
           },
           "hint": "For a force that changes with position, W = ∫F dx. What does an integral look like on a graph?",
           "explanation": "W = ∫F dx, which is the area between the graph and the x-axis. Where F is negative the force points backward, so that area counts as negative work.",
@@ -406,15 +406,15 @@
           "prompt": "To find the {thing}'s speed after {d} m, you know the forces and the distance but not the time. Which principle should you start from?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the rope adds energy and friction turns some into heat.",
-            "Conservation of momentum": "Momentum isn't conserved: the rope and friction are outside forces on the {thing}.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the rope adds energy and friction turns some into heat.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the rope and friction are outside forces on the {thing}.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs how long the forces act, and you know the distance, not the time."
           },
           "hint": "Forces that act over a distance do work. Which principle connects the total work on an object to its speed?",
@@ -445,13 +445,13 @@
             "None, because each force is perpendicular to the motion",
             "Gravity does negative work, because it pulls down on the {thing}",
             "The normal force does positive work, because it pushes up on the {thing}",
-            "Each does work, but the two amounts cancel"
+            "Each does work, but they cancel because they point opposite ways"
           ],
           "answer": "None, because each force is perpendicular to the motion",
           "feedback": {
             "Gravity does negative work, because it pulls down on the {thing}": "Work needs a force along the motion. The {thing} moves sideways and gravity points straight down, so cos 90° = 0.",
             "The normal force does positive work, because it pushes up on the {thing}": "The normal force points straight up and the {thing} moves sideways, so it does no work.",
-            "Each does work, but the two amounts cancel": "Neither does any work at all: both are perpendicular to the motion, so W = Fd cos 90° = 0 for each."
+            "Each does work, but they cancel because they point opposite ways": "Neither does any work at all: both are perpendicular to the motion, so W = Fd cos 90° = 0 for each."
           },
           "hint": "W = Fd cos θ, where θ is the angle between the force and the motion.",
           "explanation": "Gravity points down and the normal force points up, but the {thing} moves sideways. Each is at 90° to the motion, and cos 90° = 0, so each does zero work.",
@@ -557,16 +557,16 @@
           "prompt": "Your first goal is how long the push takes. Which principle should you start from?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
             "Newton's second law (net force equals mass times acceleration)",
-            "Conservation of momentum"
+            "Conservation of momentum (total momentum stays constant with no outside force)"
           ],
           "answer": "Newton's second law (net force equals mass times acceleration)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: your push adds energy and friction turns some into heat. Energy also says nothing about time.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: your push adds energy and friction turns some into heat. Energy also says nothing about time.",
             "Work-energy theorem (net work equals change in kinetic energy)": "Work-energy links forces and distance to speed, but it never gives a time. For a time you need the acceleration.",
-            "Conservation of momentum": "Momentum isn't conserved: your push and friction are outside forces on the {thing}."
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: your push and friction are outside forces on the {thing}."
           },
           "hint": "Time is not part of work or energy. Which principle gives the acceleration, so you can use a motion equation for the time?",
           "explanation": "Newton's second law gives the acceleration from the net force, a = ΣF/m. The forces are constant, so the acceleration is too, and d = ½at² gives the time.",
@@ -618,12 +618,12 @@
           "options": [
             "Work-energy theorem (net work equals change in kinetic energy)",
             "Newton's second law (net force equals mass times acceleration)",
-            "Conservation of mechanical energy"
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
             "Newton's second law (net force equals mass times acceleration)": "Newton's law works too, but it takes two steps: find a, then a motion equation. Work-energy goes from forces and distance straight to speed.",
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved here: your push adds energy and friction removes some."
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved here: your push adds energy and friction removes some."
           },
           "hint": "You know the forces and the distance, and the speed is the goal. Which principle links those in one equation?",
           "explanation": "With forces and a distance, and speed as the goal, the work-energy theorem gets there in one equation. When the goal is a time, start from Newton's second law.",
@@ -662,16 +662,16 @@
           "prompt": "To find the block's speed at x = D when the force is given as a function of position, which principle should you start from?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
             "Newton's second law (net force equals mass times acceleration)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the force is an outside push that adds energy to the block.",
-            "Conservation of momentum": "Momentum isn't conserved: the force is an outside push on the block.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the force is an outside push that adds energy to the block.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the force is an outside push on the block.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and here it is given as a function of position.",
             "Newton's second law (net force equals mass times acceleration)": "F = αx² changes with position, so the acceleration does too, and the constant-acceleration equations don't apply. Work-energy handles a changing force with ∫F dx."
           },
@@ -735,15 +735,15 @@
           "kind": "choice",
           "options": [
             "It would be about 2.8 times as large (2√2)",
-            "It would be 2 times as large",
-            "It would be 4 times as large",
-            "It would be 8 times as large"
+            "It would be 2 times as large (the distance ratio)",
+            "It would be 4 times as large (2 squared)",
+            "It would be 8 times as large (2 cubed)"
           ],
           "answer": "It would be about 2.8 times as large (2√2)",
           "feedback": {
-            "It would be 2 times as large": "The work is not proportional to D: it grows as D³, and the speed as the square root of that.",
-            "It would be 4 times as large": "4 would fit a speed proportional to D², but v grows as √(D³) = D^1.5.",
-            "It would be 8 times as large": "8 times is how the work grows (D³). The speed grows as the square root of the work: √8 ≈ 2.8."
+            "It would be 2 times as large (the distance ratio)": "The work is not proportional to D: it grows as D³, and the speed as the square root of that.",
+            "It would be 4 times as large (2 squared)": "4 would fit a speed proportional to D², but v grows as √(D³) = D^1.5.",
+            "It would be 8 times as large (2 cubed)": "8 times is how the work grows (D³). The speed grows as the square root of the work: √8 ≈ 2.8."
           },
           "hint": "v is proportional to √(D³) = D^1.5. Doubling D multiplies v by 2^1.5.",
           "explanation": "W grows as D³, so twice the distance gives 2³ = 8 times the work. Speed grows as √W, so v grows by √8 = 2√2 ≈ 2.8.",
@@ -761,15 +761,15 @@
           "prompt": "Which principle links the squeezed spring to how high the block climbs, without working out any force's work?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of mechanical energy",
+          "answer": "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
           "feedback": {
             "Work-energy theorem (net work equals change in kinetic energy)": "The work-energy theorem needs the spring's and gravity's work along the way, which the question asks you to avoid; with no friction, K + U stays the same.",
-            "Conservation of momentum": "Momentum isn't conserved: the spring and gravity are outside forces on the block, which ends up stopped at the top.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the spring and gravity are outside forces on the block, which ends up stopped at the top.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the forces and how long they act, which you don't know, and it gives momentum, not height."
           },
           "hint": "With no friction, only the spring and gravity do work, and both store energy. So the total of kinetic and potential energy stays the same.",
@@ -838,15 +838,15 @@
           "prompt": "Which principle gives the ball's speed at the bottom from its release height, without working out any force's work?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of mechanical energy",
+          "answer": "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
           "feedback": {
             "Work-energy theorem (net work equals change in kinetic energy)": "The work-energy theorem needs each force's work along the swing, which the question asks you to avoid; the string does no work, so K + U stays the same.",
-            "Conservation of momentum": "Momentum isn't conserved: gravity and the string both pull on the ball, so its momentum keeps changing.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: gravity and the string both pull on the ball, so its momentum keeps changing.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the forces and how long the swing takes, which you don't know."
           },
           "hint": "The string always pulls at right angles to the ball's motion, so it does no work. Only gravity does work, and gravity's work is already counted as potential energy.",
@@ -880,15 +880,15 @@
           "prompt": "Which principle links the block's start at rest to its speed at the bottom, with friction taking energy away?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: friction turns some of it into heat.",
-            "Conservation of momentum": "Momentum isn't conserved: gravity, the ramp and friction are outside forces on the block.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: friction turns some of it into heat.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: gravity, the ramp and friction are outside forces on the block.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs how long the slide takes, which you don't know."
           },
           "hint": "Friction does negative work, so K + U is not kept. Add the work of every force (gravity and friction) to get the change in kinetic energy.",
@@ -937,15 +937,15 @@
           "prompt": "The last question releases the particle from rest at x = 0 and asks its speed at x = 1 m. Which principle gives that speed straight from U(x), without working out any force's work?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of mechanical energy",
+          "answer": "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
           "feedback": {
             "Work-energy theorem (net work equals change in kinetic energy)": "The work-energy theorem needs the force's work along the path, which the question asks you to avoid; with only this force acting, K + U stays the same.",
-            "Conservation of momentum": "Momentum isn't conserved: the force from U(x) is an outside force that speeds the particle up.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the force from U(x) is an outside force that speeds the particle up.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and you only know U as a function of position."
           },
           "hint": "Only the force from U(x) acts, and it has a potential energy. So the total K + U stays the same as the particle moves.",
@@ -1017,15 +1017,15 @@
           "prompt": "Which principle links the launch speed to arriving very far away with no speed left, without working out gravity's work?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of mechanical energy",
+          "answer": "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
           "feedback": {
             "Work-energy theorem (net work equals change in kinetic energy)": "The work-energy theorem needs gravity's work over a huge distance where the force keeps changing, which the question asks you to avoid; K + U stays the same instead.",
-            "Conservation of momentum": "Momentum isn't conserved: Earth's gravity pulls on the object the whole way and slows it.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: Earth's gravity pulls on the object the whole way and slows it.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force over time, and you don't know how long the trip takes."
           },
           "hint": "Ignoring air, only gravity acts, and gravity has a potential energy. So K + U at launch equals K + U very far away.",
@@ -1083,15 +1083,15 @@
           "prompt": "The crate's speed doesn't change. Which principle tells you how much work the cable does on the crate?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the cable is an outside force that does work and raises the crate's energy.",
-            "Conservation of momentum": "The crate's momentum stays the same only because the cable and gravity balance; it says nothing about work.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the cable is an outside force that does work and raises the crate's energy.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "The crate's momentum stays the same only because the cable and gravity balance; it says nothing about work.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "The crate's momentum doesn't change, so its impulse is zero; that can't give the cable's work."
           },
           "hint": "The speed is steady, so the net work is zero: the cable's work plus gravity's work (−mgh) adds up to zero.",
@@ -1133,17 +1133,17 @@
           "prompt": "Which principle gives the driving force on the tires from the forces on the car and its acceleration?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)",
-            "Newton's second law"
+            "Newton's second law (net force equals mass times acceleration)"
           ],
-          "answer": "Newton's second law",
+          "answer": "Newton's second law (net force equals mass times acceleration)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the engine keeps adding energy and air resistance keeps removing it.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the engine keeps adding energy and air resistance keeps removing it.",
             "Work-energy theorem (net work equals change in kinetic energy)": "The work-energy theorem needs a distance, and none is given; the force comes from the acceleration.",
-            "Conservation of momentum": "Momentum isn't conserved: the road and the air push on the car from outside.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the road and the air push on the car from outside.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs a time and a change in momentum, and neither is given."
           },
           "hint": "You know the car's acceleration (zero at a steady speed, then 0.50 m/s²). The net force equals mass times acceleration.",
@@ -1189,16 +1189,16 @@
           "prompt": "Which principle links the ball's change in velocity and the 1.5 ms contact time to the bat's average force?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Impulse-momentum theorem (impulse equals change in momentum)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the bat does work on the ball, and energy can't turn a time into a force.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the bat does work on the ball, and energy can't turn a time into a force.",
             "Work-energy theorem (net work equals change in kinetic energy)": "Work needs how far the bat pushes the ball, and you know the contact time, not the distance.",
-            "Conservation of momentum": "The ball's momentum isn't conserved: the bat pushes it from outside, and you know nothing about the bat's motion."
+            "Conservation of momentum (total momentum stays constant with no outside force)": "The ball's momentum isn't conserved: the bat pushes it from outside, and you know nothing about the bat's motion."
           },
           "hint": "Force times time is impulse, and impulse equals the change in momentum.",
           "skill": "choose_principle"
@@ -1246,16 +1246,16 @@
           "prompt": "Which principle links the force F(t) over 4.0 s to the object's final speed?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Impulse-momentum theorem (impulse equals change in momentum)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the force is an outside push that adds energy.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the force is an outside push that adds energy.",
             "Work-energy theorem (net work equals change in kinetic energy)": "Work needs the force over a distance, and here the force is given as a function of time.",
-            "Conservation of momentum": "Momentum isn't conserved: the force is an outside push on the object."
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the force is an outside push on the object."
           },
           "hint": "The force is given over time. Adding up F dt gives the impulse, and impulse changes momentum.",
           "skill": "choose_principle"
@@ -1302,14 +1302,14 @@
           "prompt": "Which principle gives the speed just after the car and truck lock together, without knowing the force between them?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of momentum",
+          "answer": "Conservation of momentum (total momentum stays constant with no outside force)",
           "feedback": {
-            "Conservation of mechanical energy": "Kinetic energy isn't kept: crumpling metal turns some of it into heat and sound.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Kinetic energy isn't kept: crumpling metal turns some of it into heat and sound.",
             "Work-energy theorem (net work equals change in kinetic energy)": "You would need the work done by the force between them, which you don't know.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force between them and how long it lasts, which you don't know."
           },
@@ -1343,14 +1343,14 @@
           "prompt": "Which principle gives the 2.0 kg piece's velocity without knowing the force of the break?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of momentum",
+          "answer": "Conservation of momentum (total momentum stays constant with no outside force)",
           "feedback": {
-            "Conservation of mechanical energy": "Kinetic energy isn't kept: the break releases stored energy, so the pieces end with more than they started with.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Kinetic energy isn't kept: the break releases stored energy, so the pieces end with more than they started with.",
             "Work-energy theorem (net work equals change in kinetic energy)": "You would need the work done by the force of the break, which you don't know.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force of the break and how long it lasts, which you don't know."
           },
@@ -1397,14 +1397,14 @@
           "prompt": "Which principle links the two balls' velocities in any collision, elastic or not, without knowing the force between them?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of momentum",
+          "answer": "Conservation of momentum (total momentum stays constant with no outside force)",
           "feedback": {
-            "Conservation of mechanical energy": "Kinetic energy is kept in this elastic collision, but not in every collision, so it isn't the principle that always holds.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Kinetic energy is kept in this elastic collision, but not in every collision, so it isn't the principle that always holds.",
             "Work-energy theorem (net work equals change in kinetic energy)": "You would need the work done by the force between the balls, which you don't know.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force between the balls and how long it lasts, which you don't know."
           },
@@ -1416,13 +1416,13 @@
           "kind": "choice",
           "options": [
             "Total momentum and total kinetic energy are both conserved",
-            "Only total momentum is conserved",
-            "Only total kinetic energy is conserved"
+            "Total momentum is conserved, but kinetic energy can change",
+            "Total kinetic energy is conserved, but momentum can change"
           ],
           "answer": "Total momentum and total kinetic energy are both conserved",
           "feedback": {
-            "Only total momentum is conserved": "In an elastic collision kinetic energy is conserved too, and two unknown speeds need both facts.",
-            "Only total kinetic energy is conserved": "Momentum is conserved in every collision, and two unknown speeds need both facts."
+            "Total momentum is conserved, but kinetic energy can change": "In an elastic collision kinetic energy is conserved too, and two unknown speeds need both facts.",
+            "Total kinetic energy is conserved, but momentum can change": "Momentum is conserved in every collision, and two unknown speeds need both facts."
           },
           "hint": "There are two unknown final velocities, so you need two equations. Elastic means kinetic energy is kept as well as momentum.",
           "skill": "collision_types"
@@ -1460,14 +1460,14 @@
           "prompt": "Which principle gives the second puck's velocity, direction included, without knowing the force between the pucks?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of momentum",
+          "answer": "Conservation of momentum (total momentum stays constant with no outside force)",
           "feedback": {
-            "Conservation of mechanical energy": "Energy has no direction, so it can't give the second puck's direction; momentum, a vector, can.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Energy has no direction, so it can't give the second puck's direction; momentum, a vector, can.",
             "Work-energy theorem (net work equals change in kinetic energy)": "You would need the work done by the force between the pucks, which you don't know, and work has no direction.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force between the pucks and how long it lasts, which you don't know."
           },
@@ -1479,13 +1479,13 @@
           "kind": "choice",
           "options": [
             "Separately in the x direction and in the y direction",
-            "Only along the first puck's starting direction",
-            "Only as a total speed, ignoring directions"
+            "Along the first puck's starting direction, but not sideways",
+            "As a total of speeds, ignoring which way each puck moves"
           ],
           "answer": "Separately in the x direction and in the y direction",
           "feedback": {
-            "Only along the first puck's starting direction": "Momentum is a vector, so it is also conserved in the y direction.",
-            "Only as a total speed, ignoring directions": "Momentum has a direction, so it is added as a vector, one direction at a time."
+            "Along the first puck's starting direction, but not sideways": "Momentum is a vector, so it is also conserved in the y direction.",
+            "As a total of speeds, ignoring which way each puck moves": "Momentum has a direction, so it is added as a vector, one direction at a time."
           },
           "hint": "Momentum is a vector. Each direction keeps its own total.",
           "skill": "momentum_conservation"
@@ -1518,12 +1518,12 @@
           "kind": "choice",
           "options": [
             "Yes, the total kinetic energy is the same before and after",
-            "No, some kinetic energy was lost",
+            "No, some kinetic energy was lost to heat and sound in the collision",
             "There is no way to tell without the collision time"
           ],
           "answer": "Yes, the total kinetic energy is the same before and after",
           "feedback": {
-            "No, some kinetic energy was lost": "Work it out: 4.0 J before, and 1.0 J + 3.0 J after, so none was lost.",
+            "No, some kinetic energy was lost to heat and sound in the collision": "Work it out: 4.0 J before, and 1.0 J + 3.0 J after, so none was lost.",
             "There is no way to tell without the collision time": "Compare kinetic energy before and after; the collision time is not needed."
           },
           "hint": "Before: ½ × 0.50 × 4.0² = 4.0 J. After: ½ × 0.50 × 2.0² + ½ × 0.50 × 3.46² = 1.0 + 3.0 J.",
@@ -1541,14 +1541,14 @@
           "prompt": "This has two stages: the bullet hits the block, then the block swings up. Which principle fits the first stage, the bullet stopping inside the block?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of momentum",
+          "answer": "Conservation of momentum (total momentum stays constant with no outside force)",
           "feedback": {
-            "Conservation of mechanical energy": "Kinetic energy isn't kept during the hit: the bullet tears into the wood and turns much of it into heat.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Kinetic energy isn't kept during the hit: the bullet tears into the wood and turns much of it into heat.",
             "Work-energy theorem (net work equals change in kinetic energy)": "You would need the work done by the force between the bullet and the wood, which you don't know.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force of the wood on the bullet and how long the hit lasts, which you don't know."
           },
@@ -1610,14 +1610,14 @@
           "prompt": "Which principle tells you where the skaters meet, using only their masses and starting spots?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
             "Center of mass stays put",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Center of mass stays put",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the skaters' muscles add kinetic energy as they pull, and energy doesn't give a meeting point.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the skaters' muscles add kinetic energy as they pull, and energy doesn't give a meeting point.",
             "Work-energy theorem (net work equals change in kinetic energy)": "You don't know how hard they pull or how far each one moves, and work gives speeds, not a meeting point.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the pulling force and the time, which you don't know, and it gives momentum, not a position."
           },
@@ -1650,14 +1650,14 @@
           "prompt": "The last question gives the left piece's velocity and asks the right piece's. Which principle links the two, without knowing the catch's force?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of momentum",
+          "answer": "Conservation of momentum (total momentum stays constant with no outside force)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved here: the catch releases stored energy you don't know.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved here: the catch releases stored energy you don't know.",
             "Work-energy theorem (net work equals change in kinetic energy)": "You don't know the catch's force or how far it pushes, so you can't find its work.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the catch's force and how long it pushes, which you don't know."
           },
@@ -1714,15 +1714,15 @@
           "prompt": "Which principle links the box's starting speed to how far it slides before it stops?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: friction turns the box's kinetic energy into heat.",
-            "Conservation of momentum": "Momentum isn't conserved: friction is an outside force that slows the box.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: friction turns the box's kinetic energy into heat.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: friction is an outside force that slows the box.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse would give how long the box takes to stop, not how far it slides."
           },
           "hint": "You want a distance. Friction acting over a distance does work, and that work takes away the box's kinetic energy.",
@@ -1795,16 +1795,16 @@
           "prompt": "To find how far the {thing} squeezes the foam, when the foam's force is given as a function of distance, which principle should you start from?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
             "Newton's second law (net force equals mass times acceleration)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
           "answer": "Work-energy theorem (net work equals change in kinetic energy)",
           "feedback": {
-            "Conservation of mechanical energy": "Mechanical energy isn't conserved: the foam crushes and doesn't spring back, so it stores no potential energy.",
-            "Conservation of momentum": "Momentum isn't conserved: the bumper is an outside force that stops the {thing}.",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)": "Mechanical energy isn't conserved: the foam crushes and doesn't spring back, so it stores no potential energy.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the bumper is an outside force that stops the {thing}.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and here it is given as a function of distance.",
             "Newton's second law (net force equals mass times acceleration)": "The foam's force grows as it squeezes, so the deceleration keeps changing and the constant-acceleration equations don't apply. Work-energy handles it with ∫F dx."
           },
@@ -1816,14 +1816,14 @@
           "prompt": "Which gives the work the foam does on the {thing} while it is squeezed a distance d?",
           "kind": "choice",
           "options": [
-            "−∫βx² dx from x = 0 to x = d",
-            "−βd² × d",
-            "−½ × βd² × d"
+            "−∫βx² dx from 0 to d (adding up F dx)",
+            "−βd² × d (the biggest force times the distance)",
+            "−½ × βd² × d (half the biggest force times the distance)"
           ],
-          "answer": "−∫βx² dx from x = 0 to x = d",
+          "answer": "−∫βx² dx from 0 to d (adding up F dx)",
           "feedback": {
-            "−βd² × d": "That uses the biggest force, βd², for the whole squeeze, but the force starts at zero and grows.",
-            "−½ × βd² × d": "Half the biggest force works only for a force that grows in a straight line, and βx² curves."
+            "−βd² × d (the biggest force times the distance)": "That uses the biggest force, βd², for the whole squeeze, but the force starts at zero and grows.",
+            "−½ × βd² × d (half the biggest force times the distance)": "Half the biggest force works only for a force that grows in a straight line, and βx² curves."
           },
           "hint": "The force changes as the foam squeezes, so add up F dx. The work is negative because the foam pushes against the motion.",
           "explanation": "The force changes as the foam squeezes, so the work is an integral, ∫βx² dx from 0 to d. It is negative because the foam pushes against the motion.",
@@ -1874,15 +1874,15 @@
           "prompt": "Which principle gives the bead's speed at any point straight from U(x), without working out any force's work?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of mechanical energy",
+          "answer": "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
           "feedback": {
             "Work-energy theorem (net work equals change in kinetic energy)": "The work-energy theorem needs the force's work along the path, which the question asks you to avoid; with no friction, K + U stays the same.",
-            "Conservation of momentum": "Momentum isn't conserved: the force from U(x) is an outside force that speeds the bead up.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the force from U(x) is an outside force that speeds the bead up.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and you only know U as a function of position."
           },
           "hint": "There is no friction, and the only force along the wire comes from U(x). So the total K + U stays the same as the bead moves.",
@@ -1929,15 +1929,15 @@
           "prompt": "Which principle links the launch speed to the highest point the probe reaches, without working out gravity's work?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of mechanical energy",
+          "answer": "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
           "feedback": {
             "Work-energy theorem (net work equals change in kinetic energy)": "The work-energy theorem needs gravity's work over a large distance where the force keeps changing, which the question asks you to avoid; K + U stays the same instead.",
-            "Conservation of momentum": "Momentum isn't conserved: Earth's gravity pulls on the probe the whole way up and slows it.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: Earth's gravity pulls on the probe the whole way up and slows it.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force over time, and you don't know how long the climb takes."
           },
           "hint": "With the engine off and no air, only gravity acts, and gravity has a potential energy. So K + U at launch equals K + U at the top.",
@@ -1980,12 +1980,12 @@
           "kind": "choice",
           "options": [
             "Gravity gets weaker with height, so the same energy carries the probe higher",
-            "mgh leaves out the probe's mass",
+            "mgh leaves out the probe's mass, which matters for a heavy probe",
             "mgh measures the height from Earth's center instead of the surface"
           ],
           "answer": "Gravity gets weaker with height, so the same energy carries the probe higher",
           "feedback": {
-            "mgh leaves out the probe's mass": "The mass cancels in both methods (½mv² = mgh), so it isn't the reason.",
+            "mgh leaves out the probe's mass, which matters for a heavy probe": "The mass cancels in both methods (½mv² = mgh), so it isn't the reason.",
             "mgh measures the height from Earth's center instead of the surface": "In mgh, h is measured from the surface; the trouble is that g isn't 9.8 m/s² far up."
           },
           "hint": "mgh assumes g stays 9.8 m/s² all the way up. Far from Earth gravity is weaker, so each meter of climb costs less energy.",
@@ -2003,15 +2003,15 @@
           "prompt": "This has stages. Which principle fits the first stage, the block sliding down the frictionless ramp, without working out any force's work?",
           "kind": "choice",
           "options": [
-            "Conservation of mechanical energy",
+            "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
             "Work-energy theorem (net work equals change in kinetic energy)",
-            "Conservation of momentum",
+            "Conservation of momentum (total momentum stays constant with no outside force)",
             "Impulse-momentum theorem (impulse equals change in momentum)"
           ],
-          "answer": "Conservation of mechanical energy",
+          "answer": "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
           "feedback": {
             "Work-energy theorem (net work equals change in kinetic energy)": "The work-energy theorem needs gravity's work along the ramp, which the question asks you to avoid; with no friction, K + U stays the same.",
-            "Conservation of momentum": "Momentum isn't conserved on the ramp: gravity and the ramp push on the block and change its velocity.",
+            "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved on the ramp: gravity and the ramp push on the block and change its velocity.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the forces and how long the slide takes, which you don't know."
           },
           "hint": "On the ramp there is no friction, and only gravity does work. So K + U at the top equals K + U at the bottom.",

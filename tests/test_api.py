@@ -23,7 +23,7 @@ from practice_engine.storage import load_picks, open_storage
 # Problem push_cart: step 1 is a choice (choose_principle), step 2 the number 30
 # (work_constant_force), step 3 the number 5.48 within 0.05 (kinetic_energy).
 PRINCIPLE = "Work-energy theorem (net work equals change in kinetic energy)"
-WRONG_PRINCIPLE = "Conservation of momentum"
+WRONG_PRINCIPLE = "Conservation of momentum (total momentum stays constant with no outside force)"
 
 
 class Clock:
@@ -195,7 +195,12 @@ def test_a_wrong_first_try_says_why_and_gives_a_hint_and_one_more_try(client: Te
 def test_a_wrong_second_try_shows_the_right_answer_and_ends_the_step(client: TestClient) -> None:
     answer(client, WRONG_PRINCIPLE)
 
-    result = answer(client, "Conservation of mechanical energy", attempt=2, hints=1)
+    result = answer(
+        client,
+        "Conservation of mechanical energy (kinetic plus potential energy stays constant)",
+        attempt=2,
+        hints=1,
+    )
 
     assert result["correct"] is False
     assert result["step_done"] is True

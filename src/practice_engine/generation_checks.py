@@ -48,6 +48,13 @@ SOLVE_VARIANTS = (1, 67, 133)
 PASS_SCORE = 4
 # How much of the solver's working goes into a fault, in characters.
 _WORK_SHOWN = 300
+# A right option this much longer than the wrong ones, on average, gives itself away:
+# test-wise students pick the longest option (Haladyna, Downing and Rodriguez 2002).
+LONGEST_SHARE = 1.25
+LONGEST_EXTRA_WORDS = 3
+# Words that test-wise students learn mark a wrong option (the same review).
+CUE_WORDS = ("always", "never", "only", "alone", "regardless", "exactly")
+_WORD = re.compile(r"[\w'’]+")
 
 
 def rule_faults(problem: Problem) -> list[str]:
@@ -69,7 +76,101 @@ def rule_faults(problem: Problem) -> list[str]:
                 f"step {position}: a choice step needs at least {MIN_OPTIONS} options; "
                 f"it has {len(step.options or [])}."
             )
-    return faults + _unseen_faults(problem) + _hint_faults(problem)
+    if any(step.kind == "number" for step in problem.steps) and not is_template(problem):
+        faults.append(
+            "problem: it has number steps but its numbers never change, so a student who "
+            'meets it again can remember the answers. Make it a template with "numbers".'
+        )
+    return (
+        faults
+        + _unseen_faults(problem)
+        + _hint_faults(problem)
+        + giveaway_faults(problem)
+        + _repeat_faults(problem)
+    )
+
+
+def giveaway_faults(problem: Problem) -> list[str]:
+    """Choice steps whose options give the right one away without any knowledge: it is
+    the longest by far, cue words such as "only" are in the wrong options alone, or it
+    is the only option that gives a reason. Checked on the first variant (a variant
+    changes numbers, not the shape of an option). Used for the course's own problems
+    too (found 2026-12-14: its "which principle?" steps had the longest right option)."""
+    try:
+        filled = fill_problem(problem, 1) if is_template(problem) else problem
+    except FormulaError:
+        return []  # the hint check reports a problem that cannot be filled in
+    faults = []
+    for position, step in enumerate(filled.steps, start=1):
+        if step.kind != "choice" or not isinstance(step.answer, str):
+            continue
+        wrong = [option for option in step.options or [] if option != step.answer]
+        if not wrong:
+            continue
+        right_words = _word_count(step.answer)
+        wrong_words = [_word_count(option) for option in wrong]
+        average = sum(wrong_words) / len(wrong_words)
+        if (
+            right_words > max(wrong_words)
+            and right_words >= LONGEST_SHARE * average
+            and right_words - average >= LONGEST_EXTRA_WORDS
+        ):
+            faults.append(
+                f"step {position}: the right option is the longest by far ({right_words} words "
+                f"against {', '.join(map(str, wrong_words))}), which gives it away. Make the "
+                "options about the same length and detail."
+            )
+        cued = [option for option in wrong if _cue_words(option)]
+        if len(cued) >= 2 and not _cue_words(step.answer):
+            words = sorted(set().union(*(_cue_words(option) for option in cued)))
+            faults.append(
+                f"step {position}: only wrong options use {', '.join(words)}, a cue that "
+                "marks them wrong without any knowledge. Reword them."
+            )
+        if _gives_reason(step.answer) and not all(_gives_reason(option) for option in wrong):
+            faults.append(
+                f'step {position}: the right option gives a reason ("because ...") and not '
+                "every wrong option does, which gives it away. Give every option a reason, "
+                "or none."
+            )
+    return faults
+
+
+def _word_count(text: str) -> int:
+    return len(_WORD.findall(text))
+
+
+def _cue_words(text: str) -> set[str]:
+    return {word.casefold() for word in _WORD.findall(text)} & set(CUE_WORDS)
+
+
+def _gives_reason(text: str) -> bool:
+    return re.search(r"\bbecause\b", text, re.IGNORECASE) is not None
+
+
+def _repeat_faults(problem: Problem) -> list[str]:
+    """Two steps with the same hint (a hint helps with its own step), or the same
+    right option (a second step answered by matching the first)."""
+    faults = []
+    hints: dict[str, int] = {}
+    answers: dict[str, int] = {}
+    for position, step in enumerate(problem.steps, start=1):
+        hint = " ".join(step.hint.casefold().split())
+        if hint in hints:
+            faults.append(
+                f"step {position}: the hint is the same as step {hints[hint]}'s; each hint "
+                "helps with its own step."
+            )
+        hints.setdefault(hint, position)
+        if step.kind == "choice" and isinstance(step.answer, str):
+            answer = " ".join(step.answer.casefold().split())
+            if answer in answers:
+                faults.append(
+                    f"step {position}: the right option is the same as step "
+                    f"{answers[answer]}'s, so it can be answered by matching. Ask something new."
+                )
+            answers.setdefault(answer, position)
+    return faults
 
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")

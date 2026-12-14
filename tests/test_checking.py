@@ -30,7 +30,9 @@ def test_choice_right_and_wrong() -> None:
     step = real_step("push_cart", 1)  # answer: "Work-energy theorem (net work ...)"
 
     assert check_answer(step, "Work-energy theorem (net work equals change in kinetic energy)")
-    assert not check_answer(step, "Conservation of momentum")
+    assert not check_answer(
+        step, "Conservation of momentum (total momentum stays constant with no outside force)"
+    )
 
 
 def test_number_right_and_wrong() -> None:
@@ -200,10 +202,14 @@ def test_can_read_choice_step() -> None:
     step = real_step("push_cart", 1)
 
     assert can_read(step, "Work-energy theorem (net work equals change in kinetic energy)")
-    assert can_read(step, "Conservation of momentum")  # wrong, but it is a text
+    assert can_read(
+        step, "Conservation of momentum (total momentum stays constant with no outside force)"
+    )  # wrong, but it is a text
     assert not can_read(step, None)
     assert not can_read(step, 0)
-    assert not can_read(step, ["Conservation of momentum"])
+    assert not can_read(
+        step, ["Conservation of momentum (total momentum stays constant with no outside force)"]
+    )
 
 
 def test_can_read_order_step() -> None:

@@ -71,11 +71,17 @@ RUBRIC = {
     ),
     "assumptions_stated": (
         "Does the problem state every given and assumption a student needs (such as "
-        "negligible friction or starting at rest), and say what the goal is?"
+        "negligible friction in physics, or a source's author and date in history), and "
+        "say what the goal is?"
     ),
     "right_level": (
-        "Is it at the level of the course and this lesson: more than plugging in, and "
-        "nothing beyond what this lesson and earlier ones teach?"
+        "Is it at the level of the course and this lesson: more than recall or plugging "
+        "in, and nothing beyond what this lesson and earlier ones teach?"
+    ),
+    "skill_fit": (
+        "Does each step need the skill it is tagged with, as the hard part of that step, "
+        "so getting it right is real evidence of that skill? Is any step only a "
+        "substitution or a repeat of an earlier step?"
     ),
     "hints_help": (
         "Does every hint point to the idea or the next move without giving the answer "
@@ -91,7 +97,7 @@ RUBRIC = {
     ),
     "worth_doing": (
         "Would a strong teacher be glad to assign this: does it make the student think, "
-        "not only plug in numbers?"
+        "not only recall a fact or plug in numbers?"
     ),
 }
 
@@ -137,7 +143,9 @@ which skills it practices, how hard it is, and what makes it different.
 Make the ideas differ from each other in setting, in what is asked, and in form. Draw
 on forms such as: a real situation to model; a graph, table or source to read; find
 the mistake in a worked solution; "what if this doubled?"; rank or compare cases;
-estimate; work backward from a result; two stages joined together. No two ideas may be
+estimate; work backward from a result; two stages joined together; and, in history,
+a source's point of view and purpose, what caused something, what changed and what
+stayed the same, or how two sources agree and differ. No two ideas may be
 the same idea in other words.
 
 Every idea must practice at least one of this lesson's own skills, and may use only
@@ -186,20 +194,30 @@ def choose_schema() -> dict:
 # (2026-11-29); generation_checks.py checks the ones code can check.
 HOUSE_RULES = """\
 House rules for every problem:
-1. The problem states every given and assumption a student needs (such as "friction is
-   negligible" or "it starts at rest") and ends its text with the goal: "Your goal: ...".
+1. The problem states every given and assumption a student needs (in physics, such as
+   "friction is negligible" or "it starts at rest"; with a source, who made it, when
+   and for whom) and ends its text with the goal: "Your goal: ...". The goal names the
+   result to find, not the plan for finding it.
 2. Exam-level wording: precise, complete sentences, no trick wording.
 3. 2 to 9 steps. Each step is one move a strong student would make, in order, and
-   practices exactly one skill, named by its id.
+   practices exactly one skill, named by its id: the skill that is the hard part of
+   that step. Join moves a strong student makes at once; a medium or hard problem
+   never spends a step on plugging into a formula already found.
 4. You design the steps. Add a "which approach?" step only where choosing the approach
    is the hard part, never by habit.
-5. Every hint points to the idea or the next move. It never shows the step's answer:
-   no worked numbers, and never the right option's text.
+5. Every hint points to the idea or the next move for its own step (no two steps share
+   a hint). It never shows the step's answer: no worked numbers, and never the right
+   option's text.
 6. Every step has an explanation of why its answer is right, shown once the step is
    done: the reasoning, not only the answer.
 7. A choice step has at least 3 options, exactly one of them right, and each wrong
    option is a mistake a real student makes, with feedback saying why it is wrong.
-8. A number step's question says the unit to answer in, if there is one.
+   The options give nothing away to a student who doesn't know: about the same length
+   and detail, a reason ("because ...") in every option or in none, and no cue words
+   (always, never, only, alone, regardless, exactly) in the wrong options alone. No
+   two steps have the same right option.
+8. A number step's question says the unit to answer in, if there is one. A problem
+   with number steps is a template, so a student who meets it again gets new numbers.
 9. Use only skills already taught. Practice this lesson's skills most.
 """
 
