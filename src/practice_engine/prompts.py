@@ -96,7 +96,11 @@ student sees it. The problem is made of steps; for each you see the question, th
 stored answer, the hint shown after a wrong try, the explanation shown once the step
 is done, and, for a choice step, the feedback for each wrong option. A problem whose
 numbers change from version to version shows one version, plus the ranges its
-numbers come from: judge every version, not only the one shown.
+numbers come from: judge every version, not only the one shown. In such a problem,
+every text (questions, hints, explanations) is filled in from the same numbers, so
+its numbers change with the version too.
+A number answer is accepted within 2% of the exact value. That is on purpose, so a
+rounding difference never marks a right answer wrong: do not ask for a tighter one.
 
 Score the problem on each rubric question from 1 to 5:
 5 = excellent, 4 = good enough to give to students as it is, 3 = needs a fix,

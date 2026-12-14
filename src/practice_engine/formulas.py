@@ -26,7 +26,8 @@ The helpers:
 - to_latex(text, names): a course formula as LaTeX, so the page can show it as math.
 
 What a student may type: numbers, the given symbols, + - * / and ^ (or **) for
-powers, brackets, sqrt, cbrt, sin, cos, tan, ln, exp, abs, and pi. Writing two things
+powers, brackets, sqrt, cbrt, sin, cos, tan, ln, exp, abs, pi, and e (unless e is a
+given symbol), so e^(-x/L) works. Writing two things
 side by side multiplies them, so "2gh" means 2*g*h and "mv^2" means m*v^2. A function
 needs brackets, as "√gh" could mean √(gh) or √g·h, except sin, cos and tan before a
 single angle, like "cos θ". Greek
@@ -50,7 +51,9 @@ FUNCTIONS = {
     "exp": math.exp,
     "abs": abs,
 }
-CONSTANTS = {"pi": math.pi}
+# e is the base of exponentials, so "e^(-x/L)" can be typed (2026-12-13); a problem
+# that gives a symbol called e (a charge, say) keeps its own e.
+CONSTANTS = {"pi": math.pi, "e": math.e}
 # Characters people type or paste, and what they mean.
 _SWAPS = {
     "×": "*",
@@ -186,6 +189,11 @@ def equivalent(given: str, answer: str, names: Iterable[str]) -> bool:
 
 
 _BLANK = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}]*))?\}")
+
+
+def blank_names(text: str) -> set[str]:
+    """The names in the {blanks} of `text`: "{m} kg at {v:.1f} m/s" gives {"m", "v"}."""
+    return {match.group(1) for match in _BLANK.finditer(text)}
 
 
 def fill(text: str, values: dict[str, float | str]) -> str:
@@ -507,7 +515,13 @@ def _tokens(text: str, names: set[str]) -> list[tuple[str, str]]:
                 if piece.isdigit():
                     tokens.append(("num", piece))  # "v2" means v times 2
                 else:
-                    tokens.append(("func" if piece in FUNCTIONS else "name", piece))
+                    if piece in FUNCTIONS:
+                        kind = "func"
+                    elif piece in CONSTANTS and piece not in names:
+                        kind = "const"
+                    else:
+                        kind = "name"
+                    tokens.append((kind, piece))
         else:
             tokens.append(("op", "^" if operator == "**" else operator))
         position = match.end()
@@ -601,9 +615,9 @@ class _Reader:
         kind, text = self.take()
         if kind == "num":
             return ("num", float(text))
+        if kind == "const":
+            return ("num", CONSTANTS[text])
         if kind == "name":
-            if text in CONSTANTS:
-                return ("num", CONSTANTS[text])
             return ("name", text)
         if kind == "func":
             if self.peek() == ("op", "("):

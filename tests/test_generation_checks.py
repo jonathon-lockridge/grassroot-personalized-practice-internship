@@ -30,7 +30,7 @@ from practice_engine.generation_checks import (
     student_view,
 )
 from practice_engine.models import fill_problem
-from practice_engine.prompts import RUBRIC, review_schema, solver_schema
+from practice_engine.prompts import REVIEW_SYSTEM, RUBRIC, review_schema, solver_schema
 
 
 def test_a_sound_problem_has_no_rule_faults() -> None:
@@ -300,3 +300,58 @@ def test_an_order_step_is_never_shown_already_in_the_right_order() -> None:
     order = next(s for s in student_view(problem)["steps"] if s["kind"] == "order")
 
     assert sorted(order["items"]) == step.answer and order["items"] != step.answer
+
+
+# A number that changes between versions but never shows (first real run, 2026-12-13)
+
+
+def test_a_number_the_student_never_sees_is_a_fault() -> None:
+    cart = real_problem("push_cart")
+    hidden = cart.model_copy(update={"prompt": cart.prompt.replace("{m} kg", "2.0 kg")})
+    unseen = [fault for fault in rule_faults(hidden) if "never shows" in fault]
+    assert len(unseen) == 1 and "{m}" in unseen[0]
+
+
+def test_a_setting_the_student_never_sees_is_a_fault() -> None:
+    cart = real_problem("push_cart")
+    hidden = cart.model_copy(update={"prompt": cart.prompt.replace("{track}", "track")})
+    assert any("{track}" in fault for fault in rule_faults(hidden))
+
+
+def test_a_number_shown_through_a_worked_out_value_counts() -> None:
+    cart = real_problem("push_cart")
+    # d no longer shows itself, but {W} (= F*d) does, so the versions still differ.
+    shown = cart.model_copy(
+        update={"prompt": cart.prompt.replace("moves {d} m", "does {W} J of work")}
+    )
+    assert rule_faults(shown) == []
+
+
+def test_a_number_shown_on_the_graph_counts() -> None:
+    assert rule_faults(real_problem("force_graph")) == []
+
+
+# The reviewer thought a template's answers were fixed (first real run, 2026-12-13)
+
+
+def test_the_reviewer_sees_how_each_answer_follows_the_numbers() -> None:
+    ai = review()
+    problem = real_problem("push_cart")
+    review_faults(ai, problem, work_lesson(), [])
+    shown = json.loads(ai.calls[0][1].split("The problem to review:\n", 1)[1])
+    versions = shown["versions"]
+
+    assert "every answer" in versions["how_versions_work"]
+    assert versions["answers_worked_out_from"] == {"step 2": "W", "step 4": "v"}
+    # A second version, with its own numbers and answers, shows they move together.
+    other = fill_problem(problem, 67)
+    assert versions["another_version"]["prompt"] == other.prompt
+    assert versions["another_version"]["answers"]["step 4"] == other.steps[3].answer
+    assert versions["another_version"]["explanations"]["step 2"] == other.steps[1].explanation
+
+
+def test_the_reviewer_is_told_the_two_percent_margin_is_on_purpose() -> None:
+    from practice_engine.models import TEMPLATE_TOLERANCE
+
+    assert f"within {TEMPLATE_TOLERANCE:.0%}" in REVIEW_SYSTEM
+    assert "do not ask for a tighter" in REVIEW_SYSTEM

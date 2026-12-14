@@ -46,7 +46,7 @@ into Grassroot would add sign-in and server-side sessions (see PRD.md).
 
 import os
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -134,6 +134,7 @@ def create_app(
     ai: AIClient | None = None,
     generated_path: str | Path | None = None,
     live_options: dict | None = None,
+    live_off_because: str = "No AI is set up (see .env.example).",
 ) -> FastAPI:
     """Build the web app for one course file and one saved file.
 
@@ -390,7 +391,7 @@ def create_app(
     @app.get("/api/live")
     def live_view() -> dict:
         if live is None:
-            return {"on": False, "stopped_because": "No AI is set up (see .env.example)."}
+            return {"on": False, "stopped_because": live_off_because}
         return live.status()
 
     @app.post("/api/answer")
@@ -526,6 +527,16 @@ def _right_answer(step: Step) -> str | list[str]:
     return step.answer
 
 
+def live_off_reason(settings: Mapping[str, str]) -> str | None:
+    """Why live writing is off with these settings, in one sentence, or None if it is
+    meant to be on."""
+    if not settings.get("OPENAI_API_KEY"):
+        return "No OpenAI key is set up (see .env.example)."
+    if settings.get("LIVE_WRITING", "on") == "off":
+        return "Live writing is turned off (LIVE_WRITING=off)."
+    return None
+
+
 def _app_from_settings() -> FastAPI:
     """The app `uvicorn practice_engine.api:app` serves. Problems written earlier are
     kept in data/generated/<course folder>/problems.json. Live writing is on when the
@@ -535,13 +546,21 @@ def _app_from_settings() -> FastAPI:
     settings = {**read_env_file(REPO / ".env"), **os.environ}
     course_path = Path(os.environ.get("PRACTICE_COURSE", DEFAULT_COURSE))
     generated = REPO / "data" / "generated" / course_path.parent.name / "problems.json"
-    ai = None
-    if settings.get("OPENAI_API_KEY") and settings.get("LIVE_WRITING", "on") != "off":
+    ai, off_because = None, live_off_reason(settings)
+    if off_because is None:
         try:
             ai = client_from_env(settings)
         except AIConfigError as error:
-            print(f"Live writing is off: {error}")
-    return create_app(course_path, os.environ.get("PRACTICE_DB", DEFAULT_DB), None, ai, generated)
+            off_because = f"Live writing is off: {error}"
+            print(off_because)
+    return create_app(
+        course_path,
+        os.environ.get("PRACTICE_DB", DEFAULT_DB),
+        None,
+        ai,
+        generated,
+        live_off_because=off_because or "",
+    )
 
 
 app = _app_from_settings()

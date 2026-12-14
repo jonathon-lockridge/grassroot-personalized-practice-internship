@@ -381,3 +381,11 @@ def test_a_saved_problem_that_breaks_a_house_rule_is_skipped(tmp_path) -> None:
     loaded, skipped = load_generated(real_course(), path)
 
     assert loaded == [] and "no explanation" in skipped[0]
+
+
+def test_the_page_says_why_live_writing_is_off() -> None:
+    from practice_engine.api import live_off_reason
+
+    assert "No OpenAI key" in live_off_reason({})
+    assert "LIVE_WRITING=off" in live_off_reason({"OPENAI_API_KEY": "x", "LIVE_WRITING": "off"})
+    assert live_off_reason({"OPENAI_API_KEY": "x"}) is None

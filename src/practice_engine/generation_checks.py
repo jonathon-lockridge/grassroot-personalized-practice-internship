@@ -23,7 +23,7 @@ import re
 from practice_engine import prompts
 from practice_engine.ai import AIClient
 from practice_engine.checking import can_read, check_answer
-from practice_engine.formulas import FormulaError, show_number
+from practice_engine.formulas import FormulaError, blank_names, show_number
 from practice_engine.models import (
     TEMPLATE_VARIANTS,
     Lesson,
@@ -69,7 +69,50 @@ def rule_faults(problem: Problem) -> list[str]:
                 f"step {position}: a choice step needs at least {MIN_OPTIONS} options; "
                 f"it has {len(step.options or [])}."
             )
-    return faults + _hint_faults(problem)
+    return faults + _unseen_faults(problem) + _hint_faults(problem)
+
+
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _unseen_faults(problem: Problem) -> list[str]:
+    """A template's number or word that changes between versions but never shows
+    where a student looks before answering (the title, the question, the steps, the
+    options, the items to order, the graph), so every version looks the same while
+    the answers may not. A worked-out value that shows counts for the numbers in its
+    formula. Found in the first real run (2026-12-13): the blind solver cannot see
+    it, since it reads only the question."""
+    if not is_template(problem):
+        return []
+    texts = [problem.title, problem.prompt]
+    for step in problem.steps:
+        texts += [step.prompt, *(step.options or [])]
+        if step.kind == "order" and isinstance(step.answer, list):
+            texts += step.answer
+    shown = set().union(*(blank_names(text) for text in texts))
+    if problem.graph is not None:
+        shown |= blank_names(problem.graph.x_label) | blank_names(problem.graph.y_label)
+        for point in problem.graph.points:
+            shown |= {
+                name for item in point if isinstance(item, str) for name in _NAME.findall(item)
+            }
+    growing = True
+    while growing:  # a shown value shows what its formula uses, and so on
+        before = len(shown)
+        for name, formula in problem.values.items():
+            if name in shown:
+                shown |= set(_NAME.findall(formula))
+        growing = len(shown) > before
+    words = dict.fromkeys(word for setting in problem.settings for word in setting)
+    faults = []
+    for name, kind in [*((n, "number") for n in problem.numbers), *((w, "word") for w in words)]:
+        if name not in shown:
+            faults.append(
+                f"problem: the {kind} {{{name}}} changes between versions but never shows in "
+                "the question, the steps or the options, so every version looks the same "
+                f"to a student. Put {{{name}}} in the text where that {kind} belongs."
+            )
+    return faults
 
 
 def _hint_faults(problem: Problem) -> list[str]:
@@ -207,6 +250,19 @@ def _stored(step: Step) -> str:
     return str(step.answer)
 
 
+def _version_view(problem: Problem, variant: int) -> dict:
+    """One version's question, step answers and explanations, for the reviewer to
+    compare with version 1."""
+    filled = fill_problem(problem, variant)
+    steps = list(enumerate(filled.steps, start=1))
+    return {
+        "version": variant,
+        "prompt": filled.prompt,
+        "answers": {f"step {n}": step.answer for n, step in steps},
+        "explanations": {f"step {n}": step.explanation for n, step in steps},
+    }
+
+
 def review_faults(
     ai: AIClient,
     problem: Problem,
@@ -226,6 +282,20 @@ def review_faults(
             "numbers": {name: span.model_dump() for name, span in problem.numbers.items()},
             "settings": problem.settings,
             "worked_out_values": problem.values,
+            # Without these, the first real run's reviewer read version 1's answers as
+            # fixed numbers and failed a sound problem (2026-12-13).
+            "how_versions_work": (
+                "The problem above is version 1. Each version picks new numbers and words "
+                "from the ranges here, then works out every answer from its formula, so "
+                "the answers always fit that version's numbers. Another version is shown "
+                "for comparison."
+            ),
+            "answers_worked_out_from": {
+                f"step {position}": step.answer
+                for position, step in enumerate(problem.steps, start=1)
+                if step.kind == "number" and isinstance(step.answer, str)
+            },
+            "another_version": _version_view(problem, SOLVE_VARIANTS[1]),
         }
     others = [
         {"title": fill_problem(p, 1).title, "prompt": fill_problem(p, 1).prompt} for p in siblings

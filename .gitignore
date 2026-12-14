@@ -15,9 +15,10 @@ dist/
 .ruff_cache/
 .mypy_cache/
 
-# local databases
+# local databases, and problems the AI wrote on this computer (like student data)
 *.db
 *.sqlite3
+data/generated/
 
 # system and editor files
 .DS_Store

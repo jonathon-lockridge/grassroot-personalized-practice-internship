@@ -251,3 +251,31 @@ def test_sin_before_a_number_needs_brackets() -> None:
     with pytest.raises(FormulaError, match="Put brackets after sin"):
         parse("sin 2theta", ["theta"])
     assert equivalent(r"\sin\left(2\theta\right)", "sin(2*theta)", ["theta"])
+
+
+# e, the base of exponentials (first real AI run, 2026-12-13: an answer with exp(...)
+# could only be typed as "exp", which no student types)
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "F0*L*(1-exp(-D/L))",
+        "F0*L*(1-e^(-D/L))",
+        "F0 L (1 - e^(-D/L))",
+        "F0*L - F0*L*e^(-D/L)",
+        "F0 L(1-e^{-\\frac{D}{L}})",  # from the page's math box
+    ],
+)
+def test_e_to_a_power_is_read_as_the_exponential(typed: str) -> None:
+    assert equivalent(typed, "F0*L*(1-exp(-D/L))", ["F0", "L", "D"])
+
+
+def test_e_alone_is_the_number_e() -> None:
+    assert evaluate(parse("2e", []), {}) == pytest.approx(2 * 2.718281828459045)
+
+
+def test_a_given_symbol_called_e_stays_that_symbol() -> None:
+    # In a problem about charge, e may be a given symbol: then it is not 2.718...
+    assert evaluate(parse("e*V", ["e", "V"]), {"e": 3.0, "V": 2.0}) == 6.0
+    assert not equivalent("e*V", "exp(1)*V", ["e", "V"])
