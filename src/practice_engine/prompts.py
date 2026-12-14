@@ -12,6 +12,10 @@ shape exactly, so the code never has to guess at a half-formed reply.
 How to read this file: see models.py.
 """
 
+from collections.abc import Sequence
+
+from practice_engine.models import STEP_KINDS
+
 # The blind re-solve (check b, T7d). The solver sees only what a student sees.
 SOLVER_SYSTEM = """\
 You are a strong student taking a test. You see a problem made of steps, exactly as a
@@ -239,10 +243,11 @@ then grade it. A problem that fails is sent back to you with notes.
 )
 
 
-def writer_schema(skills: list[str]) -> dict:
+def writer_schema(skills: list[str], kinds: Sequence[str] = STEP_KINDS) -> dict:
     """The written problem, in a shape the AI service's strict mode accepts.
     generate.problem_from_reply turns it into a Problem. Each step's skill must be
-    one of `skills` (the skills taught so far), so an unknown skill cannot happen."""
+    one of `skills` (the skills taught so far), so an unknown skill cannot happen,
+    and its kind one of `kinds` (the kinds of step the course uses)."""
     text = {"type": "string"}
     texts = {"type": "array", "items": text}
     return _strict_object(
@@ -296,10 +301,7 @@ def writer_schema(skills: list[str]) -> dict:
                 "items": _strict_object(
                     {
                         "prompt": text,
-                        "kind": {
-                            "type": "string",
-                            "enum": ["choice", "number", "order", "expression"],
-                        },
+                        "kind": {"type": "string", "enum": list(kinds)},
                         "skill": {"type": "string", "enum": skills},
                         "options": texts,
                         "answer": text,
@@ -315,6 +317,91 @@ def writer_schema(skills: list[str]) -> dict:
                     }
                 ),
             },
+        }
+    )
+
+
+# A minimal outline for a new subject (T7h). Lesson material is taught elsewhere
+# (Grassroot's job), so the outline only says what a student practices, and in what
+# kinds of step.
+OUTLINE_SYSTEM = """\
+You plan the practice for a subject a student wants to learn: a minimal outline of
+what they will practice. The lessons themselves are taught elsewhere, so keep it short.
+
+- Units in teaching order, each with its lessons in order. When the subject has an
+  official curriculum (for an AP course, the College Board's course framework), follow
+  its units and topics and their numbering, and keep to the part the request names.
+- Each lesson teaches 1 to 4 skills, with 2 to 4 short notes (a line each) on what it
+  teaches, so a problem writer knows what the student has learned.
+- A skill is one thing a student can get right or wrong in a single step, named as
+  something they do ("explain why colonists protested the Stamp Act", "find the work
+  done by a constant force"), with the skills it builds on as prerequisites. A skill
+  practiced across many lessons instead of taught in one, like "choose the principle
+  that applies" in physics or "judge a source's purpose from its author and audience"
+  in history, is general: it belongs to no lesson. Most subjects have 0 to 3.
+- The kinds of step that suit the subject, from the four a student can answer:
+  "choice" (pick one option), "number" (type a number), "order" (put items in
+  order) and "expression" (type a formula). Physics and math use all four; history
+  uses choice and order.
+- source_based: true when each problem should be built around one real source the
+  student reads first (a document, speech, cartoon or table), as history exams ask.
+
+When the subject's main practice cannot be checked with those four kinds of step
+(pronunciation needs listening; drawing needs a picture; an instrument needs playing),
+give fits: false, why_not in one plain sentence, and course: null. When only part of
+it can, outline that part and say in left_out what is left out; otherwise left_out is
+"".
+
+Ids are lowercase words or digits joined by underscores, like "taxation_protest" or
+"3_3_taxation_without_representation"; the course id may use hyphens, like
+"ap-us-history-period-3".
+"""
+
+
+def outline_schema() -> dict:
+    """The outline's reply: whether the subject fits, and if so the course with its
+    skills and units, but no problems."""
+    text = {"type": "string"}
+    texts = {"type": "array", "items": text}
+    course = _strict_object(
+        {
+            "id": text,
+            "title": text,
+            "skills": {
+                "type": "array",
+                "items": _strict_object(
+                    {
+                        "id": text,
+                        "name": text,
+                        "prerequisites": texts,
+                        "general": {"type": "boolean"},
+                    }
+                ),
+            },
+            "units": {
+                "type": "array",
+                "items": _strict_object(
+                    {
+                        "title": text,
+                        "lessons": {
+                            "type": "array",
+                            "items": _strict_object(
+                                {"id": text, "title": text, "skills": texts, "notes": texts}
+                            ),
+                        },
+                    }
+                ),
+            },
+        }
+    )
+    return _strict_object(
+        {
+            "fits": {"type": "boolean"},
+            "why_not": text,
+            "left_out": text,
+            "step_kinds": {"type": "array", "items": {"type": "string", "enum": list(STEP_KINDS)}},
+            "source_based": {"type": "boolean"},
+            "course": {"anyOf": [{"type": "null"}, course]},
         }
     )
 

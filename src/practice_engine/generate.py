@@ -36,6 +36,7 @@ from practice_engine.ai import AIClient
 from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import resolve_faults, review_faults, rule_faults
 from practice_engine.models import (
+    STEP_KINDS,
     TEMPLATE_TOLERANCE,
     Course,
     Lesson,
@@ -332,7 +333,7 @@ def write_problem(
         "write",
         prompts.WRITER_SYSTEM,
         "\n".join(parts),
-        prompts.writer_schema(_ordered_skills(course, taught)),
+        prompts.writer_schema(_ordered_skills(course, taught), course.step_kinds or STEP_KINDS),
     )
     problem = problem_from_reply(reply, _free_id(idea.title, taken_ids))
     problem.generated = True

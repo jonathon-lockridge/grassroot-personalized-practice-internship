@@ -218,6 +218,15 @@ class Course(CourseShape):
     skills: list[Skill]
     problems: list[Problem]
     units: list[Unit] = []
+    # The kinds of step this course's problems use (see Step), such as only "choice"
+    # and "order" for history. Left out, any kind may be used (decided 2026-12-14).
+    step_kinds: list[str] = []
+    # True when each problem is built around one source the student reads first, such
+    # as a speech or a chart, the way AP US History asks (PRD decision 18).
+    source_based: bool = False
+    # What of the subject this course leaves out because the engine cannot check it,
+    # such as speaking in a language course; empty when nothing is (decided 2026-12-14).
+    left_out: str = ""
 
 
 def load_course(path: str | Path) -> Course:
@@ -377,12 +386,34 @@ def validate_course(course: Course) -> list[str]:
     complaints += _check_every_skill_is_used(course)
     complaints += _check_problems_and_steps(course)
     complaints += _check_units(course)
+    complaints += _check_step_kinds(course)
     return complaints
 
 
 def general_skills(course: Course) -> set[str]:
     """The ids of the skills the course marks as general (see Skill)."""
     return {skill.id for skill in course.skills if skill.general}
+
+
+def _check_step_kinds(course: Course) -> list[str]:
+    """A course that limits its kinds of step names only kinds the engine has, and
+    every step uses one of them."""
+    if not course.step_kinds:
+        return []
+    complaints = [
+        f"The course lists a kind of step '{kind}' the engine does not have; the kinds "
+        f"are {', '.join(STEP_KINDS)}."
+        for kind in course.step_kinds
+        if kind not in STEP_KINDS
+    ]
+    for problem in course.problems:
+        for position, step in enumerate(problem.steps, start=1):
+            if step.kind in STEP_KINDS and step.kind not in course.step_kinds:
+                complaints.append(
+                    f"Problem '{problem.id}', step {position}: kind '{step.kind}' is not one "
+                    f"this course uses ({', '.join(course.step_kinds)})."
+                )
+    return complaints
 
 
 def _check_units(course: Course) -> list[str]:

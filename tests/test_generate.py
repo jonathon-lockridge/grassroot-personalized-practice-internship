@@ -252,6 +252,18 @@ def test_the_writer_is_told_the_idea_the_lesson_and_the_house_rules() -> None:
     assert prompts.HOUSE_RULES in prompts.WRITER_SYSTEM and "{blanks}" in prompts.WRITER_SYSTEM
 
 
+def test_the_writer_may_only_use_the_kinds_of_step_the_course_uses() -> None:
+    the_idea = ideas(idea("Pushing a cart", ["work_constant_force"]))[0]
+    course = real_course()
+    course.step_kinds = ["choice", "number"]
+    ai = FakeAI({"write": [cart_reply()]})
+
+    write_problem(ai, course, work_lesson(), the_idea, set())
+
+    step = ai.schemas[0]["properties"]["steps"]["items"]["properties"]
+    assert step["kind"]["enum"] == ["choice", "number"]
+
+
 def test_a_reply_that_breaks_the_shape_is_a_fault_not_a_crash() -> None:
     ai = FakeAI({"write": [{"title": "No steps"}]})
 

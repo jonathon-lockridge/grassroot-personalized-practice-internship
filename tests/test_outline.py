@@ -1,0 +1,278 @@
+"""Tests for the outline of a new subject (step T7h): the AI drafts units, lessons and
+skills, code checks them, and a subject the engine cannot check is refused plainly.
+No test reaches the real AI service."""
+
+import copy
+import json
+
+import pytest
+from ai_fakes import assert_strict
+
+from practice_engine import prompts
+from practice_engine.ai import FakeAI
+from practice_engine.generate import GenerationFault
+from practice_engine.models import Course, Problem, validate_course
+from practice_engine.outline import (
+    MAX_LESSONS,
+    MAX_SKILLS_PER_LESSON,
+    UnsupportedSubject,
+    draft_outline,
+    main,
+    outline_faults,
+)
+
+
+def history_outline() -> dict:
+    """A small, sound outline in the reply's shape: one unit, three lessons, and a
+    general skill practiced across lessons."""
+    return {
+        "id": "ap-us-history-period-3",
+        "title": "AP US History · Period 3 (1754 to 1800)",
+        "skills": [
+            {
+                "id": "sourcing",
+                "name": "Judge a source's purpose from its author and audience",
+                "prerequisites": [],
+                "general": True,
+            },
+            {
+                "id": "war_causes",
+                "name": "Explain the causes of the Seven Years' War",
+                "prerequisites": [],
+                "general": False,
+            },
+            {
+                "id": "taxation_protest",
+                "name": "Explain colonial protest against British taxes",
+                "prerequisites": ["war_causes"],
+                "general": False,
+            },
+            {
+                "id": "articles_weakness",
+                "name": "Explain the weaknesses of the Articles of Confederation",
+                "prerequisites": ["taxation_protest"],
+                "general": False,
+            },
+        ],
+        "units": [
+            {
+                "title": "Period 3 · 1754 to 1800",
+                "lessons": [
+                    {
+                        "id": "3_2_seven_years_war",
+                        "title": "3.2 The Seven Years' War",
+                        "skills": ["war_causes"],
+                        "notes": ["Britain and France fought over the Ohio Valley.", "It won."],
+                    },
+                    {
+                        "id": "3_3_taxation_without_representation",
+                        "title": "3.3 Taxation without Representation",
+                        "skills": ["taxation_protest"],
+                        "notes": ["The Stamp Act taxed printed paper.", "Colonists boycotted."],
+                    },
+                    {
+                        "id": "3_7_articles_of_confederation",
+                        "title": "3.7 The Articles of Confederation",
+                        "skills": ["articles_weakness"],
+                        "notes": ["Congress could not tax.", "Shays' Rebellion showed it."],
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def reply(course: dict | None = None, **fields) -> dict:
+    base = {
+        "fits": True,
+        "why_not": "",
+        "left_out": "",
+        "step_kinds": ["choice", "order"],
+        "source_based": True,
+        "course": history_outline() if course is None else course,
+    }
+    return {**base, **fields}
+
+
+def as_course(outline: dict) -> Course:
+    """An outline in the reply's shape as a Course with no problems."""
+    return Course.model_validate({**outline, "problems": []})
+
+
+def looped_outline() -> dict:
+    outline = history_outline()
+    outline["skills"][1]["prerequisites"] = ["articles_weakness"]  # war -> ... -> war
+    return outline
+
+
+def test_an_outline_is_checked_like_a_course_without_problems() -> None:
+    ai = FakeAI({"outline": [reply()]})
+    course = draft_outline(ai, "AP US History, Period 3")
+    assert outline_faults(course) == []
+    assert course.problems == []
+    assert course.step_kinds == ["choice", "order"]
+    assert course.source_based is True
+    assert course.left_out == ""
+
+
+def test_the_request_names_the_subject_and_the_schema_is_strict() -> None:
+    ai = FakeAI({"outline": [reply()]})
+    draft_outline(ai, "AP US History, Period 3")
+    role, user = ai.calls[0]
+    assert role == "outline" and "AP US History, Period 3" in user
+    assert_strict(prompts.outline_schema())
+
+
+def test_a_subject_the_engine_cannot_check_is_refused_plainly() -> None:
+    why = "Piano is practiced by playing, which needs listening to notes."
+    ai = FakeAI({"outline": [reply(fits=False, why_not=why, course=None)]})
+    with pytest.raises(UnsupportedSubject, match="listening to notes"):
+        draft_outline(ai, "piano")
+
+
+def test_what_is_left_out_is_kept_when_only_part_of_a_subject_fits() -> None:
+    left = "Speaking and listening, which the engine cannot check."
+    ai = FakeAI({"outline": [reply(left_out=left)]})
+    assert draft_outline(ai, "Spanish 1").left_out == left
+
+
+def test_an_outline_with_a_prerequisite_loop_gets_one_rewrite_with_its_faults() -> None:
+    ai = FakeAI({"outline": [reply(looped_outline()), reply()]})
+    assert outline_faults(draft_outline(ai, "AP US History, Period 3")) == []
+    second = ai.calls[1][1]
+    assert "loop" in second
+    assert "articles_weakness" in second  # the last version is shown
+
+
+def test_an_outline_that_fails_twice_is_a_generation_fault() -> None:
+    ai = FakeAI({"outline": [reply(looped_outline()), reply(looped_outline())]})
+    with pytest.raises(GenerationFault, match="loop"):
+        draft_outline(ai, "AP US History, Period 3")
+
+
+def test_a_reply_in_the_wrong_shape_is_a_fault_not_a_crash() -> None:
+    broken = history_outline()
+    del broken["skills"][0]["name"]
+    ai = FakeAI({"outline": [reply(broken), reply(broken)]})
+    with pytest.raises(GenerationFault, match="name"):
+        draft_outline(ai, "AP US History, Period 3")
+
+
+def test_outline_faults_ignore_only_the_missing_problems() -> None:
+    course = as_course(history_outline())
+    assert "The course has no problems." in validate_course(course)
+    assert outline_faults(course) == []
+    course.skills[1].prerequisites = ["nowhere"]
+    assert any("nowhere" in fault for fault in outline_faults(course))
+
+
+def test_a_lesson_with_too_many_skills_or_no_notes_is_a_fault() -> None:
+    outline = history_outline()
+    lesson = outline["units"][0]["lessons"][0]
+    for number in range(MAX_SKILLS_PER_LESSON):
+        skill_id = f"extra_{number}"
+        outline["skills"].append(
+            {"id": skill_id, "name": f"Extra {number}", "prerequisites": [], "general": False}
+        )
+        lesson["skills"].append(skill_id)
+    lesson["notes"] = []
+    faults = outline_faults(as_course(outline))
+    assert any("3_2_seven_years_war" in f and "skills" in f for f in faults)
+    assert any("3_2_seven_years_war" in f and "notes" in f for f in faults)
+
+
+def test_an_outline_that_is_too_long_is_a_fault() -> None:
+    outline = history_outline()
+    lessons = outline["units"][0]["lessons"]
+    for number in range(MAX_LESSONS):
+        skill_id = f"more_{number}"
+        outline["skills"].append(
+            {"id": skill_id, "name": f"More {number}", "prerequisites": [], "general": False}
+        )
+        lessons.append(
+            {
+                "id": f"more_{number}",
+                "title": f"More {number}",
+                "skills": [skill_id],
+                "notes": ["One.", "Two."],
+            }
+        )
+    faults = outline_faults(as_course(outline))
+    assert any(f"at most {MAX_LESSONS} lessons" in fault for fault in faults)
+
+
+def test_a_course_may_limit_its_kinds_of_step() -> None:
+    course = as_course(history_outline())
+    course.step_kinds = ["choice", "order"]
+    problem = Problem.model_validate(
+        {
+            "id": "stamp_act",
+            "title": "The Stamp Act",
+            "prompt": "Read about the Stamp Act.",
+            "difficulty": 1,
+            "steps": [
+                {
+                    "prompt": "In what year was it passed?",
+                    "kind": "number",
+                    "answer": 1765,
+                    "hint": "The same year as the Stamp Act Congress.",
+                    "skill": "taxation_protest",
+                }
+            ],
+        }
+    )
+    course.problems = [problem]
+    assert any("kind 'number'" in fault for fault in validate_course(course))
+    course.step_kinds = ["choice", "typed_word"]
+    assert any("'typed_word'" in fault for fault in validate_course(course))
+
+
+def test_the_writer_may_use_only_the_course_kinds_of_step() -> None:
+    schema = prompts.writer_schema(["war_causes"], ["choice", "order"])
+    kinds = schema["properties"]["steps"]["items"]["properties"]["kind"]["enum"]
+    assert kinds == ["choice", "order"]
+    every = prompts.writer_schema(["war_causes"])
+    assert every["properties"]["steps"]["items"]["properties"]["kind"]["enum"] == [
+        "choice",
+        "number",
+        "order",
+        "expression",
+    ]
+
+
+def test_the_command_saves_the_outline_where_the_course_will_live(tmp_path, capsys) -> None:
+    ai = FakeAI({"outline": [reply()]})
+    assert main(["AP US History, Period 3", "--out", str(tmp_path)], ai=ai) == 0
+    saved = tmp_path / "ap-us-history-period-3" / "outline.json"
+    data = json.loads(saved.read_text(encoding="utf-8"))
+    assert data["source_based"] is True and data["problems"] == []
+    assert outline_faults(Course.model_validate(data)) == []
+    shown = capsys.readouterr().out
+    assert "3.3 Taxation without Representation" in shown and str(saved) in shown
+
+
+def test_the_command_says_plainly_when_a_subject_does_not_fit(tmp_path, capsys) -> None:
+    why = "Piano is practiced by playing, which needs listening to notes."
+    ai = FakeAI({"outline": [reply(fits=False, why_not=why, course=None)]})
+    assert main(["piano", "--out", str(tmp_path)], ai=ai) == 3
+    shown = capsys.readouterr().out
+    assert "needs an answer type the practice engine doesn't have yet" in shown
+    assert why in shown
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_command_never_overwrites_an_existing_course(tmp_path, capsys) -> None:
+    folder = tmp_path / "ap-us-history-period-3"
+    folder.mkdir()
+    (folder / "outline.json").write_text("{}", encoding="utf-8")
+    ai = FakeAI({"outline": [reply()]})
+    assert main(["AP US History, Period 3", "--out", str(tmp_path)], ai=ai) == 2
+    assert (folder / "outline.json").read_text(encoding="utf-8") == "{}"
+    assert "already" in capsys.readouterr().out
+
+
+def test_the_reply_is_not_changed_by_drafting() -> None:
+    sent = reply()
+    kept = copy.deepcopy(sent)
+    draft_outline(FakeAI({"outline": [sent]}), "AP US History, Period 3")
+    assert sent == kept

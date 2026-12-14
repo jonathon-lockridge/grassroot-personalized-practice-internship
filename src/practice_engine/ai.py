@@ -59,15 +59,18 @@ class AIClient(Protocol):
 class FakeAI:
     """A scripted AI for tests. `replies` gives, for each role, either a list of
     replies (used up one per call) or a function that works out the reply from the
-    `user` text. `calls` records each (role, user) asked, in order."""
+    `user` text. `calls` records each (role, user) asked, in order, and `schemas`
+    the shape each call asked for."""
 
     def __init__(self, replies: dict[str, list[dict] | Callable[[str], dict]]) -> None:
         self.replies = {role: r if callable(r) else list(r) for role, r in replies.items()}
         self.calls: list[tuple[str, str]] = []
+        self.schemas: list[dict] = []
         self.spent_usd = 0.0
 
     def ask(self, role: str, system: str, user: str, schema: dict) -> dict:
         self.calls.append((role, user))
+        self.schemas.append(schema)
         script = self.replies.get(role)
         if callable(script):
             return script(user)
