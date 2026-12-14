@@ -476,7 +476,7 @@ def test_any_subject_works_the_same_way(tmp_path: Path, clock: Clock) -> None:
     again = music_client.post(
         "/api/lesson/next", json={"nickname": "kiwi", "lesson_id": "rests_lesson"}
     )
-    assert again.json() == {"pick": None}
+    assert again.json() == {"pick": None, "writing": False}
 
 
 # Template problems and formula answers (decided 2026-11-27).

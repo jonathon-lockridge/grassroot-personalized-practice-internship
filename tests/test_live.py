@@ -438,3 +438,27 @@ def test_a_second_unreadable_file_does_not_overwrite_the_first(tmp_path) -> None
 
     assert (path.parent / "problems.json.bad").read_text() == "first"
     assert (path.parent / "problems.json.bad2").read_text() == "second"
+
+
+def test_a_lesson_with_nothing_left_starts_writing_and_says_so(tmp_path) -> None:
+    from test_generate_command import scripted
+    from test_sources import history_course
+
+    course = history_course(problems=[])
+    path = tmp_path / "course.json"
+    path.write_text(course.model_dump_json(), encoding="utf-8")
+    client = TestClient(
+        create_app(
+            path,
+            tmp_path / "practice.db",
+            clock=Clock(),
+            ai=scripted(),
+            generated_path=tmp_path / "generated" / "problems.json",
+            live_options={"run": lambda job: job(), "fresh_enough": 2},
+        )
+    )
+    client.post("/api/start", json={"nickname": "kiwi"})
+    first = client.post("/api/lesson/next", json={"nickname": "kiwi", "lesson_id": "1_1_protest"})
+    assert first.json() == {"pick": None, "writing": True}
+    second = client.post("/api/lesson/next", json={"nickname": "kiwi", "lesson_id": "1_1_protest"})
+    assert second.json()["pick"]["problem_id"] == "who_wrote_it_and_why"

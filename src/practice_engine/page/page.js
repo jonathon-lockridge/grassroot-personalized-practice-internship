@@ -674,7 +674,9 @@ async function fetchNextProblem(visit) {
   if (!stillHere(visit)) return; // the student went elsewhere meanwhile
   if (!next.pick) {
     const did = state.done ? `You did ${state.done} problem${state.done === 1 ? "" : "s"}. ` : "";
-    $("done-line").textContent = `${did}Come back tomorrow for new ones, or try another lesson.`;
+    $("done-line").textContent = next.writing
+      ? `${did}A new problem for you is being written and checked. Try again in a minute or two.`
+      : `${did}Come back tomorrow for new ones, or try another lesson.`;
     $("next-lesson").hidden = !nextLesson();
     show("done-view");
     return;

@@ -20,19 +20,35 @@ Running out of budget, or the service being down, is not a fault of the problem:
 stops the work (BudgetExceeded, AIUnavailable from ai.py) and the caller decides what
 to keep. Writing problems live, while a student practices, is step T7g.
 
+Run it for one lesson with:
+    python -m practice_engine.generate ap-us-history-period-3 --lesson <id> --count 3
+It writes up to --count problems within --budget dollars, keeps those that pass in
+data/generated/<course folder>/problems.json (where the page finds them), and says
+what happened to each idea.
+
 How to read this file: see models.py.
 """
 
+import argparse
 import json
 import math
+import os
 import re
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
 from practice_engine import prompts
-from practice_engine.ai import AIClient
+from practice_engine.ai import (
+    AIClient,
+    AIConfigError,
+    AIUnavailable,
+    BudgetExceeded,
+    client_from_env,
+    read_env_file,
+)
 from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import (
     quote_faults,
@@ -50,6 +66,7 @@ from practice_engine.models import (
     Source,
     general_skills,
     is_template,
+    load_course,
     validate_course,
 )
 
@@ -61,6 +78,7 @@ PROBLEMS_PER_LESSON = 6
 MAX_REWRITES = 2
 # The longest problem id made from a title, in characters.
 _MAX_ID = 40
+REPO = Path(__file__).resolve().parents[2]
 
 
 class GenerationFault(Exception):
@@ -629,3 +647,99 @@ def make_problem(
             return problem, ProblemReport(id=problem.id, idea=idea, status="passed", tries=tries)
         notes, previous, checked = faults, problem, faults
     return None, ProblemReport(id=problem_id, idea=idea, status="dropped", tries=tries)
+
+
+def main(
+    argv: Sequence[str] | None = None, ai: AIClient | None = None, data: Path | None = None
+) -> int:
+    """The command: write problems for one lesson. Gives back 0 when it ran (even if
+    every problem was dropped or the budget ran out: the summary says so), and 2 when
+    it could not start (no such course or lesson, a setting missing, the service down)."""
+    from practice_engine.live import load_generated, save_problems, saved_ids
+
+    parser = argparse.ArgumentParser(description="Write practice problems for one lesson.")
+    parser.add_argument("course", help="the course's folder in data/, like ap-us-history-period-3")
+    parser.add_argument("--lesson", required=True, help="the lesson's id")
+    parser.add_argument("--count", type=int, default=3, help="how many problems to try")
+    parser.add_argument("--budget", type=float, default=1.0, help="the most to spend, in dollars")
+    args = parser.parse_args(argv)
+    data = data or REPO / "data"
+    path = data / args.course / "course.json"
+    try:
+        course = load_course(path)
+    except (OSError, ValueError) as error:
+        print(f"The course could not be read: {error}")
+        return 2
+    faults = validate_course(course, growing=True)
+    if faults:
+        print("The course has faults:\n" + "\n".join(f"- {fault}" for fault in faults))
+        return 2
+    try:
+        lesson = lesson_of(course, args.lesson)
+    except ValueError as error:
+        ids = [each.id for unit in course.units for each in unit.lessons]
+        print(f"{error} Its lessons are: {', '.join(ids)}.")
+        return 2
+    save_to = data / "generated" / args.course / "problems.json"
+    written, skipped = load_generated(course, save_to)
+    course.problems = [*course.problems, *written]
+    for line in skipped:
+        print(f"Written earlier: {line}")
+    try:
+        if ai is None:
+            settings = {**read_env_file(REPO / ".env"), **os.environ}
+            settings["GENERATE_BUDGET_USD"] = str(args.budget)
+            ai = client_from_env(settings)
+    except AIConfigError as error:
+        print(error)
+        return 2
+
+    siblings = [p for p in course.problems if any(s.skill in lesson.skills for s in p.steps)]
+    reports: list[ProblemReport] = []
+    stopped = ""
+    try:
+        ideas = brainstorm(ai, course, lesson, avoid=[p.title for p in siblings])
+        chosen = choose_ideas(ai, course, lesson, ideas, keep=args.count) if ideas else []
+        for idea in chosen:
+            taken = {p.id for p in course.problems} | saved_ids(save_to)
+            problem, report = make_problem(ai, course, lesson, idea, taken, siblings)
+            reports.append(report)
+            print(_report_line(report))
+            if problem is not None:
+                course.problems = [*course.problems, problem]
+                siblings.append(problem)
+                save_problems(save_to, [problem])
+    except BudgetExceeded as error:
+        stopped = str(error)
+    except (AIConfigError, AIUnavailable) as error:
+        stopped = str(error)
+    _append_reports(save_to.with_name("report.jsonl"), lesson.id, reports, ai.spent_usd)
+    passed = sum(report.status == "passed" for report in reports)
+    if stopped:
+        print(f"Stopped: {stopped}")
+    print(
+        f"{passed} of {len(reports)} problems passed every check, for ${ai.spent_usd:.2f}. "
+        f"Kept in {save_to}."
+    )
+    return 0
+
+
+def _report_line(report: ProblemReport) -> str:
+    """One plain line about one idea: passed after how many tries, or why it was dropped."""
+    tries = len(report.tries)
+    if report.status == "passed":
+        return f"Passed: {report.idea.title} (try {tries} of {MAX_REWRITES + 1})"
+    last = report.tries[-1][0] if report.tries and report.tries[-1] else "no reason kept"
+    return f"Dropped: {report.idea.title}, after {tries} tries. Last fault: {last}"
+
+
+def _append_reports(path: Path, lesson_id: str, reports: list[ProblemReport], spent: float) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as file:
+        for report in reports:
+            line = {"lesson": lesson_id, **report.model_dump(), "spent_usd": spent}
+            file.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

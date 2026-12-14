@@ -243,7 +243,7 @@ def test_the_writer_may_use_only_the_course_kinds_of_step() -> None:
 def test_the_command_saves_the_outline_where_the_course_will_live(tmp_path, capsys) -> None:
     ai = FakeAI({"outline": [reply()]})
     assert main(["AP US History, Period 3", "--out", str(tmp_path)], ai=ai) == 0
-    saved = tmp_path / "ap-us-history-period-3" / "outline.json"
+    saved = tmp_path / "ap-us-history-period-3" / "course.json"
     data = json.loads(saved.read_text(encoding="utf-8"))
     assert data["source_based"] is True and data["problems"] == []
     assert outline_faults(Course.model_validate(data)) == []
@@ -264,10 +264,10 @@ def test_the_command_says_plainly_when_a_subject_does_not_fit(tmp_path, capsys) 
 def test_the_command_never_overwrites_an_existing_course(tmp_path, capsys) -> None:
     folder = tmp_path / "ap-us-history-period-3"
     folder.mkdir()
-    (folder / "outline.json").write_text("{}", encoding="utf-8")
+    (folder / "course.json").write_text("{}", encoding="utf-8")
     ai = FakeAI({"outline": [reply()]})
     assert main(["AP US History, Period 3", "--out", str(tmp_path)], ai=ai) == 2
-    assert (folder / "outline.json").read_text(encoding="utf-8") == "{}"
+    assert (folder / "course.json").read_text(encoding="utf-8") == "{}"
     assert "already" in capsys.readouterr().out
 
 
@@ -276,3 +276,53 @@ def test_the_reply_is_not_changed_by_drafting() -> None:
     kept = copy.deepcopy(sent)
     draft_outline(FakeAI({"outline": [sent]}), "AP US History, Period 3")
     assert sent == kept
+
+
+SOURCE = {
+    "id": "stamp_act_resolutions",
+    "title": "A stand-in source",
+    "author": "A test author",
+    "date": "1765",
+    "text": "No taxes without consent.",
+    "credit": "A test archive",
+    "url": "https://example.org/resolutions",
+}
+
+
+def test_the_command_puts_the_course_in_the_named_folder_with_its_sources(tmp_path) -> None:
+    folder = tmp_path / "apush-3"
+    folder.mkdir()
+    (folder / "sources.json").write_text(json.dumps([SOURCE]), encoding="utf-8")
+    ai = FakeAI({"outline": [reply()]})
+    assert (
+        main(["AP US History, Period 3", "--out", str(tmp_path), "--folder", "apush-3"], ai=ai) == 0
+    )
+    course = Course.model_validate_json((folder / "course.json").read_text(encoding="utf-8"))
+    assert course.id == "apush-3"
+    assert [source.id for source in course.sources] == ["stamp_act_resolutions"]
+
+
+def test_a_source_based_outline_without_sources_says_what_to_add(tmp_path, capsys) -> None:
+    ai = FakeAI({"outline": [reply()]})
+    assert main(["AP US History, Period 3", "--out", str(tmp_path)], ai=ai) == 0
+    assert "sources.json" in capsys.readouterr().out
+
+
+def test_a_faulty_sources_file_saves_nothing(tmp_path, capsys) -> None:
+    folder = tmp_path / "apush-3"
+    folder.mkdir()
+    (folder / "sources.json").write_text(
+        json.dumps([SOURCE | {"url": "ftp://x"}]), encoding="utf-8"
+    )
+    ai = FakeAI({"outline": [reply()]})
+    assert (
+        main(["AP US History, Period 3", "--out", str(tmp_path), "--folder", "apush-3"], ai=ai) == 2
+    )
+    assert not (folder / "course.json").exists()
+    assert "https://" in capsys.readouterr().out
+
+
+def test_a_bad_folder_name_is_refused_before_anything_is_asked(tmp_path) -> None:
+    ai = FakeAI({})
+    assert main(["AP US History", "--out", str(tmp_path), "--folder", "Bad Name"], ai=ai) == 2
+    assert ai.calls == []

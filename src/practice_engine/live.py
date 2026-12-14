@@ -105,6 +105,51 @@ def load_generated(course: Course, path: str | Path) -> tuple[list[Problem], lis
     return kept, skipped
 
 
+def save_problems(save_to: Path, problems: list[Problem]) -> None:
+    """Write `problems`, plus those saved in earlier runs, to the file `save_to`: to a
+    temporary file first, so a crash never leaves half a file. A problem with the same
+    id as an earlier one replaces it. A saved file that cannot be read is kept aside
+    as problems.json.bad (or .bad2, ...), never overwritten. Only one program may write
+    to the folder at a time."""
+    save_to.parent.mkdir(parents=True, exist_ok=True)
+    earlier: list | None = []
+    if save_to.exists():
+        try:
+            earlier = json.loads(save_to.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            earlier = None
+        if not isinstance(earlier, list):
+            save_to.replace(_free_bad_name(save_to))
+            earlier = []
+    ids = {p.id for p in problems}
+    kept = [item for item in earlier if isinstance(item, dict) and item.get("id") not in ids]
+    kept += [p.model_dump(exclude_defaults=True) | {"generated": True} for p in problems]
+    temporary = save_to.with_name(f"{save_to.name}.{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
+    temporary.replace(save_to)
+
+
+def saved_ids(save_to: Path) -> set[str]:
+    """The ids in the saved file, including problems skipped when it was loaded, so a
+    new problem never takes one of their ids and replaces them."""
+    try:
+        items = json.loads(save_to.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(items, list):
+        return set()
+    return {str(item.get("id")) for item in items if isinstance(item, dict)}
+
+
+def _free_bad_name(save_to: Path) -> Path:
+    """problems.json.bad, or .bad2, .bad3 ... if that is taken."""
+    candidate, number = save_to.with_name(save_to.name + ".bad"), 2
+    while candidate.exists():
+        candidate = save_to.with_name(f"{save_to.name}.bad{number}")
+        number += 1
+    return candidate
+
+
 def _lesson_for(course: Course, problem: Problem) -> Lesson | None:
     """The first lesson, in course order, by which every skill the problem uses has
     been taught, and that teaches one of them."""
@@ -260,45 +305,10 @@ class LiveWriter:
                 self._last_problem = f"A new problem could not be saved: {error}"
 
     def _saved_ids(self) -> set[str]:
-        """The ids in the saved file, including problems skipped when it was loaded,
-        so a new problem never takes one of their ids and replaces them."""
-        try:
-            items = json.loads(self.save_to.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return set()
-        if not isinstance(items, list):
-            return set()
-        return {str(item.get("id")) for item in items if isinstance(item, dict)}
+        return saved_ids(self.save_to)
 
     def _save(self) -> None:
-        """Write every problem kept so far, plus those saved in earlier runs, to the
-        file: to a temporary file first, so a crash never leaves half a file. A saved
-        file that cannot be read is kept aside as problems.json.bad, never overwritten.
-        Only one server may write to the folder at a time."""
-        self.save_to.parent.mkdir(parents=True, exist_ok=True)
-        earlier: list = []
-        if self.save_to.exists():
-            try:
-                earlier = json.loads(self.save_to.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                earlier = None
-            if not isinstance(earlier, list):
-                self.save_to.replace(self._free_bad_name())
-                earlier = []
-        ids = {p.id for p in self._written}
-        kept = [item for item in earlier if isinstance(item, dict) and item.get("id") not in ids]
-        kept += [p.model_dump(exclude_defaults=True) | {"generated": True} for p in self._written]
-        temporary = self.save_to.with_name(f"{self.save_to.name}.{os.getpid()}.tmp")
-        temporary.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
-        temporary.replace(self.save_to)
-
-    def _free_bad_name(self) -> Path:
-        """problems.json.bad, or .bad2, .bad3 ... if that is taken."""
-        candidate, number = self.save_to.with_name(self.save_to.name + ".bad"), 2
-        while candidate.exists():
-            candidate = self.save_to.with_name(f"{self.save_to.name}.bad{number}")
-            number += 1
-        return candidate
+        save_problems(self.save_to, self._written)
 
     def _append_report(self, lesson_id: str, skill: str, report: dict) -> None:
         line = {"lesson": lesson_id, "skill": skill, **report, "spent_usd": self.ai.spent_usd}

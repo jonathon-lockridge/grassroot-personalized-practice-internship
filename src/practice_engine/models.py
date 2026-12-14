@@ -388,22 +388,25 @@ def fill_problem(problem: Problem, variant: int | None) -> Problem:
     )
 
 
-def validate_course(course: Course) -> list[str]:
+def validate_course(course: Course, growing: bool = False) -> list[str]:
     """Check a course against the rules every course must follow.
 
     Returns one plain-English complaint per fault, saying where it is. An empty
-    list means the course is sound.
+    list means the course is sound. A `growing` course, whose problems are still
+    being written (by an AI, lesson by lesson), may have no problems yet and skills
+    no problem practices yet; every other rule holds (decided 2026-12-14).
     """
     complaints = []
     if not course.skills:
         complaints.append("The course has no skills.")
-    if not course.problems:
+    if not course.problems and not growing:
         complaints.append("The course has no problems.")
     complaints += _check_ids(course)  # += adds that helper's complaints onto the list
     complaints += _check_names(course)
     complaints += _check_skill_references(course)
     complaints += _check_prerequisites_have_no_loop(course)
-    complaints += _check_every_skill_is_used(course)
+    if not growing:
+        complaints += _check_every_skill_is_used(course)
     complaints += _check_problems_and_steps(course)
     complaints += _check_units(course)
     complaints += _check_step_kinds(course)

@@ -14,7 +14,10 @@ outline only says what a student practices. A faulty outline is sent back once w
 its faults as notes, then refused.
 
 Run it with: python -m practice_engine.outline "AP US History, Period 3"
-It saves data/<course id>/outline.json and never overwrites a course that exists.
+It saves data/<course id>/course.json and never overwrites a course that exists. With
+--folder, the course goes in that folder of data/ and takes its name as its id. Real
+sources checked by hand (sources.json in that folder: the AI never writes one) become
+the course's sources.
 
 How to read this file: see models.py.
 """
@@ -29,7 +32,7 @@ from pydantic import ValidationError
 from practice_engine import prompts
 from practice_engine.ai import AIClient, AIConfigError, AIUnavailable, BudgetExceeded
 from practice_engine.generate import GenerationFault
-from practice_engine.models import Course, validate_course
+from practice_engine.models import Course, Source, validate_course
 
 # Limits that keep an outline minimal (decided 2026-12-14): a lesson's skills fit in one
 # practice session, its notes are a reminder, not the lesson, and a request names a
@@ -37,8 +40,6 @@ from practice_engine.models import Course, validate_course
 MAX_LESSONS = 12
 MAX_SKILLS_PER_LESSON = 4
 MIN_NOTES, MAX_NOTES = 2, 4
-# The validate_course complaints an outline is spared: it has no problems yet.
-_NO_PROBLEMS = ("The course has no problems.", "is not used by any step")
 REPO = Path(__file__).resolve().parents[2]
 
 
@@ -48,13 +49,9 @@ class UnsupportedSubject(Exception):
 
 
 def outline_faults(course: Course) -> list[str]:
-    """The course checker's complaints about an outline, except the ones about having
-    no problems yet, plus the rules that keep it minimal."""
-    faults = [
-        fault
-        for fault in validate_course(course)
-        if not any(spared in fault for spared in _NO_PROBLEMS)
-    ]
+    """The course checker's complaints about an outline, a course with no problems
+    yet, plus the rules that keep it minimal."""
+    faults = validate_course(course, growing=True)
     if not course.units:
         faults.append("The outline has no units.")
     lessons = [lesson for unit in course.units for lesson in unit.lessons]
@@ -166,7 +163,17 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
     parser = argparse.ArgumentParser(description="Draft a minimal outline for a new subject.")
     parser.add_argument("topic", help='the subject, such as "AP US History, Period 3"')
     parser.add_argument("--out", default=str(REPO / "data"), help="the folder of courses")
+    parser.add_argument("--folder", help="the course's folder in --out, and so its id")
     args = parser.parse_args(argv)
+    if args.folder is not None and validate_course(
+        Course(id=args.folder, title="x", skills=[], problems=[]), growing=True
+    ) != ["The course has no skills."]:
+        print(f"'{args.folder}' cannot be a course folder: use lowercase words and hyphens.")
+        return 2
+    folder = Path(args.out) / args.folder if args.folder else None
+    if folder is not None and (folder / "course.json").exists():
+        print(f"{folder} already has a course; nothing was saved. Move it away to start again.")
+        return 2
     try:
         if ai is None:
             from practice_engine.ai import client_from_env, read_env_file
@@ -183,15 +190,36 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
     except (AIConfigError, AIUnavailable, BudgetExceeded) as error:
         print(error)
         return 2
-    folder = Path(args.out) / course.id
-    if (folder / "outline.json").exists() or (folder / "course.json").exists():
+    if folder is None:
+        folder = Path(args.out) / course.id
+    else:
+        course.id = folder.name
+    if (folder / "course.json").exists():
         print(f"{folder} already has a course; nothing was saved. Move it away to start again.")
         return 2
+    sources_file = folder / "sources.json"
+    if sources_file.is_file():
+        try:
+            items = json.loads(sources_file.read_text(encoding="utf-8"))
+            course.sources = [Source.model_validate(item) for item in items]
+        except (ValueError, TypeError) as error:
+            print(f"{sources_file} could not be read: {error}")
+            return 2
+    faults = validate_course(course, growing=True)
+    if faults:
+        print("The outline and its sources have faults; nothing was saved:")
+        print("\n".join(f"- {line}" for line in faults))
+        return 2
     folder.mkdir(parents=True, exist_ok=True)
-    saved = folder / "outline.json"
+    saved = folder / "course.json"
     data = course.model_dump(mode="json")
     saved.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(describe(course))
+    if course.source_based and not course.sources:
+        print(
+            "\nEvery problem in this subject is built around a source, and there are none "
+            f"yet: put real ones, copied word for word, in {sources_file}."
+        )
     print(f"\nSaved to {saved} (spent ${ai.spent_usd:.2f}).")
     return 0
 

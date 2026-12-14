@@ -145,7 +145,8 @@ def create_app(
     Stops with a ValueError if the course file has faults.
     """
     course = load_course(course_path)
-    faults = validate_course(course)
+    # Problems may still be on their way: written lesson by lesson, or live.
+    faults = validate_course(course, growing=True)
     if faults:
         raise ValueError("The course file has faults:\n" + "\n".join(faults))
     if generated_path is not None:
@@ -383,12 +384,18 @@ def create_app(
             state = load_mastery(db, fixed, request.nickname)
             history = load_history(db, fixed, request.nickname)
             pick = next_problem(fixed, state, history, moment, focus, taught)
-            if pick is None:
-                return {"pick": None}
-            save_picks(db, fixed, request.nickname, [pick], moment)
+            if pick is not None:
+                save_picks(db, fixed, request.nickname, [pick], moment)
+        writing = False
         if live is not None and request.lesson_id is not None:
-            seen = {answer.problem_id for answer in history} | {pick.problem_id}
+            # Also when nothing is left: that is how a new course gets its first problems.
+            seen = {answer.problem_id for answer in history}
+            if pick is not None:
+                seen.add(pick.problem_id)
             live.after_pick(lessons[request.lesson_id], state, seen)
+            writing = live.status()["on"]
+        if pick is None:
+            return {"pick": None, "writing": writing}
         return {"pick": pick_view(pick, {p.id: p for p in fixed.problems})}
 
     @app.get("/api/live")
@@ -547,7 +554,7 @@ def _app_from_settings() -> FastAPI:
     wrong setting is said in one sentence, and practice runs without it."""
     # The .env file's settings, with the shell's winning; os.environ is left as it is.
     settings = {**read_env_file(REPO / ".env"), **os.environ}
-    course_path = Path(os.environ.get("PRACTICE_COURSE", DEFAULT_COURSE))
+    course_path = Path(settings.get("PRACTICE_COURSE") or DEFAULT_COURSE)
     generated = REPO / "data" / "generated" / course_path.parent.name / "problems.json"
     ai, off_because = None, live_off_reason(settings)
     if off_because is None:

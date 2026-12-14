@@ -112,11 +112,15 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | `src/practice_engine/selection.py` | The next-problem rules and their reasons |
 | `src/practice_engine/storage.py` | Saved students, answers and picks (SQLite) |
 | `src/practice_engine/simulate.py` | The simulated-student comparison |
-| `src/practice_engine/ai.py` | One small interface to the AI service that will write problems, with a scripted stand-in for tests (T7) |
+| `src/practice_engine/ai.py` | One small interface to the AI service that writes problems, with a scripted stand-in for tests (T7) |
+| `src/practice_engine/outline.py` | The AI drafts a minimal outline for a new subject, or says plainly that it needs an answer type the engine lacks (T7h) |
+| `src/practice_engine/generate.py` | The AI brainstorms, writes and rewrites problems for a lesson; also a command for one lesson (T7) |
 | `src/practice_engine/generation_checks.py` | The automatic checks an AI-written problem must pass before a student sees it (T7) |
+| `src/practice_engine/live.py` | Writes the next problem one ahead while a student practices (T7g) |
 | `src/practice_engine/api.py` | A small web server (FastAPI) that connects the practice page to the engine |
 | `src/practice_engine/page/` | The practice page, inside a minimal mock of Grassroot |
 | `data/ap-physics-c-energy-momentum/` | The physics course and its sources |
+| `data/ap-us-history-period-3/` | Nine real primary sources for AP US History, 1754 to 1800, copied word for word from the Avalon Project |
 | `tests/` | The automated tests, one file per part |
 | `PRD.md` / `TODO.md` | The plan, and the small numbered steps of the work |
 | `pyproject.toml` | The project's name, the tools it needs and their settings |
@@ -138,7 +142,13 @@ python -m practice_engine.simulate --seed 1   # the simulated-student comparison
 uvicorn practice_engine.api:app --reload      # the practice page; open http://127.0.0.1:8000
 ```
 
-With an OpenAI key in a `.env` file (copy `.env.example`), the page also writes new problems one ahead while I practice, and `GET /api/live` says what it has written and spent.
+With an OpenAI key in a `.env` file (copy `.env.example`), the page also writes new problems one ahead while I practice, and `GET /api/live` says what it has written and spent. The same key runs the commands for a new subject:
+
+```bash
+python -m practice_engine.outline "AP US History, Period 3" --folder ap-us-history-period-3
+python -m practice_engine.generate ap-us-history-period-3 --lesson <lesson id> --count 3 --budget 1
+PRACTICE_COURSE=data/ap-us-history-period-3/course.json uvicorn practice_engine.api:app
+```
 
 Before each commit, with the `.venv` folder active (`source .venv/bin/activate`), run `ruff format . && ruff check . && pytest -q`. GitHub runs the same checks on every push (there `ruff format --check .` only checks the layout instead of fixing it), plus a check that no secret was committed.
 

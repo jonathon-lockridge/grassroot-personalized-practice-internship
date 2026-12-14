@@ -300,3 +300,15 @@ def test_saved_json_keeps_the_source() -> None:
     data = json.loads(history_course().model_dump_json())
     assert data["problems"][0]["source"] == "town_letter"
     assert data["sources"][0]["credit"] == "A test archive"
+
+
+def test_the_us_history_sources_are_sound_and_short() -> None:
+    from plain_course import REAL_COURSE
+
+    path = REAL_COURSE.parents[1] / "ap-us-history-period-3" / "sources.json"
+    items = json.loads(path.read_text(encoding="utf-8"))
+    course = history_course(sources=items, problems=[], source_based=False)
+    assert validate_course(course, growing=True) == []
+    for item in items:
+        assert item["url"].startswith("https://avalon.law.yale.edu/"), item["id"]
+        assert 40 <= len(item["text"].split()) <= 150, item["id"]
