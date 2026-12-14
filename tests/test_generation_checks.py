@@ -483,3 +483,9 @@ def test_no_hint_in_the_course_shows_its_answer() -> None:
     for problem in real_course().problems:
         leaks = [f for f in rule_faults(problem) if "the hint" in f]
         assert leaks == [], problem.id
+
+
+def test_a_template_that_changes_only_names_still_has_fixed_numbers() -> None:
+    problem = fixed_push_cart()
+    problem.settings = [{"who": "Ana"}, {"who": "Ben"}]
+    assert any("numbers never change" in fault for fault in rule_faults(problem))

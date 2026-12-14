@@ -265,6 +265,29 @@ def test_a_quotation_may_skip_words_with_an_ellipsis() -> None:
     assert quote_faults(problem, course.sources[0]) != []
 
 
+def test_a_quote_inside_a_quote_and_the_sources_title_are_fine() -> None:
+    course = history_course()
+    problem, source = course.problems[0], course.sources[0]
+    problem.prompt = f'Read "{source.title}". It says "we ‘will buy no goods’ from the ships".'
+    assert quote_faults(problem, source) == []
+    problem.prompt = "It says \"we 'will buy no goods' from the ships\"."
+    assert quote_faults(problem, source) == []
+
+
+def test_a_cut_word_a_title_or_single_quotes_cannot_misquote() -> None:
+    course = history_course()
+    problem, source = course.problems[0], course.sources[0]
+    problem.prompt = 'They wrote "we will buy no good" from the ships.'  # "goods" cut short
+    assert len(quote_faults(problem, source)) == 1
+    problem.prompt = "They wrote 'we will buy no tea at all' and left."
+    assert len(quote_faults(problem, source)) == 1
+    problem.prompt = "The writers' plan: they wrote ‘we will sell no tea ever’."
+    assert len(quote_faults(problem, source)) == 1
+    problem.prompt = "The town's letter, and the writers' plan, in their own words."
+    problem.title = '"We will never pay any tax"'
+    assert len(quote_faults(problem, source)) == 1
+
+
 def test_short_quotes_and_problems_without_a_source_are_not_checked() -> None:
     course = history_course()
     problem = course.problems[0]

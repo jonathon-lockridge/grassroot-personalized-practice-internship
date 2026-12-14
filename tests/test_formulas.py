@@ -311,3 +311,19 @@ def test_e_is_shown_as_e_and_tiny_numbers_as_powers_of_ten() -> None:
 def test_the_math_box_e_key_is_read_as_e() -> None:
     formula = from_latex("\\exponentialE^{-\\frac{D}{L}}")
     assert evaluate(parse(formula, ["D", "L"]), {"D": 1.0, "L": 1.0}) == pytest.approx(1 / math.e)
+
+
+def test_e_may_start_or_end_a_run_of_letters_but_not_sit_inside_one() -> None:
+    import math
+
+    assert evaluate(parse("ex", ["x"]), {"x": 2}) == pytest.approx(2 * math.e)
+    assert evaluate(parse("emc", ["m", "c"]), {"m": 2, "c": 3}) == pytest.approx(6 * math.e)
+    assert evaluate(parse("2e - 1", []), {}) == pytest.approx(2 * math.e - 1)
+    with pytest.raises(FormulaError):
+        parse("theta", ["t", "h", "a"])
+
+
+def test_a_shown_formula_with_e_reads_back_the_same() -> None:
+    for text in ["e*x", "e*x*e", "x*e^x"]:
+        shown = to_latex(text, ["x"])
+        assert equivalent(from_latex(shown), text, ["x"]), shown

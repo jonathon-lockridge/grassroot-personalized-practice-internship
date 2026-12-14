@@ -462,3 +462,15 @@ def test_a_lesson_with_nothing_left_starts_writing_and_says_so(tmp_path) -> None
     assert first.json() == {"pick": None, "writing": True}
     second = client.post("/api/lesson/next", json={"nickname": "kiwi", "lesson_id": "1_1_protest"})
     assert second.json()["pick"]["problem_id"] == "who_wrote_it_and_why"
+
+
+def test_a_service_that_keeps_failing_is_tried_only_a_few_times(tmp_path) -> None:
+    def down(user: str) -> dict:
+        raise AIUnavailable("The AI service did not answer.")
+
+    ai = scripted_ai(solve=down)
+    live = writer(tmp_path, ai)
+    state = new_mastery_state(live.course, "kiwi")
+    started = [live.after_pick(work_lesson(), state, seen=set()) for _ in range(6)]
+    assert started == [True] * MAX_FAILED_JOBS + [False] * (6 - MAX_FAILED_JOBS)
+    assert sum(role == "write" for role, _ in ai.calls) == MAX_FAILED_JOBS

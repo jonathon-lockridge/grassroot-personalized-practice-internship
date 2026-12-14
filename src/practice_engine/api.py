@@ -392,8 +392,7 @@ def create_app(
             seen = {answer.problem_id for answer in history}
             if pick is not None:
                 seen.add(pick.problem_id)
-            live.after_pick(lessons[request.lesson_id], state, seen)
-            writing = live.status()["on"]
+            writing = live.after_pick(lessons[request.lesson_id], state, seen)
         if pick is None:
             return {"pick": None, "writing": writing}
         return {"pick": pick_view(pick, {p.id: p for p in fixed.problems})}

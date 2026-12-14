@@ -174,6 +174,12 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
     if folder is not None and (folder / "course.json").exists():
         print(f"{folder} already has a course; nothing was saved. Move it away to start again.")
         return 2
+    sources: list[Source] = []
+    if folder is not None:  # checked before paying for an outline (review 2026-12-14)
+        sources, problem = _read_sources(folder / "sources.json")
+        if problem:
+            print(problem)
+            return 2
     try:
         if ai is None:
             from practice_engine.ai import client_from_env, read_env_file
@@ -198,13 +204,12 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
         print(f"{folder} already has a course; nothing was saved. Move it away to start again.")
         return 2
     sources_file = folder / "sources.json"
-    if sources_file.is_file():
-        try:
-            items = json.loads(sources_file.read_text(encoding="utf-8"))
-            course.sources = [Source.model_validate(item) for item in items]
-        except (ValueError, TypeError) as error:
-            print(f"{sources_file} could not be read: {error}")
+    if not sources:
+        sources, problem = _read_sources(sources_file)
+        if problem:
+            print(problem)
             return 2
+    course.sources = sources
     faults = validate_course(course, growing=True)
     if faults:
         print("The outline and its sources have faults; nothing was saved:")
@@ -222,6 +227,23 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
         )
     print(f"\nSaved to {saved} (spent ${ai.spent_usd:.2f}).")
     return 0
+
+
+def _read_sources(path: Path) -> tuple[list[Source], str]:
+    """The sources in `path` (none if there is no such file), and what is wrong with
+    them, or "" when nothing is."""
+    if not path.is_file():
+        return [], ""
+    try:
+        items = json.loads(path.read_text(encoding="utf-8"))
+        sources = [Source.model_validate(item) for item in items]
+    except (ValueError, TypeError) as error:
+        return [], f"{path} could not be read: {error}"
+    shell = Course(id="sources", title="x", skills=[], problems=[], sources=sources)
+    faults = [f for f in validate_course(shell, growing=True) if f != "The course has no skills."]
+    if faults:
+        return [], f"{path} has faults; nothing was spent:\n" + "\n".join(f"- {f}" for f in faults)
+    return sources, ""
 
 
 if __name__ == "__main__":

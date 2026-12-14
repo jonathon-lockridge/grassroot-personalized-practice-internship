@@ -70,7 +70,9 @@ QUOTE_WORDS = 4
 NO_SOURCE_TRIES = 2
 # Words that test-wise students learn mark a wrong option (the same review).
 CUE_WORDS = ("always", "never", "only", "alone", "regardless", "exactly")
-_WORD = re.compile(r"[\w'’]+")
+# A word may hold an apostrophe ("don't") but not start or end with one, so a closing
+# single quote is never part of the word before it.
+_WORD = re.compile(r"\w+(?:['’]\w+)*")
 
 
 def rule_faults(problem: Problem) -> list[str]:
@@ -92,7 +94,7 @@ def rule_faults(problem: Problem) -> list[str]:
                 f"step {position}: a choice step needs at least {MIN_OPTIONS} options; "
                 f"it has {len(step.options or [])}."
             )
-    if any(step.kind == "number" for step in problem.steps) and not is_template(problem):
+    if any(step.kind == "number" for step in problem.steps) and not _numbers_change(problem):
         faults.append(
             "problem: it has number steps but its numbers never change, so a student who "
             'meets it again can remember the answers. Make it a template with "numbers".'
@@ -104,6 +106,22 @@ def rule_faults(problem: Problem) -> list[str]:
         + giveaway_faults(problem)
         + _repeat_faults(problem)
     )
+
+
+def _numbers_change(problem: Problem, tries: int = 5) -> bool:
+    """Whether a student meeting the problem again would get different number answers:
+    a template whose settings change only names would not (found in review 2026-12-14).
+    A template that cannot be filled counts as changing; other checks report it."""
+    if not is_template(problem):
+        return False
+    answers = set()
+    for variant in range(1, tries + 1):
+        try:
+            filled = fill_problem(problem, variant)
+        except FormulaError:
+            return True
+        answers.add(tuple(str(s.answer) for s in filled.steps if s.kind == "number"))
+    return len(answers) > 1
 
 
 def giveaway_faults(problem: Problem) -> list[str]:
@@ -329,6 +347,9 @@ def _names_right_option(step: Step) -> bool:
 
 
 _QUOTED = re.compile(r'["“”]([^"“”]+)["“”]')
+# Single quotes too: curly ones, and straight ones that are not apostrophes (not inside
+# or at the end of a word).
+_SINGLE_QUOTED = re.compile(r"‘([^‘’]+)’|(?<![\w'])'([^'\"]+?)'(?![\w'])")
 _ELLIPSIS = re.compile(r"\.\.\.|…|\[[^\]]*\]")
 
 
@@ -340,8 +361,9 @@ def quote_faults(problem: Problem, source: Source | None) -> list[str]:
     punctuation at the ends of a part do not count."""
     if source is None:
         return []
-    words = _plain(source.text)
-    texts: list[tuple[str, str]] = [("problem", problem.prompt)]
+    # A source's own title or author in quotes is not a quotation of its text.
+    allowed = [f" {_plain(text)} " for text in (source.text, source.title, source.author)]
+    texts: list[tuple[str, str]] = [("problem", problem.title), ("problem", problem.prompt)]
     for position, step in enumerate(problem.steps, start=1):
         where = f"step {position}"
         texts += [(where, step.prompt), (where, step.hint), (where, step.explanation or "")]
@@ -351,11 +373,15 @@ def quote_faults(problem: Problem, source: Source | None) -> list[str]:
             texts += [(where, item) for item in step.answer]
     faults: dict[str, None] = {}
     for where, text in texts:
-        for quoted in _QUOTED.findall(text):
+        quotes = _QUOTED.findall(text)
+        quotes += [curly or straight for curly, straight in _SINGLE_QUOTED.findall(text)]
+        for quoted in quotes:
             if len(_WORD.findall(quoted)) < QUOTE_WORDS:
                 continue
-            parts = [_plain(part) for part in _ELLIPSIS.split(quoted)]
-            if not all(part in words for part in parts if part):
+            # Whole words only: "despot" is not a quotation of "despotism".
+            parts = [f" {_plain(part)} " for part in _ELLIPSIS.split(quoted)]
+            parts = [part for part in parts if part.strip()]
+            if not any(all(part in where_ok for part in parts) for where_ok in allowed):
                 faults[
                     f'{where}: the quotation "{quoted.strip()}" is not word for word in the '
                     "source. Quote the source exactly, or say it in your own words without "

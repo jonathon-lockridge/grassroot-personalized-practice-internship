@@ -211,10 +211,11 @@ class LiveWriter:
                 "last_problem": self._last_problem,
             }
 
-    def after_pick(self, lesson: Lesson, state: MasteryState, seen: set[str]) -> None:
+    def after_pick(self, lesson: Lesson, state: MasteryState, seen: set[str]) -> bool:
         """Called after a problem is picked for a student practicing `lesson`, with the
         student's mastery and the ids of the problems they have seen. Starts writing
-        one problem ahead if the student is running low on fresh problems."""
+        one problem ahead if the student is running low on fresh problems. Gives back
+        whether a problem for them is being written now (started now, or already)."""
         skill, difficulty = target_for(lesson, state)
         fresh = [
             problem
@@ -223,13 +224,14 @@ class LiveWriter:
         ]
         with self._lock:
             if self._stopped_because is not None or len(fresh) >= self.fresh_enough:
-                return
+                return False
             if (lesson.id, skill) in self._busy:
-                return
+                return True
             if self._failed.get((lesson.id, skill), 0) >= MAX_FAILED_JOBS:
-                return
+                return False
             self._busy.add((lesson.id, skill))
         self._run(lambda: self._write_one(lesson, skill, difficulty))
+        return True
 
     def _write_one(self, lesson: Lesson, skill: str, difficulty: int) -> None:
         """The background job: write one problem on `skill`, check it, keep it if it
@@ -271,9 +273,12 @@ class LiveWriter:
             with self._lock:
                 self._stopped_because = str(error)
         except AIUnavailable as error:
+            # Counted too: the calls before it were paid for (found in review 2026-12-14).
             self._note(str(error))
+            self._count_failure(lesson.id, skill)
         except Exception as error:  # noqa: BLE001 - a writing failure must never reach a student
             self._note(f"Writing a problem failed: {error}")
+            self._count_failure(lesson.id, skill)
         finally:
             with self._lock:
                 self._busy.discard((lesson.id, skill))

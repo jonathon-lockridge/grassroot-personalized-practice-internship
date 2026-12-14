@@ -308,7 +308,7 @@ def test_a_source_based_outline_without_sources_says_what_to_add(tmp_path, capsy
     assert "sources.json" in capsys.readouterr().out
 
 
-def test_a_faulty_sources_file_saves_nothing(tmp_path, capsys) -> None:
+def test_a_faulty_sources_file_is_found_before_anything_is_spent(tmp_path, capsys) -> None:
     folder = tmp_path / "apush-3"
     folder.mkdir()
     (folder / "sources.json").write_text(
@@ -319,6 +319,7 @@ def test_a_faulty_sources_file_saves_nothing(tmp_path, capsys) -> None:
         main(["AP US History, Period 3", "--out", str(tmp_path), "--folder", "apush-3"], ai=ai) == 2
     )
     assert not (folder / "course.json").exists()
+    assert ai.calls == []
     assert "https://" in capsys.readouterr().out
 
 

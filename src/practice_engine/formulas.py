@@ -483,6 +483,8 @@ def _latex(formula: Formula) -> str:
     first = _latex_wrap(left, ("+", "-"))
     second = _latex_wrap(right, ("+", "-", "neg"))
     dot = second[:1].isdigit() or (second.startswith("\\frac") and first[-1:].isdigit())
+    # After e, so the shown formula reads back the same: "e\cdot xe" is e*x*e, "exe" is refused.
+    dot = dot or (first.endswith("e") and second[:1].isalpha())
     return f"{first}\\cdot {second}" if dot else f"{first}{second}"
 
 
@@ -544,8 +546,8 @@ def _split_word(word: str, vocabulary: set[str], last: str | None = None) -> lis
     """Split a run like "mgh" or "v0t" into known names, longest first, and digits
     after a name, like "v2", into the name and a number. Worked out once per position
     (so a long run never takes long), preferring the fewest pieces. `last` may be a
-    piece only at the end of the run: Euler's e, so "xe" (before ^) is x times e, but
-    a name nobody gave, like "theta", is refused instead of read as t*h*e*t*a."""
+    piece only at the start or end of the run: Euler's e, so "xe" and "ex" are x times
+    e, but a name nobody gave, like "theta", is refused instead of read as t*h*e*t*a."""
     if word in vocabulary or word == last:
         return [word]
     # best[i]: the fewest pieces that spell word[i:], or None if it cannot be spelled.
@@ -558,8 +560,8 @@ def _split_word(word: str, vocabulary: set[str], last: str | None = None) -> lis
             rest = best[end]
             if rest is None:
                 continue
-            at_end = piece == last and end == len(word)
-            if piece in vocabulary or at_end or (piece.isdigit() and start > 0):
+            at_edge = piece == last and (start == 0 or end == len(word))
+            if piece in vocabulary or at_edge or (piece.isdigit() and start > 0):
                 options.append([piece, *rest])
         if options:
             best[start] = min(options, key=len)
