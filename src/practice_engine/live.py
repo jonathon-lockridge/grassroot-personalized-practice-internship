@@ -1,0 +1,270 @@
+"""Write practice problems live, one problem ahead of the student (T7g).
+
+My mentor's idea (2026-12-03): instead of writing every possible problem ahead of
+time, write the next problem for what a student needs now. I decided (2026-12-13)
+that it is written one problem ahead: while the student works on the problem just
+picked, a new one is written and checked in the background, so the student never
+waits. A problem that passes every check joins the course for every student, and the
+engine's own rules decide when it is picked (it prefers problems a student has not
+seen), so nothing written is wasted.
+
+How it works, after each pick while practicing a lesson:
+
+1. target_for: the lesson skill the student knows least, and a difficulty from how
+   well they know it.
+2. If the student has fewer than `fresh_enough` problems on that skill they have not
+   seen, a job is started (one at a time per lesson and skill): brainstorm a few ideas
+   on that skill, take the one closest to the level, and make_problem (write, check,
+   rewrite up to 2 times, or drop; see generate.py).
+3. A problem that passed is added to the course, saved to a file (so it is there
+   after a restart), and every try is written to a report next to it.
+
+Running out of budget turns live writing off (practice goes on with the problems
+there are); the service being down skips one problem and tries again at the next pick.
+No error from writing ever reaches the student.
+
+How to read this file: see models.py.
+"""
+
+import json
+import os
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from practice_engine.ai import AIClient, AIConfigError, AIUnavailable, BudgetExceeded
+from practice_engine.generate import brainstorm, lesson_faults, make_problem, taught_skills
+from practice_engine.generation_checks import rule_faults
+from practice_engine.models import Course, Lesson, MasteryState, Problem
+
+# Write a new problem when a student has fewer than this many problems on the target
+# skill that they have not seen yet (decided 2026-12-13; to tune in the agent tests).
+FRESH_ENOUGH = 2
+# Ideas brainstormed for one live problem: a few, so there is a choice, but cheap.
+LIVE_IDEAS = 4
+# Mastery below the first number gets an easy problem, below the second a medium one,
+# and above it a hard one.
+EASY_BELOW = 0.4
+MEDIUM_BELOW = 0.75
+
+
+def target_for(lesson: Lesson, state: MasteryState) -> tuple[str, int]:
+    """The lesson skill the student knows least (the first one in the lesson on a
+    tie), and how hard its problem should be: 1, 2 or 3."""
+    skill = min(lesson.skills, key=lambda s: state.mastery.get(s, 0.0))
+    known = state.mastery.get(skill, 0.0)
+    difficulty = 1 if known < EASY_BELOW else 2 if known < MEDIUM_BELOW else 3
+    return skill, difficulty
+
+
+def load_generated(course: Course, path: str | Path) -> tuple[list[Problem], list[str]]:
+    """The problems written earlier and saved at `path`, each checked again against
+    the course and the house rules (the checks that need no AI call). Gives back the
+    sound ones, and one plain line per problem skipped. A missing file means none yet."""
+    path = Path(path)
+    if not path.is_file():
+        return [], []
+    try:
+        items = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        return [], [f"{path.name} could not be read ({error.msg}); no written problems loaded."]
+    kept: list[Problem] = []
+    skipped: list[str] = []
+    taken = {problem.id for problem in course.problems}
+    for item in items if isinstance(items, list) else []:
+        try:
+            problem = Problem.model_validate(item)
+        except ValueError:
+            skipped.append(f"A saved problem does not have the problem's shape: {str(item)[:80]}")
+            continue
+        if problem.id in taken:
+            skipped.append(f"Saved problem '{problem.id}' has an id the course already uses.")
+            continue
+        lesson = _lesson_for(course, problem)
+        if lesson is None:
+            skipped.append(f"Saved problem '{problem.id}' fits no lesson of the course.")
+            continue
+        others = course.model_copy(update={"problems": course.problems + kept})
+        faults = lesson_faults(others, lesson, problem) + rule_faults(problem)
+        if faults:
+            skipped.append(f"Saved problem '{problem.id}' was skipped: {faults[0]}")
+            continue
+        kept.append(problem)
+        taken.add(problem.id)
+    return kept, skipped
+
+
+def _lesson_for(course: Course, problem: Problem) -> Lesson | None:
+    """The first lesson, in course order, by which every skill the problem uses has
+    been taught, and that teaches one of them."""
+    skills = {step.skill for step in problem.steps}
+    for unit in course.units:
+        for lesson in unit.lessons:
+            if skills <= taught_skills(course, lesson) and skills & set(lesson.skills):
+                return lesson
+    return None
+
+
+class LiveWriter:
+    """Writes problems one ahead of the students, in the background.
+
+    `course` is the course students practice; new problems are added to it. `save_to`
+    is the file the written problems are kept in; the report goes next to it as
+    report.jsonl. `run` starts a job (by default on one background thread, so problems
+    are written one at a time; tests run each job right away). `on_new` is told about
+    each problem added, so the web server can serve it.
+    """
+
+    def __init__(
+        self,
+        course: Course,
+        ai: AIClient,
+        save_to: str | Path,
+        run: Callable[[Callable[[], None]], object] | None = None,
+        fresh_enough: int = FRESH_ENOUGH,
+        on_new: Callable[[Problem], None] | None = None,
+    ) -> None:
+        self.course = course
+        self.ai = ai
+        self.save_to = Path(save_to)
+        self.report_to = self.save_to.with_name("report.jsonl")
+        self.fresh_enough = fresh_enough
+        self.on_new = on_new
+        if run is None:
+            pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="live-writer")
+            run = pool.submit
+        self._run = run
+        self._lock = threading.Lock()
+        self._busy: set[tuple[str, str]] = set()  # (lesson id, skill) being written now
+        self._written: list[Problem] = []
+        self._dropped = 0
+        self._stopped_because: str | None = None
+        self._last_problem: str | None = None
+
+    def status(self) -> dict:
+        """Whether live writing is on, what it has done, and what went wrong last."""
+        with self._lock:
+            return {
+                "on": self._stopped_because is None,
+                "written": len(self._written),
+                "dropped": self._dropped,
+                "writing_now": len(self._busy),
+                "spent_usd": round(self.ai.spent_usd, 4),
+                "stopped_because": self._stopped_because,
+                "last_problem": self._last_problem,
+            }
+
+    def after_pick(self, lesson: Lesson, state: MasteryState, seen: set[str]) -> None:
+        """Called after a problem is picked for a student practicing `lesson`, with the
+        student's mastery and the ids of the problems they have seen. Starts writing
+        one problem ahead if the student is running low on fresh problems."""
+        skill, difficulty = target_for(lesson, state)
+        fresh = [
+            problem
+            for problem in self.course.problems
+            if problem.id not in seen and any(step.skill == skill for step in problem.steps)
+        ]
+        with self._lock:
+            if self._stopped_because is not None or len(fresh) >= self.fresh_enough:
+                return
+            if (lesson.id, skill) in self._busy:
+                return
+            self._busy.add((lesson.id, skill))
+        self._run(lambda: self._write_one(lesson, skill, difficulty))
+
+    def _write_one(self, lesson: Lesson, skill: str, difficulty: int) -> None:
+        """The background job: write one problem on `skill`, check it, keep it if it
+        passes. Never raises: every failure is noted in status()."""
+        try:
+            course = self.course
+            siblings = [
+                p for p in course.problems if any(s.skill in lesson.skills for s in p.steps)
+            ]
+            ideas = brainstorm(
+                self.ai,
+                course,
+                lesson,
+                count=LIVE_IDEAS,
+                focus=skill,
+                difficulty=difficulty,
+                avoid=[p.title for p in siblings],
+            )
+            if not ideas:
+                self._note("The brainstorm gave no usable idea.")
+                return
+            idea = next((i for i in ideas if i.difficulty == difficulty), ideas[0])
+            taken = {p.id for p in course.problems}
+            problem, report = make_problem(self.ai, course, lesson, idea, taken, siblings)
+            self._append_report(lesson.id, skill, report.model_dump())
+            if problem is None:
+                with self._lock:
+                    self._dropped += 1
+                return
+            self._add(problem)
+        except BudgetExceeded as error:
+            with self._lock:
+                self._stopped_because = str(error)
+        except AIConfigError as error:
+            with self._lock:
+                self._stopped_because = str(error)
+        except AIUnavailable as error:
+            self._note(str(error))
+        except Exception as error:  # noqa: BLE001 - a writing failure must never reach a student
+            self._note(f"Writing a problem failed: {error}")
+        finally:
+            with self._lock:
+                self._busy.discard((lesson.id, skill))
+
+    def _note(self, message: str) -> None:
+        with self._lock:
+            self._last_problem = message
+
+    def _add(self, problem: Problem) -> None:
+        """Add a problem that passed. The web server is told first, then it joins the
+        course (a new list, so a pick being made at the same moment never sees a
+        half-changed one): a pick can only choose it once the server can serve it.
+        Saving comes last, and a failed save is noted, never undone."""
+        with self._lock:
+            if any(p.id == problem.id for p in self.course.problems):
+                return  # written twice by a race: keep the first
+            if self.on_new is not None:
+                self.on_new(problem)
+            self.course.problems = [*self.course.problems, problem]
+            self._written.append(problem)
+            try:
+                self._save()
+            except OSError as error:
+                self._last_problem = f"A new problem could not be saved: {error}"
+
+    def _save(self) -> None:
+        """Write every problem kept so far, plus those saved in earlier runs, to the
+        file: to a temporary file first, so a crash never leaves half a file. A saved
+        file that cannot be read is kept aside as problems.json.bad, never overwritten.
+        Only one server may write to the folder at a time."""
+        self.save_to.parent.mkdir(parents=True, exist_ok=True)
+        earlier: list = []
+        if self.save_to.exists():
+            try:
+                earlier = json.loads(self.save_to.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                earlier = None
+            if not isinstance(earlier, list):
+                self.save_to.replace(self.save_to.with_name(self.save_to.name + ".bad"))
+                earlier = []
+        ids = {p.id for p in self._written}
+        kept = [item for item in earlier if isinstance(item, dict) and item.get("id") not in ids]
+        kept += [p.model_dump(exclude_defaults=True) | {"generated": True} for p in self._written]
+        temporary = self.save_to.with_name(f"{self.save_to.name}.{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
+        temporary.replace(self.save_to)
+
+    def _append_report(self, lesson_id: str, skill: str, report: dict) -> None:
+        line = {"lesson": lesson_id, "skill": skill, **report, "spent_usd": self.ai.spent_usd}
+        with self._lock:
+            try:
+                self.report_to.parent.mkdir(parents=True, exist_ok=True)
+                with self.report_to.open("a", encoding="utf-8") as file:
+                    file.write(json.dumps(line, ensure_ascii=False) + "\n")
+            except OSError as error:
+                self._last_problem = f"The report could not be saved: {error}"

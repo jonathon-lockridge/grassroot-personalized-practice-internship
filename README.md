@@ -138,6 +138,8 @@ python -m practice_engine.simulate --seed 1   # the simulated-student comparison
 uvicorn practice_engine.api:app --reload      # the practice page; open http://127.0.0.1:8000
 ```
 
+With an OpenAI key in a `.env` file (copy `.env.example`), the page also writes new problems one ahead while I practice, and `GET /api/live` says what it has written and spent.
+
 Before each commit, with the `.venv` folder active (`source .venv/bin/activate`), run `ruff format . && ruff check . && pytest -q`. GitHub runs the same checks on every push (there `ruff format --check .` only checks the layout instead of fixing it), plus a check that no secret was committed.
 
 ## Roadmap

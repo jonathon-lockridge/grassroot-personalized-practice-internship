@@ -696,6 +696,8 @@ function pickTags(pick) {
     state.lesson.skills.includes(pick.skill_id)
       ? null
       : el("span", { class: "chip", text: "From another lesson" }),
+    // Written by the AI for this course and passed every check (T7g).
+    pick.generated ? el("span", { class: "chip", text: "New problem" }) : null,
   );
 }
 

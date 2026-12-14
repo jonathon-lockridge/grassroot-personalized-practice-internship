@@ -202,18 +202,26 @@ def client_from_env(env: Mapping[str, str] = os.environ) -> OpenAIClient:
     return OpenAIClient(api_key, model, check_model, budget, price_in, price_out)
 
 
-def load_env_file(path: str | Path = ".env") -> None:
-    """Read NAME=value lines from `path` into the environment. A setting already in
-    the environment wins; blank lines and lines starting with # are skipped; a missing
-    file does nothing (the settings may come from the shell instead)."""
+def read_env_file(path: str | Path = ".env") -> dict[str, str]:
+    """The NAME=value lines of `path`, skipping blank lines and lines starting with #.
+    A missing file gives no settings (they may come from the shell instead)."""
     path = Path(path)
+    settings: dict[str, str] = {}
     if not path.is_file():
-        return
+        return settings
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         name, value = line.split("=", 1)
-        name, value = name.strip(), value.strip().strip("\"'")
+        settings[name.strip()] = value.strip().strip("\"'")
+    return settings
+
+
+def load_env_file(path: str | Path = ".env") -> None:
+    """Read NAME=value lines from `path` into the environment. A setting already in
+    the environment wins; blank lines and lines starting with # are skipped; a missing
+    file does nothing (the settings may come from the shell instead)."""
+    for name, value in read_env_file(path).items():
         if name not in os.environ:
             os.environ[name] = value

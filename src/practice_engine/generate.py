@@ -137,15 +137,29 @@ def _lesson_text(course: Course, lesson: Lesson) -> str:
 
 
 def brainstorm(
-    ai: AIClient, course: Course, lesson: Lesson, count: int = IDEAS_PER_LESSON
+    ai: AIClient,
+    course: Course,
+    lesson: Lesson,
+    count: int = IDEAS_PER_LESSON,
+    focus: str | None = None,
+    difficulty: int | None = None,
+    avoid: Sequence[str] = (),
 ) -> list[Idea]:
     """One AI call lists `count` different ideas for the lesson. Ideas that use a skill
     not taught yet, that practice none of the lesson's own skills, or that repeat an
-    earlier idea's title are thrown away."""
+    earlier idea's title are thrown away. With `focus` (a skill id), every idea must
+    practice that skill (others are thrown away), and `difficulty` (1 to 3) asks for
+    ideas that hard. `avoid` lists titles of problems that already exist."""
     taught = taught_skills(course, lesson)
     user = (
         _lesson_text(course, lesson) + f"\n\nList {count} different problem ideas for this lesson."
     )
+    if focus is not None:
+        level = f", at difficulty {difficulty}" if difficulty is not None else ""
+        user += f"\nEvery idea must practice {focus}{level}."
+    if avoid:
+        user += "\nProblems that already exist (do not repeat their ideas):\n"
+        user += "\n".join(f"- {title}" for title in avoid)
     reply = ai.ask(
         "ideas", prompts.IDEAS_SYSTEM, user, prompts.ideas_schema(_ordered_skills(course, taught))
     )
@@ -160,6 +174,8 @@ def brainstorm(
         if not skills or not skills <= taught or not skills & set(lesson.skills):
             continue
         if idea.title.casefold() in seen:
+            continue
+        if focus is not None and focus not in skills:
             continue
         seen.add(idea.title.casefold())
         kept.append(idea)

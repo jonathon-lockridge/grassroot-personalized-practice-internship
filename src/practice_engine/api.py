@@ -36,6 +36,8 @@ The requests:
 - POST /api/lesson/next {nickname, lesson_id}: the one next problem while practicing a
   lesson (selection.next_problem), saved the same way, or null when the lesson has
   nothing fresh left today. With no lesson_id, the whole course is the lesson.
+  With an AI set up, it also starts writing a problem one ahead (live.py, T7g).
+- GET /api/live: whether problems are being written live, and what it has done.
 
 Students go by nickname only. There is no sign-in: this is a local demo, so someone
 writing their own requests could reopen a problem to get fresh first tries. Plugging
@@ -57,8 +59,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from practice_engine import __version__
+from practice_engine.ai import AIClient, AIConfigError, client_from_env, read_env_file
 from practice_engine.checking import can_read, check_answer, why_unreadable
 from practice_engine.formulas import pretty, show_number, to_latex
+from practice_engine.live import LiveWriter, load_generated
 from practice_engine.mastery import is_mastered
 from practice_engine.models import (
     TEMPLATE_VARIANTS,
@@ -127,19 +131,41 @@ def create_app(
     course_path: str | Path = DEFAULT_COURSE,
     db_path: str | Path = DEFAULT_DB,
     clock: Callable[[], datetime] | None = None,
+    ai: AIClient | None = None,
+    generated_path: str | Path | None = None,
+    live_options: dict | None = None,
 ) -> FastAPI:
     """Build the web app for one course file and one saved file.
 
     `clock` gives the current time with a time zone; tests pass their own.
+    `generated_path` is the file of problems an AI wrote earlier: they are checked
+    again and added to the course. With `ai` too, new problems are written one ahead
+    while students practice, and kept in that file (`live_options` go to LiveWriter).
     Stops with a ValueError if the course file has faults.
     """
     course = load_course(course_path)
     faults = validate_course(course)
     if faults:
         raise ValueError("The course file has faults:\n" + "\n".join(faults))
+    if generated_path is not None:
+        written, skipped = load_generated(course, generated_path)
+        for line in skipped:
+            print(f"Written problems: {line}")
+        course.problems = [*course.problems, *written]
     now = clock or (lambda: datetime.now(UTC))
     skill_names = {skill.id: skill.name for skill in course.skills}
     problems = {problem.id: problem for problem in course.problems}
+    live = None
+    if ai is not None:
+        if generated_path is None:
+            raise ValueError("Writing problems live needs a file to keep them in.")
+        live = LiveWriter(
+            course,
+            ai,
+            generated_path,
+            on_new=lambda problem: problems.__setitem__(problem.id, problem),
+            **(live_options or {}),
+        )
     lessons = {lesson.id: lesson for unit in course.units for lesson in unit.lessons}
     # Lesson id -> the skills taught up to and including it, in curriculum order.
     taught_by: dict[str, set[str]] = {}
@@ -149,6 +175,7 @@ def create_app(
         taught_by[lesson.id] = so_far
 
     app = FastAPI(title="Grassroot Personalized Practice", version=__version__)
+    app.state.live = live
     app.mount("/page", StaticFiles(directory=PAGE), name="page")
 
     @app.middleware("http")
@@ -203,11 +230,14 @@ def create_app(
             for skill in course.skills
         ]
 
-    def pick_view(pick: Pick) -> dict:
-        problem = problems[pick.problem_id]
+    def pick_view(pick: Pick, known: dict | None = None) -> dict:
+        """The pick for the page. `known` is the problems the pick was made from (the
+        request's snapshot), so a problem added meanwhile can't be missing."""
+        known = known or problems
+        problem = known[pick.problem_id]
         missed = None
         if pick.missed_step is not None:
-            missed_problem = problems[pick.missed_step.problem_id]
+            missed_problem = known[pick.missed_step.problem_id]
             if is_template(missed_problem):  # show the numbers the student saw
                 missed_problem = fill_problem(missed_problem, pick.missed_step.variant or 1)
             position = pick.missed_step.step_position
@@ -227,15 +257,23 @@ def create_app(
             "skill_id": pick.target_skill,
             "skill_name": skill_names[pick.target_skill],
             "missed": missed,
+            "generated": problem.generated,
         }
+
+    def snapshot():
+        """The course as it is now. Live writing adds problems by putting in a new
+        list, so one request works on one unchanging list from start to end."""
+        return course.model_copy(update={"problems": list(course.problems)})
 
     def next_batch(db, nickname: str) -> list[dict]:
         moment = now()
-        state = load_mastery(db, course, nickname)
-        history = load_history(db, course, nickname)
-        picks = next_problems(course, state, history, moment, count=BATCH_SIZE)
-        save_picks(db, course, nickname, picks, moment)
-        return [pick_view(pick) for pick in picks]
+        fixed = snapshot()
+        state = load_mastery(db, fixed, nickname)
+        history = load_history(db, fixed, nickname)
+        picks = next_problems(fixed, state, history, moment, count=BATCH_SIZE)
+        save_picks(db, fixed, nickname, picks, moment)
+        known = {problem.id: problem for problem in fixed.problems}
+        return [pick_view(pick, known) for pick in picks]
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -308,6 +346,7 @@ def create_app(
             "steps": steps,
             "graph": graph,
             "variant": variant,
+            "generated": problem.generated,
             "started_at": now().isoformat(),
         }
 
@@ -335,14 +374,24 @@ def create_app(
         else:
             raise HTTPException(404, f"No lesson '{request.lesson_id}'.")
         moment = now()
+        fixed = snapshot()
         with closing(open_storage(db_path)) as db:
-            state = load_mastery(db, course, request.nickname)
-            history = load_history(db, course, request.nickname)
-            pick = next_problem(course, state, history, moment, focus, taught)
+            state = load_mastery(db, fixed, request.nickname)
+            history = load_history(db, fixed, request.nickname)
+            pick = next_problem(fixed, state, history, moment, focus, taught)
             if pick is None:
                 return {"pick": None}
-            save_picks(db, course, request.nickname, [pick], moment)
-            return {"pick": pick_view(pick)}
+            save_picks(db, fixed, request.nickname, [pick], moment)
+        if live is not None and request.lesson_id is not None:
+            seen = {answer.problem_id for answer in history} | {pick.problem_id}
+            live.after_pick(lessons[request.lesson_id], state, seen)
+        return {"pick": pick_view(pick, {p.id: p for p in fixed.problems})}
+
+    @app.get("/api/live")
+    def live_view() -> dict:
+        if live is None:
+            return {"on": False, "stopped_because": "No AI is set up (see .env.example)."}
+        return live.status()
 
     @app.post("/api/answer")
     def answer(request: AnswerRequest) -> dict:
@@ -477,7 +526,22 @@ def _right_answer(step: Step) -> str | list[str]:
     return step.answer
 
 
-app = create_app(
-    os.environ.get("PRACTICE_COURSE", DEFAULT_COURSE),
-    os.environ.get("PRACTICE_DB", DEFAULT_DB),
-)
+def _app_from_settings() -> FastAPI:
+    """The app `uvicorn practice_engine.api:app` serves. Problems written earlier are
+    kept in data/generated/<course folder>/problems.json. Live writing is on when the
+    .env file has an OpenAI key (see .env.example) and LIVE_WRITING is not "off"; a
+    wrong setting is said in one sentence, and practice runs without it."""
+    # The .env file's settings, with the shell's winning; os.environ is left as it is.
+    settings = {**read_env_file(REPO / ".env"), **os.environ}
+    course_path = Path(os.environ.get("PRACTICE_COURSE", DEFAULT_COURSE))
+    generated = REPO / "data" / "generated" / course_path.parent.name / "problems.json"
+    ai = None
+    if settings.get("OPENAI_API_KEY") and settings.get("LIVE_WRITING", "on") != "off":
+        try:
+            ai = client_from_env(settings)
+        except AIConfigError as error:
+            print(f"Live writing is off: {error}")
+    return create_app(course_path, os.environ.get("PRACTICE_DB", DEFAULT_DB), None, ai, generated)
+
+
+app = _app_from_settings()

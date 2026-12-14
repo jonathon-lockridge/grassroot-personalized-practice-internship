@@ -355,6 +355,7 @@ def fill_problem(problem: Problem, variant: int | None) -> Problem:
         difficulty=problem.difficulty,
         steps=steps,
         graph=graph,
+        generated=problem.generated,
     )
 
 
