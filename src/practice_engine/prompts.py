@@ -120,6 +120,201 @@ def review_schema() -> dict:
     )
 
 
+# Ideas first (T7f): many different ideas, then a varied set is chosen.
+IDEAS_SYSTEM = """\
+You design practice problems for one lesson of a course. Before anything is written,
+list many different problem ideas, each in a line or two: the setting, what is asked,
+which skills it practices, how hard it is, and what makes it different.
+
+Make the ideas differ from each other in setting, in what is asked, and in form. Draw
+on forms such as: a real situation to model; a graph, table or source to read; find
+the mistake in a worked solution; "what if this doubled?"; rank or compare cases;
+estimate; work backward from a result; two stages joined together. No two ideas may be
+the same idea in other words.
+
+Every idea must practice at least one of this lesson's own skills, and may use only
+skills already taught (this lesson's, earlier lessons', and the general ones). Spread
+difficulty: 1 easy, 2 medium (exam level), 3 hard (the hardest exam questions). A
+student answers each step by picking an option, typing a number, putting items in
+order, or typing a formula: an idea must work with those.
+"""
+
+
+def ideas_schema(skills: list[str]) -> dict:
+    """The brainstorm's reply: a list of ideas, each naming skills from `skills`."""
+    return _strict_object(
+        {
+            "ideas": {
+                "type": "array",
+                "items": _strict_object(
+                    {
+                        "title": {"type": "string"},
+                        "setting": {"type": "string"},
+                        "asks": {"type": "string"},
+                        "skills": {"type": "array", "items": {"type": "string", "enum": skills}},
+                        "difficulty": {"type": "integer", "enum": [1, 2, 3]},
+                        "twist": {"type": "string"},
+                    }
+                ),
+            }
+        }
+    )
+
+
+CHOOSE_SYSTEM = """\
+You choose which practice problem ideas to write for a lesson. Pick the set that is
+most varied (different settings, questions and forms) and most worth a student's time,
+that together practices every one of the lesson's own skills, and that spreads from
+easy to hard. Give the chosen ideas' titles exactly as written, best first.
+"""
+
+
+def choose_schema() -> dict:
+    """The choice: the chosen ideas' titles, best first."""
+    return _strict_object({"titles": {"type": "array", "items": {"type": "string"}}})
+
+
+# The house rules every written problem follows. Most come from my 3.2 tryout
+# (2026-11-29); generation_checks.py checks the ones code can check.
+HOUSE_RULES = """\
+House rules for every problem:
+1. The problem states every given and assumption a student needs (such as "friction is
+   negligible" or "it starts at rest") and ends its text with the goal: "Your goal: ...".
+2. Exam-level wording: precise, complete sentences, no trick wording.
+3. 2 to 9 steps. Each step is one move a strong student would make, in order, and
+   practices exactly one skill, named by its id.
+4. You design the steps. Add a "which approach?" step only where choosing the approach
+   is the hard part, never by habit.
+5. Every hint points to the idea or the next move. It never shows the step's answer:
+   no worked numbers, and never the right option's text.
+6. Every step has an explanation of why its answer is right, shown once the step is
+   done: the reasoning, not only the answer.
+7. A choice step has at least 3 options, exactly one of them right, and each wrong
+   option is a mistake a real student makes, with feedback saying why it is wrong.
+8. A number step's question says the unit to answer in, if there is one.
+9. Use only skills already taught. Practice this lesson's skills most.
+"""
+
+FORMAT_GUIDE = """\
+How to write the problem:
+- "prompt" is the problem's text; each step has its own "prompt" (its question).
+- "kind" is one of: "choice" (fill "options" and put the right option's exact text in
+  "answer"; "feedback" has one entry per wrong option), "number" (put the number, or
+  the name or formula of a worked-out value, in "answer"; "tolerance" is how far a
+  typed number may be off, or null for the default), "order" (put every item, in the
+  right order, in "order"), "expression" (put a formula in "answer" and the names the
+  student may use in "symbols", like ["m", "g", "h"]).
+  Leave the fields a kind does not use empty ([] or "", tolerance null).
+- Numbers that change: make the problem a template, so every student gets new numbers.
+  "numbers" lists each changing number with the range it is picked from (start, stop,
+  step). "values" works out other numbers from them, in order, as formulas, such as
+  {"name": "W", "formula": "F*d"}. "settings" may change words too, such as the object:
+  each setting is a list of {"name", "value"} pairs. Texts use {blanks} for them, like
+  "A {m} kg {thing}". Choose ranges so every version makes sense and every answer is
+  a sensible number. Leave "numbers", "values" and "settings" empty for a problem
+  whose numbers never change; then a number answer has at most two decimals.
+- Formulas use + - * / ^ and brackets, sqrt( ), sin( ), cos( ), tan( ), ln( ), exp( ),
+  abs( ) and pi. Angles are in radians inside formulas: show degrees in the text
+  and work out a value such as {"name": "rad", "formula": "theta*pi/180"}.
+- "graph" is a line graph shown above the steps, or null. Each point is {"x", "y"},
+  each a number or a formula of the numbers, written as text.
+- "difficulty": 1 easy, 2 medium, 3 hard.
+"""
+
+WRITER_SYSTEM = (
+    """\
+You write one step-by-step practice problem for a lesson, from an idea already chosen.
+It must be correct, clear, and worth a student's time. A second solver will answer it
+seeing only what a student sees, and must reach your answers; a strict reviewer will
+then grade it. A problem that fails is sent back to you with notes.
+
+"""
+    + HOUSE_RULES
+    + "\n"
+    + FORMAT_GUIDE
+)
+
+
+def writer_schema(skills: list[str]) -> dict:
+    """The written problem, in a shape the AI service's strict mode accepts.
+    generate.problem_from_reply turns it into a Problem. Each step's skill must be
+    one of `skills` (the skills taught so far), so an unknown skill cannot happen."""
+    text = {"type": "string"}
+    texts = {"type": "array", "items": text}
+    return _strict_object(
+        {
+            "title": text,
+            "prompt": text,
+            "difficulty": {"type": "integer", "enum": [1, 2, 3]},
+            "numbers": {
+                "type": "array",
+                "items": _strict_object(
+                    {
+                        "name": text,
+                        "start": {"type": "number"},
+                        "stop": {"type": "number"},
+                        "step": {"type": "number"},
+                    }
+                ),
+            },
+            "values": {
+                "type": "array",
+                "items": _strict_object({"name": text, "formula": text}),
+            },
+            "settings": {
+                "type": "array",
+                "items": _strict_object(
+                    {
+                        "words": {
+                            "type": "array",
+                            "items": _strict_object({"name": text, "value": text}),
+                        }
+                    }
+                ),
+            },
+            "graph": {
+                "anyOf": [
+                    {"type": "null"},
+                    _strict_object(
+                        {
+                            "x_label": text,
+                            "y_label": text,
+                            "points": {
+                                "type": "array",
+                                "items": _strict_object({"x": text, "y": text}),
+                            },
+                        }
+                    ),
+                ]
+            },
+            "steps": {
+                "type": "array",
+                "items": _strict_object(
+                    {
+                        "prompt": text,
+                        "kind": {
+                            "type": "string",
+                            "enum": ["choice", "number", "order", "expression"],
+                        },
+                        "skill": {"type": "string", "enum": skills},
+                        "options": texts,
+                        "answer": text,
+                        "order": texts,
+                        "tolerance": {"type": ["number", "null"]},
+                        "feedback": {
+                            "type": "array",
+                            "items": _strict_object({"option": text, "why": text}),
+                        },
+                        "symbols": texts,
+                        "hint": text,
+                        "explanation": text,
+                    }
+                ),
+            },
+        }
+    )
+
+
 def _strict_object(properties: dict) -> dict:
     """An object schema in strict mode: every field required, no others allowed."""
     return {

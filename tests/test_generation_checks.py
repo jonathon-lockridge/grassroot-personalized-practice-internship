@@ -7,10 +7,16 @@ the real service.
 T7e: the quality review against a written rubric, again with a scripted reviewer.
 """
 
-import functools
 import json
 
-from plain_course import COURSE, REAL_COURSE
+from ai_fakes import (
+    assert_strict,
+    fixed_push_cart,
+    real_problem,
+    right_answers,
+    view_in,
+    work_lesson,
+)
 
 from practice_engine.ai import FakeAI
 from practice_engine.generation_checks import (
@@ -23,35 +29,8 @@ from practice_engine.generation_checks import (
     rule_faults,
     student_view,
 )
-from practice_engine.models import (
-    TEMPLATE_VARIANTS,
-    Course,
-    Lesson,
-    Problem,
-    fill_problem,
-    is_template,
-    load_course,
-)
+from practice_engine.models import fill_problem
 from practice_engine.prompts import RUBRIC, review_schema, solver_schema
-
-
-@functools.cache
-def _real_course() -> Course:
-    return load_course(REAL_COURSE)
-
-
-def real_problem(problem_id: str) -> Problem:
-    """A fresh copy of one of the real course's problems, safe to change."""
-    problem = next(p for p in _real_course().problems if p.id == problem_id)
-    return problem.model_copy(deep=True)
-
-
-def fixed_push_cart() -> Problem:
-    """The frozen push_cart (see plain_course.py): a fixed problem whose step 2
-    answer is 30 J, in a question that gives 2.0 kg, 10 N and 3.0 m."""
-    problem = next(p for p in load_course(COURSE).problems if p.id == "push_cart")
-    assert problem.steps[1].answer == 30
-    return problem
 
 
 def test_a_sound_problem_has_no_rule_faults() -> None:
@@ -130,22 +109,6 @@ def test_a_choice_with_only_two_options_is_a_fault() -> None:
 # T7d: the blind re-solve.
 
 
-def _view_in(user: str) -> dict:
-    """The student view the solver was sent: the JSON after the line "Problem:"."""
-    return json.loads(user.split("Problem:\n", 1)[1])
-
-
-def right_answers(problem: Problem, user: str) -> list[dict]:
-    """What a solver who gets everything right replies: finds which variant the
-    solver was shown, from its question text, and gives that variant's answers."""
-    view = _view_in(user)
-    variants = range(1, TEMPLATE_VARIANTS + 1) if is_template(problem) else [None]
-    filled = next(
-        f for f in (fill_problem(problem, v) for v in variants) if f.prompt == view["prompt"]
-    )
-    return [{"work": "", "answer": step.answer} for step in filled.steps]
-
-
 def test_the_student_view_hides_everything_that_gives_the_answer_away() -> None:
     view = student_view(fill_problem(real_problem("drag_crate"), 5))
     text = json.dumps(view)
@@ -177,7 +140,7 @@ def test_a_solver_that_agrees_gives_no_faults() -> None:
     assert resolve_faults(ai, problem) == []
     assert len(ai.calls) == len(SOLVE_VARIANTS) == 3
     # Each call shows a different variant, so the solver can't get lucky on one.
-    assert len({_view_in(user)["prompt"] for _, user in ai.calls}) == 3
+    assert len({view_in(user)["prompt"] for _, user in ai.calls}) == 3
 
 
 def test_the_solver_never_sees_an_answer_hint_or_why() -> None:
@@ -249,30 +212,7 @@ def test_the_solver_schema_fits_the_strict_rules_of_the_ai_service() -> None:
     assert_strict(solver_schema())
 
 
-def assert_strict(schema: dict) -> None:
-    """The AI service's strict mode needs every object to list all its fields as
-    required and to allow no others; otherwise it refuses the request."""
-    if schema.get("type") == "object" or "properties" in schema:
-        assert schema.get("additionalProperties") is False, schema
-        assert sorted(schema["required"]) == sorted(schema["properties"]), schema
-        for inner in schema["properties"].values():
-            assert_strict(inner)
-    if "items" in schema:
-        assert_strict(schema["items"])
-    for inner in schema.get("anyOf", []):
-        assert_strict(inner)
-
-
 # T7e: the quality review.
-
-
-def work_lesson() -> Lesson:
-    return next(
-        lesson
-        for unit in _real_course().units
-        for lesson in unit.lessons
-        if lesson.id == "3_2_work"
-    )
 
 
 def review(scores: dict | None = None, notes: dict | None = None) -> FakeAI:
@@ -349,3 +289,14 @@ def test_the_review_schema_fits_the_strict_rules_of_the_ai_service() -> None:
     schema = review_schema()
     assert_strict(schema)
     assert list(schema["properties"]["scores"]["properties"]) == list(RUBRIC)
+
+
+def test_an_order_step_is_never_shown_already_in_the_right_order() -> None:
+    problem = real_problem("spring_launch")
+    step = next(s for s in problem.steps if s.kind == "order")
+    step.answer = sorted(step.answer)  # the right order happens to be alphabetical
+    assert len(step.answer) > 2
+
+    order = next(s for s in student_view(problem)["steps"] if s["kind"] == "order")
+
+    assert sorted(order["items"]) == step.answer and order["items"] != step.answer

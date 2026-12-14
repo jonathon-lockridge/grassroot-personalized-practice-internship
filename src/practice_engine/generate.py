@@ -1,0 +1,552 @@
+"""An AI writes practice problems for a lesson, and only checked ones are kept (T7f).
+
+The steps, for one lesson (decided 2026-11-29):
+
+1. brainstorm: the AI lists many different problem ideas for the lesson.
+2. choose_ideas: the AI picks a varied set; code then makes sure the set practices
+   every one of the lesson's skills and spreads from easy to hard.
+3. write_problem: the AI writes one idea as a problem in the course format. It
+   designs the steps itself, including whether a "which approach?" step belongs.
+4. check_problem: the four automatic checks, cheapest first (generation_checks.py).
+5. make_problem: write, check, and rewrite with the faults as notes, up to
+   MAX_REWRITES times; a problem that still fails is dropped. Every try's faults go
+   into a ProblemReport, so a run can be read afterwards.
+
+The AI's reply comes in a shape the AI service's strict mode accepts (see
+prompts.writer_schema); problem_from_reply turns it into a Problem, and
+problem_to_reply does the reverse, for the example problem shown to the writer.
+
+Running out of budget, or the service being down, is not a fault of the problem: it
+stops the work (BudgetExceeded, AIUnavailable from ai.py) and the caller decides what
+to keep. Writing problems live, while a student practices, is step T7g.
+
+How to read this file: see models.py.
+"""
+
+import json
+import math
+import re
+from collections.abc import Sequence
+from typing import Literal
+
+from pydantic import BaseModel, ValidationError
+
+from practice_engine import prompts
+from practice_engine.ai import AIClient
+from practice_engine.formulas import FormulaError, evaluate, parse
+from practice_engine.generation_checks import resolve_faults, review_faults, rule_faults
+from practice_engine.models import (
+    TEMPLATE_TOLERANCE,
+    Course,
+    Lesson,
+    Problem,
+    general_skills,
+    is_template,
+    validate_course,
+)
+
+# How many ideas the AI brainstorms for a lesson, and how many become problems: enough
+# that a student meets no exact repeat for a few days (decided 2026-11-29).
+IDEAS_PER_LESSON = 12
+PROBLEMS_PER_LESSON = 6
+# A problem that fails its checks is rewritten at most this many times, then dropped.
+MAX_REWRITES = 2
+# The longest problem id made from a title, in characters.
+_MAX_ID = 40
+
+
+class GenerationFault(Exception):
+    """The AI's reply could not be made into a problem. `faults` says why, one plain
+    sentence each, so they can go back to the writer as notes."""
+
+    def __init__(self, faults: list[str]) -> None:
+        super().__init__("; ".join(faults))
+        self.faults = faults
+
+
+class Idea(BaseModel):
+    """One problem idea, before it is written."""
+
+    title: str
+    setting: str
+    asks: str  # what the problem asks the student to find or decide
+    skills: list[str]
+    difficulty: int  # 1 easy, 2 medium, 3 hard
+    twist: str  # what makes it different: "a graph to read", "find the mistake", ...
+
+
+class ProblemReport(BaseModel):
+    """What happened to one idea: each try's faults (an empty list is the try that
+    passed), and whether a problem was kept."""
+
+    id: str
+    idea: Idea
+    status: Literal["passed", "dropped"]
+    tries: list[list[str]]
+
+
+def lesson_of(course: Course, lesson_id: str) -> Lesson:
+    """The lesson with this id. Stops with a plain message if there is none."""
+    for unit in course.units:
+        for lesson in unit.lessons:
+            if lesson.id == lesson_id:
+                return lesson
+    raise ValueError(f"The course has no lesson '{lesson_id}'.")
+
+
+def taught_skills(course: Course, lesson: Lesson) -> set[str]:
+    """The skills a problem for this lesson may use: the lesson's own, every earlier
+    lesson's (in course order), and the general ones."""
+    taught = set(general_skills(course))
+    for unit in course.units:
+        for each in unit.lessons:
+            taught.update(each.skills)
+            if each.id == lesson.id:
+                return taught
+    return taught | set(lesson.skills)
+
+
+def _ordered_skills(course: Course, allowed: set[str]) -> list[str]:
+    """The allowed skill ids in course order, so prompts and schemas are stable."""
+    return [skill.id for skill in course.skills if skill.id in allowed]
+
+
+def _lesson_text(course: Course, lesson: Lesson) -> str:
+    """The course, the lesson, what it teaches, and the skills a problem may use."""
+    taught = taught_skills(course, lesson)
+    general = general_skills(course)
+    lines = [
+        f"Course: {course.title}",
+        f"Lesson: {lesson.title}",
+        "What the lesson teaches:",
+        *(f"- {note}" for note in lesson.notes),
+        "",
+        "Skills (id: name):",
+    ]
+    for skill in course.skills:
+        if skill.id not in taught:
+            continue
+        if skill.id in lesson.skills:
+            where = "this lesson"
+        elif skill.id in general:
+            where = "general, practiced across lessons"
+        else:
+            where = "an earlier lesson"
+        lines.append(f"- {skill.id}: {skill.name} ({where})")
+    return "\n".join(lines)
+
+
+def brainstorm(
+    ai: AIClient, course: Course, lesson: Lesson, count: int = IDEAS_PER_LESSON
+) -> list[Idea]:
+    """One AI call lists `count` different ideas for the lesson. Ideas that use a skill
+    not taught yet, that practice none of the lesson's own skills, or that repeat an
+    earlier idea's title are thrown away."""
+    taught = taught_skills(course, lesson)
+    user = (
+        _lesson_text(course, lesson) + f"\n\nList {count} different problem ideas for this lesson."
+    )
+    reply = ai.ask(
+        "ideas", prompts.IDEAS_SYSTEM, user, prompts.ideas_schema(_ordered_skills(course, taught))
+    )
+    kept: list[Idea] = []
+    seen: set[str] = set()
+    for item in _list_in(reply, "ideas"):
+        try:
+            idea = Idea.model_validate(item)
+        except ValidationError:
+            continue
+        skills = set(idea.skills)
+        if not skills or not skills <= taught or not skills & set(lesson.skills):
+            continue
+        if idea.title.casefold() in seen:
+            continue
+        seen.add(idea.title.casefold())
+        kept.append(idea)
+    return kept
+
+
+def choose_ideas(
+    ai: AIClient,
+    course: Course,
+    lesson: Lesson,
+    ideas: list[Idea],
+    keep: int = PROBLEMS_PER_LESSON,
+) -> list[Idea]:
+    """One AI call picks the most varied, most useful `keep` ideas. Code then repairs
+    the set: unknown titles are ignored, a short list is topped up, every lesson skill
+    some idea practices gets an idea that practices it, and easy, medium and hard are
+    all there when the ideas allow. Never more than `keep`. The repair swaps one idea
+    at a time, so in rare cases where only swapping two would cover a skill, that
+    skill stays uncovered (the lesson's report shows it)."""
+    listed = [idea.model_dump() for idea in ideas]
+    user = (
+        _lesson_text(course, lesson)
+        + f"\n\nChoose the best {keep} of these ideas:\n"
+        + json.dumps(listed, ensure_ascii=False, indent=1)
+    )
+    reply = ai.ask("choose", prompts.CHOOSE_SYSTEM, user, prompts.choose_schema())
+    by_title = {idea.title.casefold(): idea for idea in ideas}
+    chosen: list[Idea] = []
+    for title in _list_in(reply, "titles"):
+        idea = by_title.get(str(title).casefold())
+        if idea is not None and idea not in chosen and len(chosen) < keep:
+            chosen.append(idea)
+
+    # Every lesson skill some idea practices gets an idea in the set.
+    for skill in lesson.skills:
+        if skill in _skills_of(chosen):
+            continue
+        for idea in ideas:
+            if idea not in chosen and skill in idea.skills:
+                if _put_in(chosen, idea, keep, _skills_of(chosen) & set(lesson.skills)):
+                    break
+    # Easy, medium and hard, when the ideas allow, without losing a lesson skill.
+    if keep >= 3:
+        for level in (1, 2, 3):
+            if level in {idea.difficulty for idea in chosen}:
+                continue
+            for idea in ideas:
+                if idea not in chosen and idea.difficulty == level:
+                    keeps = _skills_of(chosen) & set(lesson.skills)
+                    if _put_in(chosen, idea, keep, keeps, spare_levels=True):
+                        break
+    # Top up a short list with the ideas not chosen, in the brainstorm's order.
+    for idea in ideas:
+        if len(chosen) >= keep:
+            break
+        if idea not in chosen:
+            chosen.append(idea)
+    return chosen
+
+
+def _list_in(reply: object, name: str) -> list:
+    """The list `reply[name]`, or an empty list if the reply has no such list."""
+    found = reply.get(name) if isinstance(reply, dict) else None
+    return found if isinstance(found, list) else []
+
+
+def _skills_of(ideas: list[Idea]) -> set[str]:
+    return {skill for idea in ideas for skill in idea.skills}
+
+
+def _put_in(
+    chosen: list[Idea], new: Idea, keep: int, keeps: set[str], spare_levels: bool = False
+) -> bool:
+    """Add `new` to `chosen` if there is room; otherwise put it in place of the last
+    chosen idea whose loss leaves every skill in `keeps` practiced (and, with
+    `spare_levels`, whose difficulty another chosen idea also has). False if no
+    idea can make way."""
+    if len(chosen) < keep:
+        chosen.append(new)
+        return True
+    levels = [idea.difficulty for idea in chosen]
+    for index in range(len(chosen) - 1, -1, -1):
+        if spare_levels and levels.count(chosen[index].difficulty) < 2:
+            continue
+        if keeps <= _skills_of(chosen[:index] + chosen[index + 1 :] + [new]):
+            chosen[index] = new
+            return True
+    return False
+
+
+def _free_id(title: str, taken_ids: set[str]) -> str:
+    """The title as lowercase words joined by "_", with _2, _3, ... added until it is
+    not already taken."""
+    base = re.sub(r"[^a-z0-9]+", "_", title.casefold()).strip("_") or "problem"
+    if len(base) > _MAX_ID:
+        base = base[:_MAX_ID].rsplit("_", 1)[0] or base[:_MAX_ID]
+    candidate, number = base, 2
+    while candidate in taken_ids:
+        candidate, number = f"{base}_{number}", number + 1
+    return candidate
+
+
+def _example(course: Course, lesson: Lesson) -> Problem | None:
+    """One of the course's own problems to show the writer the format: a template
+    with the most kinds of step, preferring one from this lesson."""
+    candidates = [p for p in course.problems if is_template(p)] or course.problems
+    if not candidates:
+        return None
+
+    def score(problem: Problem) -> tuple[int, int]:
+        mine = any(step.skill in lesson.skills for step in problem.steps)
+        return (len({step.kind for step in problem.steps}), int(mine))
+
+    return max(candidates, key=score)
+
+
+def write_problem(
+    ai: AIClient,
+    course: Course,
+    lesson: Lesson,
+    idea: Idea,
+    taken_ids: set[str],
+    notes: Sequence[str] = (),
+    previous: Problem | None = None,
+) -> Problem:
+    """One AI call writes `idea` as a problem. `notes` are the faults of a failed try
+    and `previous` that try, so the writer fixes them. The problem is marked as
+    generated and gets an id made from the idea's title that is not in `taken_ids`.
+    A reply that cannot be made into a problem raises GenerationFault."""
+    taught = taught_skills(course, lesson)
+    parts = [
+        _lesson_text(course, lesson),
+        "",
+        "The idea to write:",
+        json.dumps(idea.model_dump(), ensure_ascii=False, indent=1),
+    ]
+    example = _example(course, lesson)
+    if example is not None:
+        parts += [
+            "",
+            "An example of a finished problem in the format (a different idea; do not copy it):",
+            json.dumps(problem_to_reply(example), ensure_ascii=False, indent=1),
+        ]
+    if notes:
+        parts += ["", "Your last version failed these checks. Fix every one:"]
+        parts += [f"- {note}" for note in notes]
+    if previous is not None:
+        parts += [
+            "",
+            "Your last version:",
+            json.dumps(problem_to_reply(previous), ensure_ascii=False, indent=1),
+        ]
+    reply = ai.ask(
+        "write",
+        prompts.WRITER_SYSTEM,
+        "\n".join(parts),
+        prompts.writer_schema(_ordered_skills(course, taught)),
+    )
+    problem = problem_from_reply(reply, _free_id(idea.title, taken_ids))
+    problem.generated = True
+    if not is_template(problem):
+        # A fixed problem's number counts within the same share as a template's, so a
+        # right answer rounded differently (12.3 for 12.25) is not marked wrong.
+        for step in problem.steps:
+            answer = step.answer
+            if step.kind == "number" and step.tolerance is None and type(answer) in (int, float):
+                step.tolerance = abs(answer) * TEMPLATE_TOLERANCE or None
+    return problem
+
+
+def problem_from_reply(reply: dict, problem_id: str) -> Problem:
+    """Turn the writer's reply (prompts.writer_schema) into a Problem with this id.
+    The fields a step's kind does not use are left out. Raises GenerationFault, in
+    plain words, if the reply does not have the problem's shape."""
+    try:
+        data = {
+            "id": problem_id,
+            "title": reply["title"],
+            "prompt": reply["prompt"],
+            "difficulty": reply["difficulty"],
+        }
+        numbers = {
+            n["name"]: {"start": n["start"], "stop": n["stop"], "step": n["step"]}
+            for n in reply.get("numbers") or []
+        }
+        settings = [
+            {word["name"]: word["value"] for word in setting["words"]}
+            for setting in reply.get("settings") or []
+        ]
+        values = {v["name"]: v["formula"] for v in reply.get("values") or []}
+        fixed = not (numbers or settings or values)
+        data["steps"] = [_step_from_reply(step, fixed) for step in reply["steps"]]
+        if numbers:
+            data["numbers"] = numbers
+        if settings:
+            data["settings"] = settings
+        if values:
+            data["values"] = values
+        graph = reply.get("graph")
+        if graph:
+            data["graph"] = {
+                "x_label": graph["x_label"],
+                "y_label": graph["y_label"],
+                "points": [
+                    [_number_or_formula(p["x"], fixed), _number_or_formula(p["y"], fixed)]
+                    for p in graph["points"]
+                ],
+            }
+        return Problem.model_validate(data)
+    except KeyError as error:
+        raise GenerationFault([f"problem: the reply has no '{error.args[0]}'."]) from None
+    except (TypeError, AttributeError):
+        raise GenerationFault(["problem: the reply does not have the problem's shape."]) from None
+    except ValidationError as error:
+        raise GenerationFault(
+            [f"problem: {fault['loc']} {fault['msg']}." for fault in error.errors()]
+        ) from None
+
+
+def _step_from_reply(step: dict, fixed: bool) -> dict:
+    kind = step["kind"]
+    data: dict = {
+        "prompt": step["prompt"],
+        "kind": kind,
+        "hint": step["hint"],
+        "skill": step["skill"],
+    }
+    explanation = (step.get("explanation") or "").strip()
+    if explanation:
+        data["explanation"] = step["explanation"]
+    if kind == "choice":
+        data["options"] = step["options"]
+        data["answer"] = step["answer"]
+        data["feedback"] = {item["option"]: item["why"] for item in step.get("feedback") or []}
+    elif kind == "number":
+        data["answer"] = _number_or_formula(step["answer"], fixed)
+        if step.get("tolerance") is not None:
+            data["tolerance"] = step["tolerance"]
+    elif kind == "order":
+        data["answer"] = step["order"]
+    else:  # "expression", or a kind the course checker will refuse
+        data["answer"] = step["answer"]
+        data["symbols"] = step.get("symbols") or []
+    return data
+
+
+def _number_or_formula(text: object, fixed: bool = False) -> int | float | str:
+    """A plain number as a number (30, 5.48, −0.5, 1e3); anything else, a formula,
+    stays text. In a `fixed` problem (no changing numbers) a formula of plain
+    numbers, like 3/4, is worked out, since there is nothing else it could use."""
+    if isinstance(text, int | float) and not isinstance(text, bool):
+        return text
+    value = str(text).strip().replace("\u2212", "-")
+    if re.fullmatch(r"[+-]?\d+", value):
+        return int(value)
+    if re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", value):
+        return float(value)
+    if fixed:
+        try:
+            number = evaluate(parse(value, []), {})
+        except (FormulaError, ArithmeticError, ValueError):
+            return value  # the course checker reports it
+        if math.isfinite(number):
+            return round(number, 10)
+    return value
+
+
+def problem_to_reply(problem: Problem) -> dict:
+    """A Problem in the writer's reply shape: the reverse of problem_from_reply."""
+    steps = []
+    for step in problem.steps:
+        steps.append(
+            {
+                "prompt": step.prompt,
+                "kind": step.kind,
+                "skill": step.skill,
+                "options": list(step.options or []),
+                "answer": "" if isinstance(step.answer, list) else str(step.answer),
+                "order": list(step.answer) if isinstance(step.answer, list) else [],
+                "tolerance": step.tolerance,
+                "feedback": [
+                    {"option": option, "why": why} for option, why in (step.feedback or {}).items()
+                ],
+                "symbols": list(step.symbols or []),
+                "hint": step.hint,
+                "explanation": step.explanation or "",
+            }
+        )
+    graph = None
+    if problem.graph is not None:
+        graph = {
+            "x_label": problem.graph.x_label,
+            "y_label": problem.graph.y_label,
+            "points": [{"x": str(x), "y": str(y)} for x, y in problem.graph.points],
+        }
+    return {
+        "title": problem.title,
+        "prompt": problem.prompt,
+        "difficulty": problem.difficulty,
+        "numbers": [
+            {"name": name, "start": span.start, "stop": span.stop, "step": span.step}
+            for name, span in problem.numbers.items()
+        ],
+        "values": [{"name": name, "formula": text} for name, text in problem.values.items()],
+        "settings": [
+            {"words": [{"name": name, "value": value} for name, value in setting.items()]}
+            for setting in problem.settings
+        ],
+        "graph": graph,
+        "steps": steps,
+    }
+
+
+def lesson_faults(course: Course, lesson: Lesson, problem: Problem) -> list[str]:
+    """Check a: the course checker on the problem (never relaxed), plus the rules
+    that need the rest of the course: a title of its own, every step uses a skill
+    already taught, and at least one step practices a skill of this lesson."""
+    alone = course.model_copy(update={"problems": [problem], "units": []})
+    named = f"Problem '{problem.id}'"
+    faults = [c for c in validate_course(alone) if c.startswith(named)]
+    others = [p for p in course.problems if p.id != problem.id]
+    if any(p.title.strip().casefold() == problem.title.strip().casefold() for p in others):
+        faults.append(f"problem: the course already has a problem called '{problem.title}'.")
+    taught = taught_skills(course, lesson)
+    for position, step in enumerate(problem.steps, start=1):
+        if step.skill not in taught:
+            faults.append(
+                f"step {position}: skill '{step.skill}' has not been taught yet in this lesson "
+                "or an earlier one."
+            )
+    if not any(step.skill in lesson.skills for step in problem.steps):
+        faults.append(
+            "problem: no step practices this lesson's skills; none of this lesson's skills "
+            f"({', '.join(lesson.skills)}) is used."
+        )
+    return faults
+
+
+def check_problem(
+    ai: AIClient, course: Course, lesson: Lesson, problem: Problem, siblings: list[Problem]
+) -> list[str]:
+    """The four checks, cheapest first, stopping at the first that finds faults:
+    (a) the course checker and lesson rules, (c) the house rules, both in code; then
+    (b) the blind re-solve and (d) the quality review, which ask the AI. An empty list
+    means the problem passed every check."""
+    faults = lesson_faults(course, lesson, problem)
+    if faults:
+        return faults
+    faults = rule_faults(problem)
+    if faults:
+        return faults
+    faults = resolve_faults(ai, problem)
+    if faults:
+        return faults
+    return review_faults(ai, problem, lesson, siblings, course_title=course.title)
+
+
+def make_problem(
+    ai: AIClient,
+    course: Course,
+    lesson: Lesson,
+    idea: Idea,
+    taken_ids: set[str],
+    siblings: list[Problem],
+) -> tuple[Problem | None, ProblemReport]:
+    """Write `idea` as a problem and check it; on faults, rewrite it with the faults
+    as notes, up to MAX_REWRITES times. Gives back the problem that passed, or None
+    if it was dropped, and a report of every try. A reply in the wrong shape counts
+    as a failed try. BudgetExceeded and AIUnavailable are not caught: they stop the
+    work, and the caller keeps what already passed."""
+    tries: list[list[str]] = []
+    notes: list[str] = []
+    checked: list[str] = []  # the faults of `previous`
+    previous: Problem | None = None
+    problem_id = _free_id(idea.title, taken_ids)
+    for _ in range(MAX_REWRITES + 1):
+        try:
+            problem = write_problem(ai, course, lesson, idea, taken_ids, notes, previous)
+        except GenerationFault as fault:
+            tries.append(fault.faults)
+            # The last version shown keeps its own faults, so the notes match it.
+            notes = fault.faults + (checked if previous is not None else [])
+            continue
+        problem_id = problem.id
+        faults = check_problem(ai, course, lesson, problem, siblings)
+        tries.append(faults)
+        if not faults:
+            return problem, ProblemReport(id=problem.id, idea=idea, status="passed", tries=tries)
+        notes, previous, checked = faults, problem, faults
+    return None, ProblemReport(id=problem_id, idea=idea, status="dropped", tries=tries)

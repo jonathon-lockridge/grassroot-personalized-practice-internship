@@ -131,14 +131,19 @@ def _names_right_option(step: Step) -> bool:
 def student_view(problem: Problem) -> dict:
     """What a student sees of an already filled-in problem, and nothing more: no
     answer, hint, explanation or feedback. Options and order items are sorted, so
-    their order gives nothing away."""
+    their order gives nothing away; order items that sort into the right order are
+    moved round by one, since the page never shows them in the right order."""
     steps = []
     for position, step in enumerate(problem.steps, start=1):
         shown: dict = {"position": position, "prompt": step.prompt, "kind": step.kind}
         if step.kind == "choice":
             shown["options"] = sorted(step.options or [])
         elif step.kind == "order" and isinstance(step.answer, list):
-            shown["items"] = sorted(step.answer)
+            items = sorted(step.answer)
+            if len(items) > 2 and items == step.answer:
+                # Never the right order, as on the page (api._shuffled).
+                items = items[1:] + items[:1]
+            shown["items"] = items
         elif step.kind == "expression":
             shown["symbols"] = list(step.symbols or [])
         steps.append(shown)

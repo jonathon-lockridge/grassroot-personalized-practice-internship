@@ -1,0 +1,418 @@
+"""Checks for the AI that writes practice problems (step T7f).
+
+A scripted AI plays every role (brainstorm, choose, write, solve, review), so no test
+reaches the real service. Real problems from the physics course stand in for what
+the AI writes.
+"""
+
+import pytest
+from ai_fakes import assert_strict, real_course, real_problem, right_answers, work_lesson
+
+from practice_engine import prompts
+from practice_engine.ai import BudgetExceeded, FakeAI
+from practice_engine.generate import (
+    MAX_REWRITES,
+    GenerationFault,
+    Idea,
+    brainstorm,
+    check_problem,
+    choose_ideas,
+    make_problem,
+    problem_from_reply,
+    problem_to_reply,
+    taught_skills,
+    write_problem,
+)
+from practice_engine.models import validate_course
+from practice_engine.prompts import RUBRIC, ideas_schema, writer_schema
+
+LESSON_SKILLS = {"work_constant_force", "work_variable_force", "work_energy_theorem"}
+
+
+def idea(title: str, skills: list[str], difficulty: int = 2) -> dict:
+    return {
+        "title": title,
+        "setting": "a warehouse",
+        "asks": "how much work is done",
+        "skills": skills,
+        "difficulty": difficulty,
+        "twist": "a graph to read",
+    }
+
+
+def ideas(*items: dict) -> list[Idea]:
+    return [Idea.model_validate(item) for item in items]
+
+
+def cart_reply(title: str = "Shoving a cart") -> dict:
+    """The real push_cart problem as the writer would send it back."""
+    reply = problem_to_reply(real_problem("push_cart"))
+    reply["title"] = title
+    return reply
+
+
+def good_review() -> dict:
+    return {"scores": dict.fromkeys(RUBRIC, 5), "notes": dict.fromkeys(RUBRIC, "")}
+
+
+def bad_review() -> dict:
+    return {
+        "scores": dict.fromkeys(RUBRIC, 5) | {"worth_doing": 2},
+        "notes": dict.fromkeys(RUBRIC, "") | {"worth_doing": "Only plugging in."},
+    }
+
+
+def solver_for(problem_id: str):
+    """A solver that gets everything right for the cart problem the writer sends."""
+    problem = problem_from_reply(cart_reply(), problem_id)
+
+    def solve(user: str) -> dict:
+        return {"steps": right_answers(problem, user)}
+
+    return solve
+
+
+# What has been taught, and the ideas.
+
+
+def test_taught_skills_are_this_lesson_earlier_lessons_and_general_skills() -> None:
+    taught = taught_skills(real_course(), work_lesson())
+
+    assert LESSON_SKILLS <= taught
+    assert {"center_of_mass", "newtons_laws", "kinetic_energy", "choose_principle"} <= taught
+    assert "momentum_conservation" not in taught and "potential_energy" not in taught
+
+
+def test_ideas_outside_what_has_been_taught_are_thrown_away() -> None:
+    reply = {
+        "ideas": [
+            idea("A", ["work_constant_force"]),
+            idea("B", ["work_constant_force", "momentum_conservation"]),
+            idea("C", ["newtons_laws"]),
+            idea("A", ["work_variable_force"]),
+        ]
+    }
+    ai = FakeAI({"ideas": [reply]})
+
+    kept = brainstorm(ai, real_course(), work_lesson())
+
+    # B uses a skill not taught yet; C practices none of this lesson's skills; the
+    # second A repeats a title.
+    assert [i.title for i in kept] == ["A"]
+    assert "3.2 Work" in ai.calls[0][1] and "W = ∫F dx" in ai.calls[0][1]
+
+
+def test_the_ideas_schema_fits_the_strict_rules_and_names_only_taught_skills() -> None:
+    schema = ideas_schema(["work_constant_force", "kinetic_energy"])
+    assert_strict(schema)
+    skills = schema["properties"]["ideas"]["items"]["properties"]["skills"]["items"]
+    assert skills["enum"] == ["work_constant_force", "kinetic_energy"]
+
+
+def test_the_chosen_set_covers_every_lesson_skill() -> None:
+    pool = ideas(
+        idea("A", ["work_constant_force"], 1),
+        idea("B", ["work_constant_force"], 2),
+        idea("C", ["work_variable_force"], 3),
+        idea("D", ["work_energy_theorem"], 2),
+    )
+    ai = FakeAI({"choose": [{"titles": ["A", "B", "nonsense"]}]})
+
+    chosen = choose_ideas(ai, real_course(), work_lesson(), pool, keep=3)
+
+    assert len(chosen) == 3
+    assert LESSON_SKILLS <= {s for i in chosen for s in i.skills}
+    assert chosen[0].title == "A"
+
+
+def test_the_chosen_set_spreads_difficulty_when_it_can() -> None:
+    pool = ideas(
+        idea("A", ["work_constant_force"], 2),
+        idea("B", ["work_variable_force"], 2),
+        idea("C", ["work_energy_theorem"], 2),
+        idea("D", ["work_energy_theorem"], 1),
+        idea("E", ["work_variable_force"], 3),
+    )
+    ai = FakeAI({"choose": [{"titles": ["A", "B", "C"]}]})
+
+    chosen = choose_ideas(ai, real_course(), work_lesson(), pool, keep=3)
+
+    assert {i.difficulty for i in chosen} == {1, 2, 3}
+    assert LESSON_SKILLS <= {s for i in chosen for s in i.skills}
+
+
+def test_never_more_ideas_than_asked_for_and_never_a_repeat() -> None:
+    pool = ideas(*(idea(t, ["work_constant_force"]) for t in "ABCDEF"))
+    ai = FakeAI({"choose": [{"titles": ["A", "A", "B", "C", "D", "E", "F"]}]})
+
+    chosen = choose_ideas(ai, real_course(), work_lesson(), pool, keep=2)
+
+    assert [i.title for i in chosen] == ["A", "B"]
+
+
+def test_too_few_choices_are_topped_up_from_the_other_ideas() -> None:
+    pool = ideas(*(idea(t, ["work_constant_force"]) for t in "ABCD"))
+    ai = FakeAI({"choose": [{"titles": ["C"]}]})
+
+    chosen = choose_ideas(ai, real_course(), work_lesson(), pool, keep=3)
+
+    assert len(chosen) == 3 and chosen[0].title == "C"
+
+
+# Writing a problem.
+
+
+@pytest.mark.parametrize("problem", real_course().problems, ids=lambda p: p.id)
+def test_every_real_problem_survives_the_trip_through_the_writer_format(problem) -> None:
+    back = problem_from_reply(problem_to_reply(problem), problem.id)
+
+    assert back.model_dump(exclude={"generated"}) == problem.model_dump(exclude={"generated"})
+
+
+@pytest.mark.parametrize(
+    ("text", "number"),
+    [("30", 30), ("-0.5", -0.5), ("−0.5", -0.5), ("1e3", 1000.0), ("2.5e-3", 0.0025)],
+)
+def test_a_number_answer_written_as_text_becomes_a_number(text, number) -> None:
+    reply = problem_to_reply(real_problem("push_cart"))
+    reply["steps"][1]["answer"] = text
+
+    assert problem_from_reply(reply, "x").steps[1].answer == number
+
+
+def test_a_fixed_problem_works_out_a_formula_of_plain_numbers() -> None:
+    reply = problem_to_reply(real_problem("car_hits_truck"))
+    position = next(i for i, s in enumerate(reply["steps"]) if s["kind"] == "number")
+    reply["steps"][position]["answer"] = "3/4"
+    points = [{"x": "0", "y": "1/2"}, {"x": "1e1", "y": "2"}]
+    reply["graph"] = {"x_label": "x", "y_label": "y", "points": points}
+
+    problem = problem_from_reply(reply, "x")
+
+    assert problem.steps[position].answer == 0.75
+    assert problem.graph.points == [[0, 0.5], [10.0, 2]]
+
+
+def test_a_written_fixed_problem_gets_a_tolerance_for_rounded_answers() -> None:
+    reply = problem_to_reply(real_problem("car_hits_truck"))
+    for step in reply["steps"]:
+        step["tolerance"] = None
+    ai = FakeAI({"write": [reply]})
+
+    problem = write_problem(
+        ai, real_course(), work_lesson(), ideas(idea("Z", ["work_constant_force"]))[0], set()
+    )
+
+    for step in problem.steps:
+        if step.kind == "number":
+            assert step.tolerance == pytest.approx(abs(step.answer) * 0.02)
+
+
+@pytest.mark.parametrize("role", ["ideas", "choose"])
+def test_an_empty_list_in_the_reply_is_not_a_crash(role) -> None:
+    pool = ideas(idea("A", ["work_constant_force"]))
+    if role == "ideas":
+        assert brainstorm(FakeAI({"ideas": [{"ideas": None}]}), real_course(), work_lesson()) == []
+    else:
+        ai = FakeAI({"choose": [{"titles": None}]})
+        assert choose_ideas(ai, real_course(), work_lesson(), pool, keep=1) == pool
+
+
+def test_the_writer_schema_fits_the_strict_rules_and_names_only_taught_skills() -> None:
+    schema = writer_schema(["work_constant_force", "kinetic_energy"])
+    assert_strict(schema)
+    step = schema["properties"]["steps"]["items"]["properties"]
+    assert step["skill"]["enum"] == ["work_constant_force", "kinetic_energy"]
+
+
+def test_a_written_problem_is_marked_generated_and_gets_a_free_id() -> None:
+    ai = FakeAI({"write": [cart_reply("Pushing a cart!")]})
+
+    problem = write_problem(
+        ai,
+        real_course(),
+        work_lesson(),
+        ideas(idea("Pushing a cart", ["work_constant_force"]))[0],
+        taken_ids={"pushing_a_cart"},
+    )
+
+    assert problem.generated is True
+    assert problem.id == "pushing_a_cart_2"
+    assert problem.title == "Pushing a cart!"
+
+
+def test_the_writer_is_told_the_idea_the_lesson_and_the_house_rules() -> None:
+    ai = FakeAI({"write": [cart_reply()]})
+    the_idea = ideas(idea("Pushing a cart", ["work_constant_force"]))[0]
+
+    write_problem(ai, real_course(), work_lesson(), the_idea, set())
+    user = ai.calls[0][1]
+
+    assert "Pushing a cart" in user and "a warehouse" in user and "3.2 Work" in user
+    assert prompts.HOUSE_RULES in prompts.WRITER_SYSTEM and "{blanks}" in prompts.WRITER_SYSTEM
+
+
+def test_a_reply_that_breaks_the_shape_is_a_fault_not_a_crash() -> None:
+    ai = FakeAI({"write": [{"title": "No steps"}]})
+
+    with pytest.raises(GenerationFault) as caught:
+        write_problem(
+            ai,
+            real_course(),
+            work_lesson(),
+            ideas(idea("No steps", ["work_constant_force"]))[0],
+            set(),
+        )
+
+    assert caught.value.faults
+    assert all(isinstance(f, str) and f for f in caught.value.faults)
+
+
+def test_rewrite_notes_and_the_last_version_reach_the_writer() -> None:
+    ai = FakeAI({"write": [cart_reply()]})
+    last = problem_from_reply(cart_reply("The old version"), "x")
+
+    write_problem(
+        ai,
+        real_course(),
+        work_lesson(),
+        ideas(idea("X", ["work_constant_force"]))[0],
+        set(),
+        notes=["step 2: the hint shows the answer"],
+        previous=last,
+    )
+
+    assert "step 2: the hint shows the answer" in ai.calls[0][1]
+    assert "The old version" in ai.calls[0][1]
+
+
+# Checking a written problem.
+
+
+def test_checks_stop_at_the_first_failing_stage() -> None:
+    ai = FakeAI({})  # any AI call would fail the test
+    problem = real_problem("push_cart")
+    problem.steps[0].explanation = None
+
+    assert check_problem(ai, real_course(), work_lesson(), problem, []) == [
+        "step 1: there is no explanation of why the answer is right."
+    ]
+
+
+def test_a_course_rule_is_checked_before_anything_else() -> None:
+    ai = FakeAI({})
+    problem = real_problem("push_cart")
+    problem.steps[1].answer = "W + nonsense_name"
+
+    faults = check_problem(ai, real_course(), work_lesson(), problem, [])
+
+    assert faults and all("push_cart" in f or "step 2" in f for f in faults)
+
+
+def test_a_problem_off_the_lesson_is_a_fault_without_asking_the_ai() -> None:
+    ai = FakeAI({})
+    problem = real_problem("car_hits_truck")  # momentum, not work
+
+    faults = check_problem(ai, real_course(), work_lesson(), problem, [])
+
+    assert any("not been taught yet" in f for f in faults)
+    assert any("none of this lesson's skills" in f for f in faults)
+
+
+def test_a_title_the_course_already_has_is_a_fault() -> None:
+    problem = real_problem("push_cart")
+    problem.id = "a_new_one"
+
+    faults = check_problem(FakeAI({}), real_course(), work_lesson(), problem, [])
+
+    assert faults == ["problem: the course already has a problem called 'Pushing a cart'."]
+
+
+def test_a_sound_problem_goes_through_all_four_checks() -> None:
+    problem = real_problem("push_cart")
+    ai = FakeAI(
+        {"solve": lambda user: {"steps": right_answers(problem, user)}, "review": [good_review()]}
+    )
+
+    assert check_problem(ai, real_course(), work_lesson(), problem, []) == []
+    assert [role for role, _ in ai.calls] == ["solve", "solve", "solve", "review"]
+
+
+# Write, check, rewrite.
+
+
+def scripted(writes: list[dict], reviews: list[dict], problem_id="shoving_a_cart") -> FakeAI:
+    return FakeAI(
+        {
+            "write": writes,
+            "solve": solver_for(problem_id),
+            "review": reviews,
+        }
+    )
+
+
+def the_idea() -> Idea:
+    return ideas(idea("Shoving a cart", ["work_constant_force"]))[0]
+
+
+def test_a_problem_that_passes_first_time_is_kept() -> None:
+    ai = scripted([cart_reply()], [good_review()])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is not None and problem.generated
+    assert report.status == "passed" and report.tries == [[]]
+    assert report.id == problem.id == "shoving_a_cart"
+    course = real_course()
+    course.problems.append(problem)
+    assert validate_course(course) == []
+
+
+def test_a_failed_review_is_rewritten_with_its_notes() -> None:
+    ai = scripted([cart_reply(), cart_reply()], [bad_review(), good_review()])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is not None and report.status == "passed"
+    assert report.tries == [["review, worth_doing (2/5): Only plugging in."], []]
+    second_write = [user for role, user in ai.calls if role == "write"][1]
+    assert "Only plugging in." in second_write
+
+
+def test_a_problem_that_keeps_failing_is_dropped_after_two_rewrites() -> None:
+    writes = [cart_reply()] * (MAX_REWRITES + 1)
+    ai = scripted(writes, [bad_review()] * (MAX_REWRITES + 1))
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is None
+    assert report.status == "dropped" and len(report.tries) == MAX_REWRITES + 1 == 3
+
+
+def test_a_reply_in_the_wrong_shape_counts_as_a_failed_try() -> None:
+    ai = scripted([{"title": "broken"}, cart_reply()], [good_review()])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is not None and report.status == "passed"
+    assert len(report.tries) == 2 and report.tries[0]
+
+
+def test_a_shape_fault_after_a_failed_check_keeps_both_sets_of_notes() -> None:
+    ai = scripted([cart_reply(), {"title": "broken"}, cart_reply()], [bad_review(), good_review()])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is not None and len(report.tries) == 3
+    third_write = [user for role, user in ai.calls if role == "write"][2]
+    assert "Only plugging in." in third_write and "no 'prompt'" in third_write
+
+
+def test_running_out_of_budget_stops_the_problem_and_is_not_hidden() -> None:
+    def broke(user: str) -> dict:
+        raise BudgetExceeded("The spending budget of $1.00 is used up.")
+
+    ai = FakeAI({"write": broke})
+
+    with pytest.raises(BudgetExceeded):
+        make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
