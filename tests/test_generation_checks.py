@@ -4,6 +4,7 @@ T7c: the house rules, checked by code. Each test copies a real problem from the
 physics course and breaks one rule.
 T7d: the blind re-solve. A scripted AI plays the second solver, so no test reaches
 the real service.
+T7e: the quality review against a written rubric, again with a scripted reviewer.
 """
 
 import functools
@@ -15,20 +16,23 @@ from practice_engine.ai import FakeAI
 from practice_engine.generation_checks import (
     MAX_STEPS,
     MIN_STEPS,
+    PASS_SCORE,
     SOLVE_VARIANTS,
     resolve_faults,
+    review_faults,
     rule_faults,
     student_view,
 )
 from practice_engine.models import (
     TEMPLATE_VARIANTS,
     Course,
+    Lesson,
     Problem,
     fill_problem,
     is_template,
     load_course,
 )
-from practice_engine.prompts import solver_schema
+from practice_engine.prompts import RUBRIC, review_schema, solver_schema
 
 
 @functools.cache
@@ -257,3 +261,91 @@ def assert_strict(schema: dict) -> None:
         assert_strict(schema["items"])
     for inner in schema.get("anyOf", []):
         assert_strict(inner)
+
+
+# T7e: the quality review.
+
+
+def work_lesson() -> Lesson:
+    return next(
+        lesson
+        for unit in _real_course().units
+        for lesson in unit.lessons
+        if lesson.id == "3_2_work"
+    )
+
+
+def review(scores: dict | None = None, notes: dict | None = None) -> FakeAI:
+    """A scripted reviewer that gives 5 everywhere unless told otherwise."""
+    return FakeAI(
+        {"review": [{"scores": dict.fromkeys(RUBRIC, 5) | (scores or {}), "notes": notes or {}}]}
+    )
+
+
+def test_the_rubric_asks_eight_strict_questions() -> None:
+    assert list(RUBRIC) == [
+        "clear",
+        "one_right_answer",
+        "assumptions_stated",
+        "right_level",
+        "hints_help",
+        "why_explains",
+        "different",
+        "worth_doing",
+    ]
+    assert all(question.endswith("?") for question in RUBRIC.values())
+    assert PASS_SCORE == 4
+
+
+def test_a_problem_that_scores_well_everywhere_passes() -> None:
+    assert review_faults(review(), real_problem("push_cart"), work_lesson(), []) == []
+
+
+def test_one_low_score_fails_with_its_note() -> None:
+    ai = review({"different": 2}, {"different": "Same idea as 'Pulling at an angle'."})
+
+    assert review_faults(ai, real_problem("push_cart"), work_lesson(), []) == [
+        "review, different (2/5): Same idea as 'Pulling at an angle'."
+    ]
+
+
+def test_a_score_of_exactly_the_pass_mark_passes() -> None:
+    ai = review({"clear": PASS_SCORE})
+
+    assert review_faults(ai, real_problem("push_cart"), work_lesson(), []) == []
+
+
+def test_a_missing_score_counts_as_failing() -> None:
+    ai = FakeAI({"review": [{"scores": {"clear": 5}, "notes": {}}]})
+
+    faults = review_faults(ai, real_problem("push_cart"), work_lesson(), [])
+
+    assert len(faults) == len(RUBRIC) - 1
+    assert "review, worth_doing (1/5): the reviewer gave no score." in faults
+
+
+def test_the_reviewer_sees_the_whole_problem_and_the_lesson() -> None:
+    ai = review()
+    problem = real_problem("push_cart")
+    review_faults(ai, problem, work_lesson(), [], course_title="AP Physics C")
+    user = ai.calls[0][1]
+    filled = fill_problem(problem, 1)
+
+    assert filled.steps[1].hint in user and filled.steps[1].explanation in user
+    assert "W = ∫F dx" in user and "3.2 Work" in user and "AP Physics C" in user
+    # A template's number ranges are shown, so the reviewer judges every version.
+    assert '"m"' in user and '"stop": 4' in user
+
+
+def test_the_reviewer_sees_the_other_problems_in_the_lesson() -> None:
+    ai = review()
+
+    review_faults(ai, real_problem("push_cart"), work_lesson(), [real_problem("drag_crate")])
+
+    assert "Pulling at an angle" in ai.calls[0][1]
+
+
+def test_the_review_schema_fits_the_strict_rules_of_the_ai_service() -> None:
+    schema = review_schema()
+    assert_strict(schema)
+    assert list(schema["properties"]["scores"]["properties"]) == list(RUBRIC)

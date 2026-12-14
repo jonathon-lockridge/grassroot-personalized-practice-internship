@@ -4,7 +4,7 @@ A problem is checked in four ways, cheapest first (decided 2026-11-29):
 (a) the course checker, validate_course in models.py, never relaxed;
 (c) the house rules, checked by code here: rule_faults;
 (b) a blind re-solve by a second AI: resolve_faults (T7d);
-(d) a quality review against a written rubric (T7e).
+(d) a quality review by an AI against a written rubric: review_faults (T7e).
 
 Each check gives back a list of faults, one plain sentence each, starting "step N: "
 or "problem: ". An empty list means the problem passed. The faults go back to the AI
@@ -24,7 +24,14 @@ from practice_engine import prompts
 from practice_engine.ai import AIClient
 from practice_engine.checking import can_read, check_answer
 from practice_engine.formulas import FormulaError, show_number
-from practice_engine.models import TEMPLATE_VARIANTS, Problem, Step, fill_problem, is_template
+from practice_engine.models import (
+    TEMPLATE_VARIANTS,
+    Lesson,
+    Problem,
+    Step,
+    fill_problem,
+    is_template,
+)
 
 # A problem has at least 2 steps (one step is a plain question, not step-by-step) and
 # at most 9 (more is a marathon: the 3.2 problems I liked have 5 to 8).
@@ -36,6 +43,9 @@ MIN_OPTIONS = 3
 # that only works for some numbers is caught. A fixed problem is solved three times,
 # since the solver may slip once (decided 2026-11-29).
 SOLVE_VARIANTS = (1, 67, 133)
+# Every rubric item must score at least this, out of 5, for a problem to pass the
+# quality review: 4 means "good enough to give to students as it is" (decided 2026-11-29).
+PASS_SCORE = 4
 # How much of the solver's working goes into a fault, in characters.
 _WORK_SHOWN = 300
 
@@ -190,3 +200,54 @@ def _stored(step: Step) -> str:
     if step.kind == "number" and type(step.answer) in (int, float):
         return show_number(step.answer)
     return str(step.answer)
+
+
+def review_faults(
+    ai: AIClient,
+    problem: Problem,
+    lesson: Lesson,
+    siblings: list[Problem],
+    course_title: str = "",
+) -> list[str]:
+    """Check d: one AI call grades the whole problem (answers, hints and explanations
+    included) against the rubric in prompts.py, knowing the course, the lesson, and
+    the lesson's other problems (`siblings`), so it can judge the level and whether
+    this problem is a new idea. A fault for every item under PASS_SCORE, with the
+    reviewer's note; an item it did not score counts as 1."""
+    filled = fill_problem(problem, 1)
+    shown: dict = {"problem": filled.model_dump(exclude_none=True, exclude={"id", "generated"})}
+    if is_template(problem):
+        shown["versions"] = {
+            "numbers": {name: span.model_dump() for name, span in problem.numbers.items()},
+            "settings": problem.settings,
+            "worked_out_values": problem.values,
+        }
+    others = [
+        {"title": fill_problem(p, 1).title, "prompt": fill_problem(p, 1).prompt} for p in siblings
+    ]
+    rubric = "\n".join(f"- {item}: {question}" for item, question in prompts.RUBRIC.items())
+    user = (
+        f"Course: {course_title or 'not given'}\n"
+        f"Lesson: {lesson.title}\n"
+        "What the lesson teaches:\n"
+        + "\n".join(f"- {note}" for note in lesson.notes)
+        + f"\n\nRubric:\n{rubric}\n\n"
+        "The lesson's other problems:\n"
+        + (json.dumps(others, ensure_ascii=False, indent=1) if others else "none yet")
+        + "\n\nThe problem to review:\n"
+        + json.dumps(shown, ensure_ascii=False, indent=1)
+    )
+    reply = ai.ask("review", prompts.REVIEW_SYSTEM, user, prompts.review_schema())
+    scores = reply.get("scores") if isinstance(reply, dict) else None
+    notes = reply.get("notes") if isinstance(reply, dict) else None
+    scores = scores if isinstance(scores, dict) else {}
+    notes = notes if isinstance(notes, dict) else {}
+    faults = []
+    for item in prompts.RUBRIC:
+        score = scores.get(item)
+        if not isinstance(score, int) or isinstance(score, bool) or not 1 <= score <= 5:
+            faults.append(f"review, {item} (1/5): the reviewer gave no score.")
+        elif score < PASS_SCORE:
+            note = str(notes.get(item) or "").strip() or "no note given."
+            faults.append(f"review, {item} ({score}/5): {note}")
+    return faults
