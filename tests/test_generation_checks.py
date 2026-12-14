@@ -9,6 +9,7 @@ T7e: the quality review against a written rubric, again with a scripted reviewer
 
 import json
 
+import pytest
 from ai_fakes import (
     assert_strict,
     fixed_push_cart,
@@ -442,3 +443,43 @@ def test_a_fixed_problem_with_number_steps_must_change_its_numbers() -> None:
     faults = rule_faults(fixed_push_cart())
     assert any("numbers never change" in fault for fault in faults)
     assert not any("numbers never change" in f for f in rule_faults(real_problem("push_cart")))
+
+
+@pytest.mark.parametrize("hint", ["It comes to -{W} J.", "That is {W}.0 J.", "About {W} joules."])
+def test_a_hint_showing_the_answer_in_any_form_is_a_fault(hint) -> None:
+    problem = fixed_push_cart()
+    problem.steps[1].hint = hint.replace("{W}", "30")
+    if hint.startswith("It comes"):
+        problem.steps[1].answer = -30
+    faults = rule_faults(problem)
+    assert any(f.startswith("step 2: the hint shows the answer") for f in faults), faults
+
+
+def test_a_hint_with_thousands_written_with_a_comma_is_caught() -> None:
+    problem = fixed_push_cart()
+    problem.steps[1].answer = 1400
+    problem.steps[1].hint = "The work is 1,400 J."
+    assert any(f.startswith("step 2: the hint shows the answer") for f in rule_faults(problem))
+
+
+def test_an_expression_hint_that_gives_the_formula_is_a_fault() -> None:
+    problem = real_problem("changing_force")
+    position, step = next(
+        (n, s) for n, s in enumerate(problem.steps, start=1) if s.kind == "expression"
+    )
+    step.hint = f"Integrate, and you get W = {step.answer}."
+    faults = rule_faults(problem)
+    assert any(f.startswith(f"step {position}: the hint shows the answer") for f in faults)
+
+
+def test_a_value_written_without_times_signs_still_shows_its_numbers() -> None:
+    cart = real_problem("push_cart")
+    cart.values = {**cart.values, "P": "Fd"}
+    shown = cart.model_copy(update={"prompt": cart.prompt.replace("moves {d} m", "does {P} J")})
+    assert not any("never shows" in fault for fault in rule_faults(shown))
+
+
+def test_no_hint_in_the_course_shows_its_answer() -> None:
+    for problem in real_course().problems:
+        leaks = [f for f in rule_faults(problem) if "the hint" in f]
+        assert leaks == [], problem.id

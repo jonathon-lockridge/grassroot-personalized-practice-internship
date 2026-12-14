@@ -1375,7 +1375,7 @@
           "prompt": "What is the velocity of the center of mass of the two pieces after the break, in m/s?",
           "kind": "number",
           "answer": 0,
-          "hint": "v_cm = total momentum / total mass, and the total momentum is 0.",
+          "hint": "v_cm = total momentum / total mass. What was the total momentum before the break, and did any outside force change it?",
           "skill": "center_of_mass"
         },
         {
@@ -1431,7 +1431,7 @@
           "prompt": "What is the 2.0 kg ball's velocity after the collision, in m/s? Include the sign.",
           "kind": "number",
           "answer": -2,
-          "hint": "For an elastic hit on a ball at rest: v₁ = (m₁ − m₂)/(m₁ + m₂) × 6.0 = (−2/6) × 6.0. A light ball bounces back off a heavy one.",
+          "hint": "For an elastic hit on a ball at rest: v₁ = (m₁ − m₂)/(m₁ + m₂) × v₀. A light ball bounces back off a heavy one, so expect a negative answer.",
           "skill": "collision_types"
         },
         {
@@ -1445,7 +1445,7 @@
           "prompt": "Check: what is the total kinetic energy after the collision, in joules?",
           "kind": "number",
           "answer": 36,
-          "hint": "½ × 2.0 × 2² + ½ × 4.0 × 4² = 4 + 32. It should equal the 36 J before, because the collision is elastic.",
+          "hint": "Add ½mv² for each ball, using the speeds you found. Then compare with the kinetic energy before the collision.",
           "skill": "collision_types"
         }
       ]

@@ -16,7 +16,7 @@ from plain_course import REAL_COURSE
 from practice_engine.ai import AIUnavailable, BudgetExceeded, FakeAI
 from practice_engine.api import create_app
 from practice_engine.generate import problem_from_reply, problem_to_reply
-from practice_engine.live import LiveWriter, load_generated, target_for
+from practice_engine.live import MAX_FAILED_JOBS, LiveWriter, load_generated, target_for
 from practice_engine.mastery import new_mastery_state
 from practice_engine.prompts import RUBRIC
 
@@ -389,3 +389,52 @@ def test_the_page_says_why_live_writing_is_off() -> None:
     assert "No OpenAI key" in live_off_reason({})
     assert "LIVE_WRITING=off" in live_off_reason({"OPENAI_API_KEY": "x", "LIVE_WRITING": "off"})
     assert live_off_reason({"OPENAI_API_KEY": "x"}) is None
+
+
+def test_a_problem_that_misses_its_target_skill_is_dropped_and_retried_only_a_few_times(
+    tmp_path,
+) -> None:
+    def off_target(user: str) -> dict:
+        reply = new_reply()
+        for step in reply["steps"]:
+            step["skill"] = (
+                "kinetic_energy" if step["skill"] != "choose_principle" else "choose_principle"
+            )
+        return reply
+
+    live = writer(tmp_path, scripted_ai(write=off_target))
+    state = new_mastery_state(live.course, "kiwi")
+    for _ in range(MAX_FAILED_JOBS + 2):
+        live.after_pick(work_lesson(), state, seen=set())
+
+    assert live.status()["dropped"] == MAX_FAILED_JOBS
+    report = (tmp_path / "generated" / "report.jsonl").read_text().splitlines()
+    assert "no step practices" in report[0]
+
+
+def test_a_new_problem_never_takes_the_id_of_a_skipped_saved_one(tmp_path) -> None:
+    path = tmp_path / "generated" / "problems.json"
+    path.parent.mkdir()
+    skipped = {"id": NEW_ID, "title": "Old saved crate", "broken": True}
+    path.write_text(json.dumps([skipped]))
+    renamed = problem_from_reply(new_reply(), f"{NEW_ID}_2")  # its numbers follow its id
+    live = writer(tmp_path, scripted_ai(solve=lambda user: {"steps": right_answers(renamed, user)}))
+
+    live.after_pick(work_lesson(), new_mastery_state(live.course, "kiwi"), seen=set())
+
+    saved = json.loads(path.read_text())
+    assert saved[0] == skipped
+    assert saved[1]["id"] == f"{NEW_ID}_2"
+
+
+def test_a_second_unreadable_file_does_not_overwrite_the_first(tmp_path) -> None:
+    path = tmp_path / "generated" / "problems.json"
+    path.parent.mkdir()
+    (path.parent / "problems.json.bad").write_text("first")
+    path.write_text("second")
+    live = writer(tmp_path, scripted_ai())
+
+    live.after_pick(work_lesson(), new_mastery_state(live.course, "kiwi"), seen=set())
+
+    assert (path.parent / "problems.json.bad").read_text() == "first"
+    assert (path.parent / "problems.json.bad2").read_text() == "second"

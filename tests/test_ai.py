@@ -204,3 +204,10 @@ def test_an_unknown_role_is_refused() -> None:
     with pytest.raises(ValueError, match="role"):
         ai.ask("dance", "sys", "user", {"type": "object"})
     assert stand_in.calls == []
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_a_budget_or_price_that_is_not_a_real_amount_is_refused(value) -> None:
+    for name in ("GENERATE_BUDGET_USD", "OPENAI_PRICE_IN_PER_M", "OPENAI_PRICE_OUT_PER_M"):
+        with pytest.raises(AIConfigError, match=name):
+            client_from_env(SETTINGS | {name: value})

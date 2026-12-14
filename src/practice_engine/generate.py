@@ -490,10 +490,13 @@ def problem_to_reply(problem: Problem) -> dict:
     }
 
 
-def lesson_faults(course: Course, lesson: Lesson, problem: Problem) -> list[str]:
+def lesson_faults(
+    course: Course, lesson: Lesson, problem: Problem, focus: str | None = None
+) -> list[str]:
     """Check a: the course checker on the problem (never relaxed), plus the rules
     that need the rest of the course: a title of its own, every step uses a skill
-    already taught, and at least one step practices a skill of this lesson."""
+    already taught, and at least one step practices a skill of this lesson (and
+    `focus`, the skill it was written for, if one is given)."""
     alone = course.model_copy(update={"problems": [problem], "units": []})
     named = f"Problem '{problem.id}'"
     faults = [c for c in validate_course(alone) if c.startswith(named)]
@@ -512,17 +515,26 @@ def lesson_faults(course: Course, lesson: Lesson, problem: Problem) -> list[str]
             "problem: no step practices this lesson's skills; none of this lesson's skills "
             f"({', '.join(lesson.skills)}) is used."
         )
+    if focus is not None and not any(step.skill == focus for step in problem.steps):
+        faults.append(
+            f"problem: it was written to practice {focus}, but no step practices {focus}."
+        )
     return faults
 
 
 def check_problem(
-    ai: AIClient, course: Course, lesson: Lesson, problem: Problem, siblings: list[Problem]
+    ai: AIClient,
+    course: Course,
+    lesson: Lesson,
+    problem: Problem,
+    siblings: list[Problem],
+    focus: str | None = None,
 ) -> list[str]:
     """The four checks, cheapest first, stopping at the first that finds faults:
     (a) the course checker and lesson rules, (c) the house rules, both in code; then
     (b) the blind re-solve and (d) the quality review, which ask the AI. An empty list
     means the problem passed every check."""
-    faults = lesson_faults(course, lesson, problem)
+    faults = lesson_faults(course, lesson, problem, focus)
     if faults:
         return faults
     faults = rule_faults(problem)
@@ -541,10 +553,12 @@ def make_problem(
     idea: Idea,
     taken_ids: set[str],
     siblings: list[Problem],
+    focus: str | None = None,
 ) -> tuple[Problem | None, ProblemReport]:
     """Write `idea` as a problem and check it; on faults, rewrite it with the faults
     as notes, up to MAX_REWRITES times. Gives back the problem that passed, or None
-    if it was dropped, and a report of every try. A reply in the wrong shape counts
+    if it was dropped, and a report of every try. With `focus`, a problem with no
+    step on that skill fails the checks. A reply in the wrong shape counts
     as a failed try. BudgetExceeded and AIUnavailable are not caught: they stop the
     work, and the caller keeps what already passed."""
     tries: list[list[str]] = []
@@ -561,7 +575,7 @@ def make_problem(
             notes = fault.faults + (checked if previous is not None else [])
             continue
         problem_id = problem.id
-        faults = check_problem(ai, course, lesson, problem, siblings)
+        faults = check_problem(ai, course, lesson, problem, siblings, focus)
         tries.append(faults)
         if not faults:
             return problem, ProblemReport(id=problem.id, idea=idea, status="passed", tries=tries)

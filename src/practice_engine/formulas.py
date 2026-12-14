@@ -291,6 +291,7 @@ _LATEX_NAMES = {
     "tan": "tan",
     "ln": "ln",
     "exp": "exp",
+    "exponentialE": "e",  # the math box's own e key
 }
 _LATEX_TIMES = {"cdot", "times", "ast"}
 _LATEX_SPACES = {",", ";", ":", "!", " ", "quad", "qquad", "enspace", "thinspace"}
@@ -433,9 +434,14 @@ def _latex(formula: Formula) -> str:
         value = formula[1]
         if value == math.pi:
             return "\\pi "
+        if value == math.e:
+            return "e"
         if value == 0.5:
             return "\\frac{1}{2}"
-        return str(int(value)) if value == int(value) else repr(value)
+        if value == int(value) and abs(value) < 1e15:
+            return str(int(value))
+        mantissa, _, power = repr(value).partition("e")
+        return f"{mantissa}\\times 10^{{{int(power)}}}" if power else mantissa
     if kind == "name":
         name = formula[1]
         if name in _LATEX_LOOKS:
@@ -488,7 +494,11 @@ def _latex_wrap(formula: Formula, kinds: tuple[str, ...]) -> str:
 
 # ---------- reading ----------
 
-_TOKEN = re.compile(r"\s*(?:(\d+\.?\d*|\.\d+)|([A-Za-z_][A-Za-z0-9_]*)|(\*\*|[-+*/^()]))")
+# A number may be written in scientific notation, like 8.99e9 or 1.6e-19: digits right
+# after the e make it a power of ten, never Euler's e (found 2026-12-14).
+_TOKEN = re.compile(
+    r"\s*(?:((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(\*\*|[-+*/^()]))"
+)
 
 
 def _tokens(text: str, names: set[str]) -> list[tuple[str, str]]:
@@ -498,6 +508,8 @@ def _tokens(text: str, names: set[str]) -> list[tuple[str, str]]:
     for old, new in _SWAPS.items():
         text = text.replace(old, new)
     vocabulary = names | set(FUNCTIONS) | set(CONSTANTS)
+    if "e" not in names:
+        vocabulary.discard("e")  # e only on its own or at a run's end: see _split_word
     tokens: list[tuple[str, str]] = []
     position = 0
     text = text.rstrip()
@@ -511,7 +523,7 @@ def _tokens(text: str, names: set[str]) -> list[tuple[str, str]]:
                 raise FormulaError(f"'{number}.' is not a number.")
             tokens.append(("num", number))
         elif word is not None:
-            for piece in _split_word(word, vocabulary):
+            for piece in _split_word(word, vocabulary, last="e" if "e" not in names else None):
                 if piece.isdigit():
                     tokens.append(("num", piece))  # "v2" means v times 2
                 else:
@@ -528,11 +540,13 @@ def _tokens(text: str, names: set[str]) -> list[tuple[str, str]]:
     return tokens
 
 
-def _split_word(word: str, vocabulary: set[str]) -> list[str]:
+def _split_word(word: str, vocabulary: set[str], last: str | None = None) -> list[str]:
     """Split a run like "mgh" or "v0t" into known names, longest first, and digits
     after a name, like "v2", into the name and a number. Worked out once per position
-    (so a long run never takes long), preferring the fewest pieces."""
-    if word in vocabulary:
+    (so a long run never takes long), preferring the fewest pieces. `last` may be a
+    piece only at the end of the run: Euler's e, so "xe" (before ^) is x times e, but
+    a name nobody gave, like "theta", is refused instead of read as t*h*e*t*a."""
+    if word in vocabulary or word == last:
         return [word]
     # best[i]: the fewest pieces that spell word[i:], or None if it cannot be spelled.
     best: list[list[str] | None] = [None] * (len(word) + 1)
@@ -544,7 +558,8 @@ def _split_word(word: str, vocabulary: set[str]) -> list[str]:
             rest = best[end]
             if rest is None:
                 continue
-            if piece in vocabulary or (piece.isdigit() and start > 0):
+            at_end = piece == last and end == len(word)
+            if piece in vocabulary or at_end or (piece.isdigit() and start > 0):
                 options.append([piece, *rest])
         if options:
             best[start] = min(options, key=len)

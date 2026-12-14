@@ -43,6 +43,9 @@ from practice_engine.models import Course, Lesson, MasteryState, Problem
 FRESH_ENOUGH = 2
 # Ideas brainstormed for one live problem: a few, so there is a choice, but cheap.
 LIVE_IDEAS = 4
+# A skill whose problems keep failing is left alone after this many failed jobs in
+# one server run, so a writer that cannot do it never drains the budget (2026-12-14).
+MAX_FAILED_JOBS = 3
 # Mastery below the first number gets an easy problem, below the second a medium one,
 # and above it a hard one.
 EASY_BELOW = 0.4
@@ -141,6 +144,7 @@ class LiveWriter:
         self._dropped = 0
         self._stopped_because: str | None = None
         self._last_problem: str | None = None
+        self._failed: dict[tuple[str, str], int] = {}  # (lesson id, skill) -> failed jobs
 
     def status(self) -> dict:
         """Whether live writing is on, what it has done, and what went wrong last."""
@@ -170,6 +174,8 @@ class LiveWriter:
                 return
             if (lesson.id, skill) in self._busy:
                 return
+            if self._failed.get((lesson.id, skill), 0) >= MAX_FAILED_JOBS:
+                return
             self._busy.add((lesson.id, skill))
         self._run(lambda: self._write_one(lesson, skill, difficulty))
 
@@ -192,14 +198,18 @@ class LiveWriter:
             )
             if not ideas:
                 self._note("The brainstorm gave no usable idea.")
+                self._count_failure(lesson.id, skill)
                 return
             idea = next((i for i in ideas if i.difficulty == difficulty), ideas[0])
-            taken = {p.id for p in course.problems}
-            problem, report = make_problem(self.ai, course, lesson, idea, taken, siblings)
+            taken = {p.id for p in course.problems} | self._saved_ids()
+            problem, report = make_problem(
+                self.ai, course, lesson, idea, taken, siblings, focus=skill
+            )
             self._append_report(lesson.id, skill, report.model_dump())
             if problem is None:
                 with self._lock:
                     self._dropped += 1
+                self._count_failure(lesson.id, skill)
                 return
             self._add(problem)
         except BudgetExceeded as error:
@@ -215,6 +225,11 @@ class LiveWriter:
         finally:
             with self._lock:
                 self._busy.discard((lesson.id, skill))
+
+    def _count_failure(self, lesson_id: str, skill: str) -> None:
+        with self._lock:
+            key = (lesson_id, skill)
+            self._failed[key] = self._failed.get(key, 0) + 1
 
     def _note(self, message: str) -> None:
         with self._lock:
@@ -237,6 +252,17 @@ class LiveWriter:
             except OSError as error:
                 self._last_problem = f"A new problem could not be saved: {error}"
 
+    def _saved_ids(self) -> set[str]:
+        """The ids in the saved file, including problems skipped when it was loaded,
+        so a new problem never takes one of their ids and replaces them."""
+        try:
+            items = json.loads(self.save_to.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return set()
+        if not isinstance(items, list):
+            return set()
+        return {str(item.get("id")) for item in items if isinstance(item, dict)}
+
     def _save(self) -> None:
         """Write every problem kept so far, plus those saved in earlier runs, to the
         file: to a temporary file first, so a crash never leaves half a file. A saved
@@ -250,7 +276,7 @@ class LiveWriter:
             except (json.JSONDecodeError, UnicodeDecodeError):
                 earlier = None
             if not isinstance(earlier, list):
-                self.save_to.replace(self.save_to.with_name(self.save_to.name + ".bad"))
+                self.save_to.replace(self._free_bad_name())
                 earlier = []
         ids = {p.id for p in self._written}
         kept = [item for item in earlier if isinstance(item, dict) and item.get("id") not in ids]
@@ -258,6 +284,14 @@ class LiveWriter:
         temporary = self.save_to.with_name(f"{self.save_to.name}.{os.getpid()}.tmp")
         temporary.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
         temporary.replace(self.save_to)
+
+    def _free_bad_name(self) -> Path:
+        """problems.json.bad, or .bad2, .bad3 ... if that is taken."""
+        candidate, number = self.save_to.with_name(self.save_to.name + ".bad"), 2
+        while candidate.exists():
+            candidate = self.save_to.with_name(f"{self.save_to.name}.bad{number}")
+            number += 1
+        return candidate
 
     def _append_report(self, lesson_id: str, skill: str, report: dict) -> None:
         line = {"lesson": lesson_id, "skill": skill, **report, "spent_usd": self.ai.spent_usd}

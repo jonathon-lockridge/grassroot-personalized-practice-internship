@@ -1,5 +1,7 @@
 """Checks for reading and comparing formulas (formulas.py, decided 2026-11-27)."""
 
+import math
+
 import pytest
 
 from practice_engine.formulas import (
@@ -7,6 +9,7 @@ from practice_engine.formulas import (
     equivalent,
     evaluate,
     fill,
+    from_latex,
     parse,
     pretty,
     show_number,
@@ -279,3 +282,32 @@ def test_a_given_symbol_called_e_stays_that_symbol() -> None:
     # In a problem about charge, e may be a given symbol: then it is not 2.718...
     assert evaluate(parse("e*V", ["e", "V"]), {"e": 3.0, "V": 2.0}) == 6.0
     assert not equivalent("e*V", "exp(1)*V", ["e", "V"])
+
+
+@pytest.mark.parametrize(
+    "typed, value",
+    [("8.99e9*q", 8.99e9), ("6.67e-11*q", 6.67e-11), ("1.6E-19*q", 1.6e-19), ("2e3*q", 2000.0)],
+)
+def test_scientific_notation_is_a_power_of_ten_not_eulers_e(typed, value) -> None:
+    assert evaluate(parse(typed, ["q"]), {"q": 1.0}) == pytest.approx(value)
+
+
+def test_e_on_its_own_or_before_a_power_is_eulers_e() -> None:
+    assert evaluate(parse("2e", []), {}) == pytest.approx(2 * math.e)
+    assert evaluate(parse("xe^x", ["x"]), {"x": 1.0}) == pytest.approx(math.e)
+    assert evaluate(parse("2e-x", ["x"]), {"x": 1.0}) == pytest.approx(2 * math.e - 1)
+
+
+def test_a_name_nobody_gave_is_refused_not_spelled_out_with_e() -> None:
+    with pytest.raises(FormulaError, match="theta"):
+        parse("theta", ["t", "h", "a"])
+
+
+def test_e_is_shown_as_e_and_tiny_numbers_as_powers_of_ten() -> None:
+    assert to_latex("e^(-x/L)", ["x", "L"]) == "e^{\\frac{-x}{L}}"
+    assert to_latex("1.6e-19*q", ["q"]) == "1.6\\times 10^{-19}q"
+
+
+def test_the_math_box_e_key_is_read_as_e() -> None:
+    formula = from_latex("\\exponentialE^{-\\frac{D}{L}}")
+    assert evaluate(parse(formula, ["D", "L"]), {"D": 1.0, "L": 1.0}) == pytest.approx(1 / math.e)

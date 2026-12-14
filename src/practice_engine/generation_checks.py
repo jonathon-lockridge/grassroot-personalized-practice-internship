@@ -23,7 +23,14 @@ import re
 from practice_engine import prompts
 from practice_engine.ai import AIClient
 from practice_engine.checking import can_read, check_answer
-from practice_engine.formulas import FormulaError, blank_names, show_number
+from practice_engine.formulas import (
+    FormulaError,
+    blank_names,
+    equivalent,
+    names_in,
+    parse,
+    show_number,
+)
 from practice_engine.models import (
     TEMPLATE_VARIANTS,
     Lesson,
@@ -191,18 +198,19 @@ def _unseen_faults(problem: Problem) -> list[str]:
         if step.kind == "order" and isinstance(step.answer, list):
             texts += step.answer
     shown = set().union(*(blank_names(text) for text in texts))
+    known = [*problem.numbers, *problem.values]
     if problem.graph is not None:
         shown |= blank_names(problem.graph.x_label) | blank_names(problem.graph.y_label)
         for point in problem.graph.points:
             shown |= {
-                name for item in point if isinstance(item, str) for name in _NAME.findall(item)
+                name for item in point if isinstance(item, str) for name in _uses(item, known)
             }
     growing = True
     while growing:  # a shown value shows what its formula uses, and so on
         before = len(shown)
         for name, formula in problem.values.items():
             if name in shown:
-                shown |= set(_NAME.findall(formula))
+                shown |= _uses(formula, known)
         growing = len(shown) > before
     words = dict.fromkeys(word for setting in problem.settings for word in setting)
     faults = []
@@ -214,6 +222,15 @@ def _unseen_faults(problem: Problem) -> list[str]:
                 f"to a student. Put {{{name}}} in the text where that {kind} belongs."
             )
     return faults
+
+
+def _uses(formula: str, known: list[str]) -> set[str]:
+    """The names a formula uses, read the way the course checker reads it, so "0.5mv^2"
+    uses m and v. A formula that cannot be read uses nothing (the checker reports it)."""
+    try:
+        return names_in(parse(formula, known))
+    except FormulaError:
+        return set(_NAME.findall(formula)) & set(known)
 
 
 def _hint_faults(problem: Problem) -> list[str]:
@@ -246,20 +263,50 @@ def _hint_faults(problem: Problem) -> list[str]:
 
 
 def _number_shown(step: Step, prompt: str) -> str | None:
-    """The answer of a number step as it appears in the hint, or None. A number
-    already given in the question gives nothing away, so it does not count."""
+    """The answer of a step as it appears in the hint, or None. For a number step, any
+    number in the hint within 0.5% of the answer, however it is written (−240, -240,
+    240.0, 1,400, 1.4e3); a number already given in the question gives nothing away.
+    For an expression step, a formula after "=" in the hint that equals the answer."""
+    if step.kind == "expression" and isinstance(step.answer, str):
+        return _formula_shown(step)
     if step.kind != "number" or type(step.answer) not in (int, float):
         return None
-    for text in {show_number(step.answer), f"{step.answer:g}".replace("-", "−")}:
-        if _has_number(step.hint, text) and not _has_number(prompt, text):
+    given = _numbers_in(prompt)
+    for text, value in _numbers_in(step.hint).items():
+        if _close(value, step.answer) and not any(_close(value, g) for g in given.values()):
             return text
     return None
 
 
-def _has_number(text: str, number: str) -> bool:
-    """Whether `number` appears in `text` as a whole number: "3" is not in "30" or
-    "3.5", but is in "3 m"."""
-    return re.search(rf"(?<![\d.]){re.escape(number)}(?!\.?\d)", text) is not None
+_NUMBER = re.compile(
+    r"(?<![\w.])[-−]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.])[-−]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
+)
+
+
+def _numbers_in(text: str) -> dict[str, float]:
+    """Every number written in `text`, as written -> its value."""
+    found = {}
+    for match in _NUMBER.finditer(text):
+        written = match.group()
+        found[written] = float(written.replace(",", "").replace("−", "-"))
+    return found
+
+
+def _close(value: float, answer: float) -> bool:
+    return abs(value - answer) <= max(abs(answer) * 0.005, 1e-9)
+
+
+def _formula_shown(step: Step) -> str | None:
+    """A formula after "=" in an expression step's hint that equals its answer."""
+    symbols = list(step.symbols or [])
+    for piece in re.split(r"=", step.hint)[1:]:
+        candidate = re.split(r"[;,]|\.(?:\s|$)", piece, maxsplit=1)[0].strip()
+        try:
+            if candidate and equivalent(candidate, str(step.answer), symbols):
+                return candidate
+        except (FormulaError, ArithmeticError, ValueError):
+            continue
+    return None
 
 
 def _names_right_option(step: Step) -> bool:

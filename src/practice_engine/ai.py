@@ -20,6 +20,7 @@ to do, without saying how; anything with a matching `ask` and `spent_usd` will d
 """
 
 import json
+import math
 import os
 import time
 from collections.abc import Callable, Mapping
@@ -191,7 +192,7 @@ def client_from_env(env: Mapping[str, str] = os.environ) -> OpenAIClient:
             number = float(value)
         except ValueError:
             number = -1.0
-        if number < 0:
+        if not math.isfinite(number) or number < 0:  # "nan" or "inf" would be no limit
             raise AIConfigError(f"{name} must be a number of dollars, like 2.5; it is '{value}'.")
         return number
 
