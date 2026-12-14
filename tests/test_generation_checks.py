@@ -2,14 +2,33 @@
 
 T7c: the house rules, checked by code. Each test copies a real problem from the
 physics course and breaks one rule.
+T7d: the blind re-solve. A scripted AI plays the second solver, so no test reaches
+the real service.
 """
 
 import functools
+import json
 
 from plain_course import COURSE, REAL_COURSE
 
-from practice_engine.generation_checks import MAX_STEPS, MIN_STEPS, rule_faults
-from practice_engine.models import Course, Problem, load_course
+from practice_engine.ai import FakeAI
+from practice_engine.generation_checks import (
+    MAX_STEPS,
+    MIN_STEPS,
+    SOLVE_VARIANTS,
+    resolve_faults,
+    rule_faults,
+    student_view,
+)
+from practice_engine.models import (
+    TEMPLATE_VARIANTS,
+    Course,
+    Problem,
+    fill_problem,
+    is_template,
+    load_course,
+)
+from practice_engine.prompts import solver_schema
 
 
 @functools.cache
@@ -102,3 +121,139 @@ def test_a_choice_with_only_two_options_is_a_fault() -> None:
     step.feedback = {wrong: step.feedback[wrong]}
 
     assert "step 1: a choice step needs at least 3 options; it has 2." in rule_faults(problem)
+
+
+# T7d: the blind re-solve.
+
+
+def _view_in(user: str) -> dict:
+    """The student view the solver was sent: the JSON after the line "Problem:"."""
+    return json.loads(user.split("Problem:\n", 1)[1])
+
+
+def right_answers(problem: Problem, user: str) -> list[dict]:
+    """What a solver who gets everything right replies: finds which variant the
+    solver was shown, from its question text, and gives that variant's answers."""
+    view = _view_in(user)
+    variants = range(1, TEMPLATE_VARIANTS + 1) if is_template(problem) else [None]
+    filled = next(
+        f for f in (fill_problem(problem, v) for v in variants) if f.prompt == view["prompt"]
+    )
+    return [{"work": "", "answer": step.answer} for step in filled.steps]
+
+
+def test_the_student_view_hides_everything_that_gives_the_answer_away() -> None:
+    view = student_view(fill_problem(real_problem("drag_crate"), 5))
+    text = json.dumps(view)
+
+    for word in ('"answer"', '"hint"', '"explanation"', '"feedback"'):
+        assert word not in text
+    assert view["steps"][0]["options"] == sorted(view["steps"][0]["options"])
+    assert [s["position"] for s in view["steps"]] == list(range(1, 9))
+
+
+def test_an_order_step_shows_its_items_sorted_not_in_the_right_order() -> None:
+    view = student_view(real_problem("spring_launch"))
+    order = next(s for s in view["steps"] if s["kind"] == "order")
+
+    assert order["items"] == sorted(order["items"])
+    assert "options" not in order
+
+
+def test_an_expression_step_lists_the_symbols_the_student_may_use() -> None:
+    view = student_view(fill_problem(real_problem("push_cart"), 1))
+
+    assert view["steps"][2]["symbols"] == ["F", "d", "m"]
+
+
+def test_a_solver_that_agrees_gives_no_faults() -> None:
+    problem = real_problem("push_cart")
+    ai = FakeAI({"solve": lambda user: {"steps": right_answers(problem, user)}})
+
+    assert resolve_faults(ai, problem) == []
+    assert len(ai.calls) == len(SOLVE_VARIANTS) == 3
+    # Each call shows a different variant, so the solver can't get lucky on one.
+    assert len({_view_in(user)["prompt"] for _, user in ai.calls}) == 3
+
+
+def test_the_solver_never_sees_an_answer_hint_or_why() -> None:
+    problem = real_problem("push_cart")
+    ai = FakeAI({"solve": lambda user: {"steps": right_answers(problem, user)}})
+    resolve_faults(ai, problem)
+    filled = fill_problem(problem, SOLVE_VARIANTS[0])
+
+    for step in filled.steps:
+        assert step.hint not in ai.calls[0][1]
+        assert step.explanation not in ai.calls[0][1]
+
+
+def test_a_fixed_problem_is_solved_three_times_too() -> None:
+    problem = fixed_push_cart()
+    ai = FakeAI({"solve": lambda user: {"steps": right_answers(problem, user)}})
+
+    assert resolve_faults(ai, problem) == []
+    assert len(ai.calls) == 3
+
+
+def test_a_disagreeing_or_unreadable_solver_is_a_fault_not_a_crash() -> None:
+    problem = real_problem("push_cart")
+    wrong = ["Conservation of momentum", "about twelve J", "F/d", "0", ["B"]]
+    ai = FakeAI({"solve": lambda user: {"steps": [{"work": "", "answer": a} for a in wrong]}})
+
+    faults = resolve_faults(ai, problem)
+
+    assert len(faults) == 15
+    assert faults[0].startswith(f"variant {SOLVE_VARIANTS[0]}, step 1: a solver who saw only")
+    assert "'about twelve J'" in faults[1]
+
+
+def test_a_fault_names_the_stored_answer_so_the_writer_can_fix_it() -> None:
+    problem = fixed_push_cart()
+    wrong = [problem.steps[0].answer, "31", "5.48"]
+    ai = FakeAI({"solve": lambda user: {"steps": [{"work": "", "answer": a} for a in wrong]}})
+
+    faults = resolve_faults(ai, problem)
+
+    assert faults[0] == (
+        "try 1, step 2: a solver who saw only the question answered '31'; the stored answer is 30."
+    )
+    assert len(faults) == 3
+
+
+def test_the_solver_working_goes_into_the_fault() -> None:
+    problem = fixed_push_cart()
+    steps = [
+        {"work": "", "answer": problem.steps[0].answer},
+        {"work": "The push is at an angle, so W = Fd cos 30.", "answer": "26"},
+        {"work": "", "answer": "5.48"},
+    ]
+    ai = FakeAI({"solve": [{"steps": steps}] * 3})
+
+    assert "Its working: The push is at an angle" in resolve_faults(ai, problem)[0]
+
+
+def test_a_missing_answer_is_a_fault() -> None:
+    problem = fixed_push_cart()
+    ai = FakeAI({"solve": lambda user: {"steps": right_answers(problem, user)[:2]}})
+
+    faults = resolve_faults(ai, problem)
+
+    assert faults == [f"try {n}, step 3: the solver gave no answer." for n in (1, 2, 3)]
+
+
+def test_the_solver_schema_fits_the_strict_rules_of_the_ai_service() -> None:
+    assert_strict(solver_schema())
+
+
+def assert_strict(schema: dict) -> None:
+    """The AI service's strict mode needs every object to list all its fields as
+    required and to allow no others; otherwise it refuses the request."""
+    if schema.get("type") == "object" or "properties" in schema:
+        assert schema.get("additionalProperties") is False, schema
+        assert sorted(schema["required"]) == sorted(schema["properties"]), schema
+        for inner in schema["properties"].values():
+            assert_strict(inner)
+    if "items" in schema:
+        assert_strict(schema["items"])
+    for inner in schema.get("anyOf", []):
+        assert_strict(inner)

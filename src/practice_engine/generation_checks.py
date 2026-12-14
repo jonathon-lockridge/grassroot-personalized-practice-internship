@@ -3,7 +3,7 @@
 A problem is checked in four ways, cheapest first (decided 2026-11-29):
 (a) the course checker, validate_course in models.py, never relaxed;
 (c) the house rules, checked by code here: rule_faults;
-(b) a blind re-solve by a second AI (T7d);
+(b) a blind re-solve by a second AI: resolve_faults (T7d);
 (d) a quality review against a written rubric (T7e).
 
 Each check gives back a list of faults, one plain sentence each, starting "step N: "
@@ -17,8 +17,12 @@ question nor a marathon, and a choice step is not a coin flip.
 How to read this file: see models.py.
 """
 
+import json
 import re
 
+from practice_engine import prompts
+from practice_engine.ai import AIClient
+from practice_engine.checking import can_read, check_answer
 from practice_engine.formulas import FormulaError, show_number
 from practice_engine.models import TEMPLATE_VARIANTS, Problem, Step, fill_problem, is_template
 
@@ -28,6 +32,12 @@ MIN_STEPS = 2
 MAX_STEPS = 9
 # Fewer options make a choice step a guess: with 2, half of all guesses are right.
 MIN_OPTIONS = 3
+# The variants of a template the blind solver is given: three far apart, so a problem
+# that only works for some numbers is caught. A fixed problem is solved three times,
+# since the solver may slip once (decided 2026-11-29).
+SOLVE_VARIANTS = (1, 67, 133)
+# How much of the solver's working goes into a fault, in characters.
+_WORK_SHOWN = 300
 
 
 def rule_faults(problem: Problem) -> list[str]:
@@ -106,3 +116,77 @@ def _names_right_option(step: Step) -> bool:
     hint = step.hint.casefold()
     wrong = [option for option in step.options or [] if option != step.answer]
     return step.answer.casefold() in hint and not any(o.casefold() in hint for o in wrong)
+
+
+def student_view(problem: Problem) -> dict:
+    """What a student sees of an already filled-in problem, and nothing more: no
+    answer, hint, explanation or feedback. Options and order items are sorted, so
+    their order gives nothing away."""
+    steps = []
+    for position, step in enumerate(problem.steps, start=1):
+        shown: dict = {"position": position, "prompt": step.prompt, "kind": step.kind}
+        if step.kind == "choice":
+            shown["options"] = sorted(step.options or [])
+        elif step.kind == "order" and isinstance(step.answer, list):
+            shown["items"] = sorted(step.answer)
+        elif step.kind == "expression":
+            shown["symbols"] = list(step.symbols or [])
+        steps.append(shown)
+    graph = None
+    if problem.graph is not None:
+        graph = problem.graph.model_dump()
+    return {"title": problem.title, "prompt": problem.prompt, "graph": graph, "steps": steps}
+
+
+def resolve_faults(ai: AIClient, problem: Problem) -> list[str]:
+    """Check b: a second AI solves the problem seeing only what a student sees, once
+    for each of SOLVE_VARIANTS, and must reach the stored answer of every step. Every
+    disagreement is a fault: either the stored answer is wrong, or the question does
+    not say enough to reach it. The solver's answers are read by the same rules as a
+    student's (checking.py), so an answer in an odd form is a fault, not a crash."""
+    template = is_template(problem)
+    faults = []
+    for number, variant in enumerate(SOLVE_VARIANTS, start=1):
+        filled = fill_problem(problem, variant if template else None)
+        where = f"variant {variant}" if template else f"try {number}"
+        user = (
+            "Solve this problem. It is given as JSON, the way a student sees it.\n\n"
+            "Problem:\n" + json.dumps(student_view(filled), ensure_ascii=False, indent=1)
+        )
+        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema())
+        given = reply.get("steps") if isinstance(reply, dict) else None
+        given = given if isinstance(given, list) else []
+        for position, step in enumerate(filled.steps, start=1):
+            entry = given[position - 1] if position <= len(given) else None
+            if not isinstance(entry, dict) or "answer" not in entry:
+                faults.append(f"{where}, step {position}: the solver gave no answer.")
+                continue
+            answer = entry["answer"]
+            if can_read(step, answer) and check_answer(step, answer):
+                continue
+            fault = (
+                f"{where}, step {position}: a solver who saw only the question answered "
+                f"{_shown(answer)}; the stored answer is {_stored(step)}."
+            )
+            work = str(entry.get("work") or "").strip()
+            if work:
+                cut = work if len(work) <= _WORK_SHOWN else work[:_WORK_SHOWN].rstrip() + "..."
+                fault += f" Its working: {cut}"
+            faults.append(fault)
+    return faults
+
+
+def _shown(answer: object) -> str:
+    """The solver's answer, quoted for a fault."""
+    if isinstance(answer, list):
+        return "'" + " → ".join(str(item) for item in answer) + "'"
+    return f"'{answer}'"
+
+
+def _stored(step: Step) -> str:
+    """A step's stored answer as a person reads it."""
+    if isinstance(step.answer, list):
+        return " → ".join(step.answer)
+    if step.kind == "number" and type(step.answer) in (int, float):
+        return show_number(step.answer)
+    return str(step.answer)
