@@ -156,25 +156,20 @@ order, or typing a formula: an idea must work with those.
 """
 
 
-def ideas_schema(skills: list[str]) -> dict:
-    """The brainstorm's reply: a list of ideas, each naming skills from `skills`."""
-    return _strict_object(
-        {
-            "ideas": {
-                "type": "array",
-                "items": _strict_object(
-                    {
-                        "title": {"type": "string"},
-                        "setting": {"type": "string"},
-                        "asks": {"type": "string"},
-                        "skills": {"type": "array", "items": {"type": "string", "enum": skills}},
-                        "difficulty": {"type": "integer", "enum": [1, 2, 3]},
-                        "twist": {"type": "string"},
-                    }
-                ),
-            }
-        }
-    )
+def ideas_schema(skills: list[str], sources: Sequence[str] = ()) -> dict:
+    """The brainstorm's reply: a list of ideas, each naming skills from `skills`, and,
+    when the course has sources, the id of the one it is built around ("" for none)."""
+    idea = {
+        "title": {"type": "string"},
+        "setting": {"type": "string"},
+        "asks": {"type": "string"},
+        "skills": {"type": "array", "items": {"type": "string", "enum": skills}},
+        "difficulty": {"type": "integer", "enum": [1, 2, 3]},
+        "twist": {"type": "string"},
+    }
+    if sources:
+        idea["source"] = {"type": "string", "enum": ["", *sources]}
+    return _strict_object({"ideas": {"type": "array", "items": _strict_object(idea)}})
 
 
 CHOOSE_SYSTEM = """\

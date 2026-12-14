@@ -165,6 +165,21 @@ class Graph(CourseShape):
     points: list[list[float | str]]
 
 
+class Source(CourseShape):
+    """A real source a problem is built around, such as a speech, a letter or a law,
+    shown to the student with credit to where it came from (PRD decision 18). Its text
+    is copied word for word from the archive at `url`; an AI never writes one, since
+    an AI can invent a quote and put a real person's name on it (decided 2026-12-14)."""
+
+    id: str
+    title: str  # like "Declaration of Independence"
+    author: str  # who made it, like "Continental Congress"
+    date: str  # as precise as the archive gives it, like "July 4, 1776"
+    text: str  # the excerpt the student reads, exactly as in the archive
+    credit: str  # the archive, like "The Avalon Project, Yale Law School"
+    url: str  # the archive page the text was copied from
+
+
 class Problem(CourseShape):
     """A scenario, such as an equation, and the ordered steps that solve it."""
 
@@ -181,6 +196,8 @@ class Problem(CourseShape):
     # Values worked out from the numbers, in order, such as {"K": "0.5*m*v^2"}.
     values: dict[str, str] = {}
     graph: Graph | None = None
+    # The id of the course source this problem is built around, if any.
+    source: str | None = None
     # True for a problem an AI wrote and the automatic checks passed (T7), so it can
     # be told apart from one written by hand (decided 2026-11-29).
     generated: bool = False
@@ -224,6 +241,8 @@ class Course(CourseShape):
     # True when each problem is built around one source the student reads first, such
     # as a speech or a chart, the way AP US History asks (PRD decision 18).
     source_based: bool = False
+    # Real sources problems are built around (see Source).
+    sources: list[Source] = []
     # What of the subject this course leaves out because the engine cannot check it,
     # such as speaking in a language course; empty when nothing is (decided 2026-12-14).
     left_out: str = ""
@@ -364,6 +383,7 @@ def fill_problem(problem: Problem, variant: int | None) -> Problem:
         difficulty=problem.difficulty,
         steps=steps,
         graph=graph,
+        source=problem.source,
         generated=problem.generated,
     )
 
@@ -387,12 +407,48 @@ def validate_course(course: Course) -> list[str]:
     complaints += _check_problems_and_steps(course)
     complaints += _check_units(course)
     complaints += _check_step_kinds(course)
+    complaints += _check_sources(course)
     return complaints
 
 
 def general_skills(course: Course) -> set[str]:
     """The ids of the skills the course marks as general (see Skill)."""
     return {skill.id for skill in course.skills if skill.general}
+
+
+def _check_sources(course: Course) -> list[str]:
+    """Sources have well-formed, unique ids and every field filled in, with a web
+    address for the archive; a problem's source is in the course; in a source-based
+    course every problem has one."""
+    complaints = []
+    seen: set[str] = set()
+    for source in course.sources:
+        where = f"Source '{source.id}'"
+        if not ID_PATTERN.fullmatch(source.id):
+            complaints.append(
+                f"Source id '{source.id}' must be lowercase words joined by underscores, "
+                "like 'declaration_of_independence'."
+            )
+        if source.id in seen:
+            complaints.append(f"Source id '{source.id}' is used more than once.")
+        seen.add(source.id)
+        for field in ("title", "author", "date", "text", "credit", "url"):
+            if not getattr(source, field).strip():
+                complaints.append(f"{where} has an empty {field}.")
+        if source.url.strip() and not source.url.startswith("https://"):
+            complaints.append(f"{where}: its url must be a web address starting https://.")
+    for problem in course.problems:
+        if problem.source is not None and problem.source not in seen:
+            complaints.append(
+                f"Problem '{problem.id}' is built around source '{problem.source}', "
+                "which is not in the course."
+            )
+        elif problem.source is None and course.source_based:
+            complaints.append(
+                f"Problem '{problem.id}' has no source, but every problem in this course "
+                "is built around one."
+            )
+    return complaints
 
 
 def _check_step_kinds(course: Course) -> list[str]:

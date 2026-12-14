@@ -214,6 +214,12 @@ math-field::part(menu-toggle) { display: none; }
   font-size: 1.1rem; --contains-highlight-background-color: transparent;
 }
 .graph { margin: 0 0 0.5rem; }
+.source { margin: 1rem 0; padding: 0.9rem 1.1rem; background: var(--soft, #f6f4ee); border-left: 4px solid var(--accent); border-radius: 6px; }
+.source-text { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 1.02rem; line-height: 1.6; }
+.source-text p { margin: 0 0 0.6rem; }
+.source-credit { margin-top: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+.source-who { font-weight: 600; color: var(--ink); }
+.source-credit a { color: inherit; }
 .graph-svg { width: 100%; max-width: 30rem; height: auto; display: block; }
 .graph-svg .grid { stroke: var(--line); stroke-dasharray: 3 3; }
 .graph-svg .axis { stroke: var(--ink); stroke-width: 1.5; }

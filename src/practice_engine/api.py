@@ -155,6 +155,7 @@ def create_app(
         course.problems = [*course.problems, *written]
     now = clock or (lambda: datetime.now(UTC))
     skill_names = {skill.id: skill.name for skill in course.skills}
+    sources = {source.id: source for source in course.sources}
     problems = {problem.id: problem for problem in course.problems}
     live = None
     if ai is not None:
@@ -339,6 +340,7 @@ def create_app(
                 "y_label": problem.graph.y_label,
                 "points": problem.graph.points,
             }
+        source = sources.get(problem.source) if problem.source else None
         return {
             "id": problem.id,
             "title": problem.title,
@@ -346,6 +348,7 @@ def create_app(
             "difficulty": problem.difficulty,
             "steps": steps,
             "graph": graph,
+            "source": source.model_dump() if source is not None else None,
             "variant": variant,
             "generated": problem.generated,
             "started_at": now().isoformat(),

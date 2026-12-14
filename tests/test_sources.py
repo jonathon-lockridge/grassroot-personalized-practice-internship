@@ -1,0 +1,241 @@
+"""Tests for problems built around a real source (step T7h2, PRD decision 18): the
+course format, the course checker, what the page is sent, and what each AI call sees.
+The source here is a stand-in written for the tests, not a real document."""
+
+import json
+
+import pytest
+from ai_fakes import assert_strict
+from fastapi.testclient import TestClient
+
+from practice_engine.ai import FakeAI
+from practice_engine.api import create_app
+from practice_engine.generate import Idea, brainstorm, check_problem, write_problem
+from practice_engine.generation_checks import student_view
+from practice_engine.models import Course, fill_problem, validate_course
+from practice_engine.prompts import RUBRIC, ideas_schema
+
+SOURCE = {
+    "id": "town_letter",
+    "title": "Letter to the Town Meeting",
+    "author": "A test author",
+    "date": "May 1, 1770",
+    "text": "We will buy no goods from the ships until the tax is gone.\n\nSo say we all.",
+    "credit": "A test archive",
+    "url": "https://example.org/town-letter",
+}
+
+
+def letter_problem(**changes) -> dict:
+    problem = {
+        "id": "the_boycott",
+        "title": "The boycott letter",
+        "prompt": "Read the letter. Your goal: explain what the writers wanted.",
+        "difficulty": 1,
+        "source": "town_letter",
+        "steps": [
+            {
+                "prompt": "What did the writers promise to do?",
+                "kind": "choice",
+                "options": ["Stop buying the goods", "Pay the tax", "Leave the town"],
+                "answer": "Stop buying the goods",
+                "feedback": {
+                    "Pay the tax": "They refuse the tax.",
+                    "Leave the town": "They stay and refuse.",
+                },
+                "hint": "Look at the first sentence.",
+                "skill": "protest",
+                "explanation": "They promise to buy no goods from the ships.",
+            },
+            {
+                "prompt": "Put the events in order.",
+                "kind": "order",
+                "answer": ["A tax is passed", "The town meets", "The boycott starts"],
+                "hint": "A protest answers something that came before it.",
+                "skill": "protest",
+                "explanation": "The tax came first, then the meeting, then the boycott.",
+            },
+        ],
+    }
+    return problem | changes
+
+
+def history_course(**changes) -> Course:
+    data = {
+        "id": "test-history",
+        "title": "Test history",
+        "source_based": True,
+        "step_kinds": ["choice", "order"],
+        "skills": [{"id": "protest", "name": "Explain a colonial protest"}],
+        "units": [
+            {
+                "title": "Unit 1",
+                "lessons": [
+                    {
+                        "id": "1_1_protest",
+                        "title": "1.1 Protest",
+                        "skills": ["protest"],
+                        "notes": ["Towns protested taxes.", "Boycotts were common."],
+                    }
+                ],
+            }
+        ],
+        "sources": [SOURCE],
+        "problems": [letter_problem()],
+    }
+    return Course.model_validate(data | changes)
+
+
+def lesson(course: Course):
+    return course.units[0].lessons[0]
+
+
+# The course format and checker.
+
+
+def test_a_problem_built_around_a_source_is_a_sound_course() -> None:
+    assert validate_course(history_course()) == []
+
+
+def test_a_source_the_course_does_not_have_is_a_fault() -> None:
+    course = history_course(problems=[letter_problem(source="missing_letter")])
+    assert any("missing_letter" in fault for fault in validate_course(course))
+
+
+def test_a_source_based_course_needs_a_source_on_every_problem() -> None:
+    course = history_course(problems=[letter_problem(source=None)])
+    assert any("has no source" in fault for fault in validate_course(course))
+
+
+@pytest.mark.parametrize("field", ["title", "author", "date", "text", "credit", "url"])
+def test_every_field_of_a_source_is_needed(field) -> None:
+    course = history_course(sources=[SOURCE | {field: " "}])
+    assert any(f"empty {field}" in fault for fault in validate_course(course))
+
+
+def test_a_source_needs_a_safe_web_address() -> None:
+    course = history_course(sources=[SOURCE | {"url": "javascript:alert(1)"}])
+    assert any("https://" in fault for fault in validate_course(course))
+
+
+def test_a_template_keeps_its_source_in_every_version() -> None:
+    problem = history_course().problems[0]
+    problem.settings = [{"town": "Boston"}, {"town": "Salem"}]
+    problem.prompt = "Read the letter from {town}. Your goal: explain what they wanted."
+    assert fill_problem(problem, 3).source == "town_letter"
+
+
+# The page.
+
+
+def test_the_page_gets_the_source_with_its_credit(tmp_path) -> None:
+    path = tmp_path / "course.json"
+    path.write_text(history_course().model_dump_json(), encoding="utf-8")
+    client = TestClient(create_app(path, tmp_path / "practice.db"))
+    sent = client.get("/api/problems/the_boycott").json()
+    assert sent["source"]["text"] == SOURCE["text"]
+    assert sent["source"]["credit"] == "A test archive"
+    assert sent["source"]["url"] == SOURCE["url"]
+
+
+def test_a_problem_without_a_source_sends_none(tmp_path) -> None:
+    course = history_course(source_based=False, problems=[letter_problem(source=None)])
+    path = tmp_path / "course.json"
+    path.write_text(course.model_dump_json(), encoding="utf-8")
+    client = TestClient(create_app(path, tmp_path / "practice.db"))
+    assert client.get("/api/problems/the_boycott").json()["source"] is None
+
+
+# What each AI call sees.
+
+
+def idea_reply(source: str) -> dict:
+    return {
+        "title": "Who wrote it and why",
+        "setting": "a town meeting",
+        "asks": "the writers' purpose",
+        "skills": ["protest"],
+        "difficulty": 1,
+        "twist": "a source's purpose",
+        "source": source,
+    }
+
+
+def test_the_brainstorm_sees_the_sources_and_names_one() -> None:
+    course = history_course()
+    ai = FakeAI(
+        {
+            "ideas": [
+                {
+                    "ideas": [
+                        idea_reply("town_letter"),
+                        idea_reply("") | {"title": "No source"},
+                        idea_reply("made_up") | {"title": "Invented source"},
+                    ]
+                }
+            ]
+        }
+    )
+    kept = brainstorm(ai, course, lesson(course))
+    assert [idea.title for idea in kept] == ["Who wrote it and why"]
+    assert "We will buy no goods" in ai.calls[0][1]
+    source = ai.schemas[0]["properties"]["ideas"]["items"]["properties"]["source"]
+    assert source["enum"] == ["", "town_letter"]
+    assert_strict(ideas_schema(["protest"], ["town_letter"]))
+
+
+def test_a_course_without_sources_has_no_source_field() -> None:
+    schema = ideas_schema(["protest"])
+    assert "source" not in schema["properties"]["ideas"]["items"]["properties"]
+
+
+def letter_reply() -> dict:
+    from practice_engine.generate import problem_to_reply
+
+    return problem_to_reply(history_course().problems[0]) | {"title": "Who wrote it and why"}
+
+
+def test_the_writer_gets_the_source_and_code_sets_it_on_the_problem() -> None:
+    course = history_course(problems=[])
+    idea = Idea.model_validate(idea_reply("town_letter"))
+    ai = FakeAI({"write": [letter_reply()]})
+    problem = write_problem(ai, course, lesson(course), idea, set())
+    assert problem.source == "town_letter"
+    user = ai.calls[0][1]
+    assert "We will buy no goods" in user and "never rewrite it" in user
+    assert SOURCE["url"] not in user  # the writer needs the words, not the address
+    kinds = ai.schemas[0]["properties"]["steps"]["items"]["properties"]["kind"]["enum"]
+    assert kinds == ["choice", "order"]
+
+
+def test_the_solver_and_the_reviewer_read_the_source() -> None:
+    course = history_course()
+    problem = course.problems[0]
+    problem.generated = True
+    view = student_view(problem, course.sources[0])
+    assert view["source"]["text"] == SOURCE["text"] and "url" not in view["source"]
+
+    def solve(user: str) -> dict:
+        assert "We will buy no goods" in user
+        return {
+            "steps": [
+                {"work": "", "answer": "Stop buying the goods"},
+                {"work": "", "answer": ["A tax is passed", "The town meets", "The boycott starts"]},
+            ]
+        }
+
+    def review(user: str) -> dict:
+        assert "We will buy no goods" in user and "A test archive" in user
+        return {"scores": dict.fromkeys(RUBRIC, 5), "notes": dict.fromkeys(RUBRIC, "")}
+
+    others = course.model_copy(update={"problems": []})
+    faults = check_problem(
+        FakeAI({"solve": solve, "review": review}), others, lesson(course), problem, []
+    )
+    assert faults == []
+
+
+def test_saved_json_keeps_the_source() -> None:
+    data = json.loads(history_course().model_dump_json())
+    assert data["problems"][0]["source"] == "town_letter"
+    assert data["sources"][0]["credit"] == "A test archive"

@@ -35,6 +35,7 @@ from practice_engine.models import (
     TEMPLATE_VARIANTS,
     Lesson,
     Problem,
+    Source,
     Step,
     fill_problem,
     is_template,
@@ -319,11 +320,24 @@ def _names_right_option(step: Step) -> bool:
     return step.answer.casefold() in hint and not any(o.casefold() in hint for o in wrong)
 
 
-def student_view(problem: Problem) -> dict:
+def source_view(source: Source | None) -> dict | None:
+    """A source as the student sees it: who made it, when, and its words."""
+    if source is None:
+        return None
+    return {
+        "title": source.title,
+        "author": source.author,
+        "date": source.date,
+        "text": source.text,
+    }
+
+
+def student_view(problem: Problem, source: Source | None = None) -> dict:
     """What a student sees of an already filled-in problem, and nothing more: no
-    answer, hint, explanation or feedback. Options and order items are sorted, so
-    their order gives nothing away; order items that sort into the right order are
-    moved round by one, since the page never shows them in the right order."""
+    answer, hint, explanation or feedback. `source` is the problem's source, if any.
+    Options and order items are sorted, so their order gives nothing away; order items
+    that sort into the right order are moved round by one, since the page never shows
+    them in the right order."""
     steps = []
     for position, step in enumerate(problem.steps, start=1):
         shown: dict = {"position": position, "prompt": step.prompt, "kind": step.kind}
@@ -341,10 +355,13 @@ def student_view(problem: Problem) -> dict:
     graph = None
     if problem.graph is not None:
         graph = problem.graph.model_dump()
-    return {"title": problem.title, "prompt": problem.prompt, "graph": graph, "steps": steps}
+    view = {"title": problem.title, "prompt": problem.prompt, "graph": graph, "steps": steps}
+    if source is not None:
+        view["source"] = source_view(source)
+    return view
 
 
-def resolve_faults(ai: AIClient, problem: Problem) -> list[str]:
+def resolve_faults(ai: AIClient, problem: Problem, source: Source | None = None) -> list[str]:
     """Check b: a second AI solves the problem seeing only what a student sees, once
     for each of SOLVE_VARIANTS, and must reach the stored answer of every step. Every
     disagreement is a fault: either the stored answer is wrong, or the question does
@@ -357,7 +374,7 @@ def resolve_faults(ai: AIClient, problem: Problem) -> list[str]:
         where = f"variant {variant}" if template else f"try {number}"
         user = (
             "Solve this problem. It is given as JSON, the way a student sees it.\n\n"
-            "Problem:\n" + json.dumps(student_view(filled), ensure_ascii=False, indent=1)
+            "Problem:\n" + json.dumps(student_view(filled, source), ensure_ascii=False, indent=1)
         )
         reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema())
         given = reply.get("steps") if isinstance(reply, dict) else None
@@ -417,6 +434,7 @@ def review_faults(
     lesson: Lesson,
     siblings: list[Problem],
     course_title: str = "",
+    source: Source | None = None,
 ) -> list[str]:
     """Check d: one AI call grades the whole problem (answers, hints and explanations
     included) against the rubric in prompts.py, knowing the course, the lesson, and
@@ -425,6 +443,8 @@ def review_faults(
     reviewer's note; an item it did not score counts as 1."""
     filled = fill_problem(problem, 1)
     shown: dict = {"problem": filled.model_dump(exclude_none=True, exclude={"id", "generated"})}
+    if source is not None:
+        shown["source"] = source_view(source) | {"credit": source.credit}
     if is_template(problem):
         shown["versions"] = {
             "numbers": {name: span.model_dump() for name, span in problem.numbers.items()},

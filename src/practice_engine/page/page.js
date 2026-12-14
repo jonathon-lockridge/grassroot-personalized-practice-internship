@@ -738,6 +738,7 @@ async function startProblem(pick, visit) {
   const count = state.problem.steps.length;
   $("problem-size").textContent = `${count} step${count === 1 ? "" : "s"}`;
   $("problem-prompt").textContent = state.problem.prompt;
+  renderSource(state.problem.source);
   renderGraph(state.problem.graph);
   $("why-tag").textContent = ruleLabel(pick);
   $("why-line").textContent = becauseLine(pick.reason);
@@ -758,6 +759,24 @@ function openProblem() {
   // The problem starts at its title, so a screen reader reads the scenario before the
   // first question; Tab then goes to the first answer.
   $("problem-title").focus({ preventScroll: true });
+}
+
+// A real source the problem is built around, word for word, with who made it, when,
+// and the archive it was copied from (PRD decision 18).
+function renderSource(source) {
+  const box = $("problem-source");
+  box.hidden = !source;
+  if (!source) return;
+  $("source-text").replaceChildren(
+    ...source.text.split(/\n\s*\n/).map((part) => el("p", { text: part.trim() })),
+  );
+  $("source-text").setAttribute("cite", source.url);
+  const link = el("a", { href: source.url, target: "_blank", rel: "noopener noreferrer", text: source.credit });
+  $("source-credit").replaceChildren(
+    el("span", { class: "source-who", text: `${source.author}, ${source.title} (${source.date})` }),
+    document.createTextNode(" · Source: "),
+    link,
+  );
 }
 
 // A line graph from the problem's points, such as force against position. Drawn as

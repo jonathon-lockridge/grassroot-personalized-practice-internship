@@ -41,6 +41,7 @@ from practice_engine.models import (
     Course,
     Lesson,
     Problem,
+    Source,
     general_skills,
     is_template,
     validate_course,
@@ -74,6 +75,7 @@ class Idea(BaseModel):
     skills: list[str]
     difficulty: int  # 1 easy, 2 medium, 3 hard
     twist: str  # what makes it different: "a graph to read", "find the mistake", ...
+    source: str = ""  # the id of the course source it is built around, if any
 
 
 class ProblemReport(BaseModel):
@@ -105,6 +107,19 @@ def taught_skills(course: Course, lesson: Lesson) -> set[str]:
             if each.id == lesson.id:
                 return taught
     return taught | set(lesson.skills)
+
+
+def source_of(course: Course, source_id: str | None) -> Source | None:
+    """The course's source with this id, or None."""
+    return next((s for s in course.sources if source_id and s.id == source_id), None)
+
+
+def _sources_text(course: Course) -> str:
+    """The course's sources, for a brainstorm: id, who, when, and the words."""
+    lines = ["Sources to build problems around (id: author, title, date, then its text):"]
+    for source in course.sources:
+        lines += [f"- {source.id}: {source.author}, {source.title} ({source.date})", source.text]
+    return "\n".join(lines)
 
 
 def _ordered_skills(course: Course, allowed: set[str]) -> list[str]:
@@ -161,8 +176,16 @@ def brainstorm(
     if avoid:
         user += "\nProblems that already exist (do not repeat their ideas):\n"
         user += "\n".join(f"- {title}" for title in avoid)
+    source_ids = [source.id for source in course.sources]
+    if source_ids:
+        user += "\n\n" + _sources_text(course)
+        if course.source_based:
+            user += "\nEvery idea is built around one of these sources: name its id."
     reply = ai.ask(
-        "ideas", prompts.IDEAS_SYSTEM, user, prompts.ideas_schema(_ordered_skills(course, taught))
+        "ideas",
+        prompts.IDEAS_SYSTEM,
+        user,
+        prompts.ideas_schema(_ordered_skills(course, taught), source_ids),
     )
     kept: list[Idea] = []
     seen: set[str] = set()
@@ -177,6 +200,10 @@ def brainstorm(
         if idea.title.casefold() in seen:
             continue
         if focus is not None and focus not in skills:
+            continue
+        if idea.source and source_of(course, idea.source) is None:
+            continue
+        if course.source_based and not idea.source:
             continue
         seen.add(idea.title.casefold())
         kept.append(idea)
@@ -313,6 +340,15 @@ def write_problem(
         "The idea to write:",
         json.dumps(idea.model_dump(), ensure_ascii=False, indent=1),
     ]
+    source = source_of(course, idea.source)
+    if source is not None:
+        parts += [
+            "",
+            "The source this problem is built around. The page shows it above the problem, "
+            "with its credit, exactly as given here: never rewrite it, add to it, or put "
+            "words in its author's mouth. Quote it only word for word.",
+            json.dumps(source.model_dump(exclude={"url"}), ensure_ascii=False, indent=1),
+        ]
     example = _example(course, lesson)
     if example is not None:
         parts += [
@@ -337,6 +373,7 @@ def write_problem(
     )
     problem = problem_from_reply(reply, _free_id(idea.title, taken_ids))
     problem.generated = True
+    problem.source = source.id if source is not None else None
     if not is_template(problem):
         # A fixed problem's number counts within the same share as a template's, so a
         # right answer rounded differently (12.3 for 12.25) is not marked wrong.
@@ -540,10 +577,11 @@ def check_problem(
     faults = rule_faults(problem)
     if faults:
         return faults
-    faults = resolve_faults(ai, problem)
+    source = source_of(course, problem.source)
+    faults = resolve_faults(ai, problem, source)
     if faults:
         return faults
-    return review_faults(ai, problem, lesson, siblings, course_title=course.title)
+    return review_faults(ai, problem, lesson, siblings, course_title=course.title, source=source)
 
 
 def make_problem(
