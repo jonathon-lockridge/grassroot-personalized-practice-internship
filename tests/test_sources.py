@@ -11,7 +11,12 @@ from fastapi.testclient import TestClient
 from practice_engine.ai import FakeAI
 from practice_engine.api import create_app
 from practice_engine.generate import Idea, brainstorm, check_problem, write_problem
-from practice_engine.generation_checks import student_view
+from practice_engine.generation_checks import (
+    NO_SOURCE_TRIES,
+    quote_faults,
+    source_needed_faults,
+    student_view,
+)
 from practice_engine.models import Course, fill_problem, validate_course
 from practice_engine.prompts import RUBRIC, ideas_schema
 
@@ -216,13 +221,9 @@ def test_the_solver_and_the_reviewer_read_the_source() -> None:
     assert view["source"]["text"] == SOURCE["text"] and "url" not in view["source"]
 
     def solve(user: str) -> dict:
-        assert "We will buy no goods" in user
-        return {
-            "steps": [
-                {"work": "", "answer": "Stop buying the goods"},
-                {"work": "", "answer": ["A tax is passed", "The town meets", "The boycott starts"]},
-            ]
-        }
+        if "We will buy no goods" not in user:  # without the source, it guesses wrong
+            return {"steps": [{"work": "", "answer": "Pay the tax"}, {"work": "", "answer": []}]}
+        return {"steps": RIGHT}
 
     def review(user: str) -> dict:
         assert "We will buy no goods" in user and "A test archive" in user
@@ -233,6 +234,66 @@ def test_the_solver_and_the_reviewer_read_the_source() -> None:
         FakeAI({"solve": solve, "review": review}), others, lesson(course), problem, []
     )
     assert faults == []
+
+
+RIGHT = [
+    {"work": "", "answer": "Stop buying the goods"},
+    {"work": "", "answer": ["A tax is passed", "The town meets", "The boycott starts"]},
+]
+
+
+def test_a_quotation_must_be_word_for_word_in_the_source() -> None:
+    course = history_course()
+    problem = course.problems[0]
+    source = course.sources[0]
+    problem.steps[0].prompt = 'The writers say "we will buy no goods from the ships". Why?'
+    problem.steps[0].hint = 'Think about "So say we all."'
+    assert quote_faults(problem, source) == []
+    problem.steps[
+        0
+    ].explanation = 'They wrote "we refuse every tax on tea", so they wanted it gone.'
+    faults = quote_faults(problem, source)
+    assert len(faults) == 1 and "we refuse every tax on tea" in faults[0]
+
+
+def test_a_quotation_may_skip_words_with_an_ellipsis() -> None:
+    course = history_course()
+    problem = course.problems[0]
+    problem.prompt = 'They wrote "We will buy no goods ... until the tax is gone." Your goal: why?'
+    assert quote_faults(problem, course.sources[0]) == []
+    problem.prompt = 'They wrote "We will buy no goods ... until the king is gone." Your goal: why?'
+    assert quote_faults(problem, course.sources[0]) != []
+
+
+def test_short_quotes_and_problems_without_a_source_are_not_checked() -> None:
+    course = history_course()
+    problem = course.problems[0]
+    problem.prompt = 'What is "the tax"? Your goal: say "what they did not want at all".'
+    assert quote_faults(problem, None) == []
+    assert len(quote_faults(problem, course.sources[0])) == 1  # only the long one
+
+
+def test_a_problem_answerable_without_its_source_is_a_fault() -> None:
+    course = history_course()
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})
+    faults = source_needed_faults(ai, course.problems[0], course.sources[0])
+    assert len(faults) == 1 and "never saw the source" in faults[0]
+    assert len(ai.calls) == NO_SOURCE_TRIES
+    assert all("We will buy no goods" not in user for _, user in ai.calls)
+
+
+def test_a_problem_where_half_the_steps_need_the_source_passes() -> None:
+    course = history_course()
+    half = [RIGHT[0], {"work": "", "answer": []}]
+    ai = FakeAI({"solve": lambda user: {"steps": half}})
+    assert source_needed_faults(ai, course.problems[0], course.sources[0]) == []
+
+
+def test_a_lucky_guess_once_is_not_counted() -> None:
+    course = history_course()
+    replies = [{"steps": RIGHT}, {"steps": [{"work": "", "answer": "Pay the tax"}, RIGHT[1]]}]
+    ai = FakeAI({"solve": replies})
+    assert source_needed_faults(ai, course.problems[0], course.sources[0]) == []
 
 
 def test_saved_json_keeps_the_source() -> None:

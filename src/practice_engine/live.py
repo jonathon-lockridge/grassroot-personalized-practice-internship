@@ -34,8 +34,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from practice_engine.ai import AIClient, AIConfigError, AIUnavailable, BudgetExceeded
-from practice_engine.generate import brainstorm, lesson_faults, make_problem, taught_skills
-from practice_engine.generation_checks import rule_faults
+from practice_engine.generate import (
+    brainstorm,
+    lesson_faults,
+    make_problem,
+    source_of,
+    taught_skills,
+)
+from practice_engine.generation_checks import quote_faults, rule_faults
 from practice_engine.models import Course, Lesson, MasteryState, Problem
 
 # Write a new problem when a student has fewer than this many problems on the target
@@ -90,6 +96,7 @@ def load_generated(course: Course, path: str | Path) -> tuple[list[Problem], lis
             continue
         others = course.model_copy(update={"problems": course.problems + kept})
         faults = lesson_faults(others, lesson, problem) + rule_faults(problem)
+        faults += quote_faults(problem, source_of(course, problem.source))
         if faults:
             skipped.append(f"Saved problem '{problem.id}' was skipped: {faults[0]}")
             continue

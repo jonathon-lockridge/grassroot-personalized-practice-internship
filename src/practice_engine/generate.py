@@ -34,7 +34,13 @@ from pydantic import BaseModel, ValidationError
 from practice_engine import prompts
 from practice_engine.ai import AIClient
 from practice_engine.formulas import FormulaError, evaluate, parse
-from practice_engine.generation_checks import resolve_faults, review_faults, rule_faults
+from practice_engine.generation_checks import (
+    quote_faults,
+    resolve_faults,
+    review_faults,
+    rule_faults,
+    source_needed_faults,
+)
 from practice_engine.models import (
     STEP_KINDS,
     TEMPLATE_TOLERANCE,
@@ -568,17 +574,21 @@ def check_problem(
     focus: str | None = None,
 ) -> list[str]:
     """The four checks, cheapest first, stopping at the first that finds faults:
-    (a) the course checker and lesson rules, (c) the house rules, both in code; then
-    (b) the blind re-solve and (d) the quality review, which ask the AI. An empty list
-    means the problem passed every check."""
+    (a) the course checker and lesson rules, (c) the house rules and, with a source,
+    quotations word for word from it, all in code; then (b) the blind re-solve (and,
+    with a source, a solve without it, which must fail on most steps) and (d) the
+    quality review, which ask the AI. An empty list means it passed every check."""
     faults = lesson_faults(course, lesson, problem, focus)
     if faults:
         return faults
-    faults = rule_faults(problem)
+    source = source_of(course, problem.source)
+    faults = rule_faults(problem) + quote_faults(problem, source)
     if faults:
         return faults
-    source = source_of(course, problem.source)
     faults = resolve_faults(ai, problem, source)
+    if faults:
+        return faults
+    faults = source_needed_faults(ai, problem, source)
     if faults:
         return faults
     return review_faults(ai, problem, lesson, siblings, course_title=course.title, source=source)

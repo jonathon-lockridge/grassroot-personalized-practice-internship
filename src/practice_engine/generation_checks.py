@@ -60,6 +60,14 @@ _WORK_SHOWN = 300
 # test-wise students pick the longest option (Haladyna, Downing and Rodriguez 2002).
 LONGEST_SHARE = 1.25
 LONGEST_EXTRA_WORDS = 3
+# A quotation this many words or longer must be word for word from the problem's source:
+# shorter ones ("the 'firm league'") are too short to be misquoted (decided 2026-12-14).
+QUOTE_WORDS = 4
+# A problem built around a source is solved again without it, this many times. A step
+# answered right every time does not need the source, and more than half of the steps
+# must need it, or the problem practices recall instead of reading the source
+# (Katz et al. 1990 found reading questions answered well above chance with no passage).
+NO_SOURCE_TRIES = 2
 # Words that test-wise students learn mark a wrong option (the same review).
 CUE_WORDS = ("always", "never", "only", "alone", "regardless", "exactly")
 _WORD = re.compile(r"[\w'’]+")
@@ -318,6 +326,82 @@ def _names_right_option(step: Step) -> bool:
     hint = step.hint.casefold()
     wrong = [option for option in step.options or [] if option != step.answer]
     return step.answer.casefold() in hint and not any(o.casefold() in hint for o in wrong)
+
+
+_QUOTED = re.compile(r'["“”]([^"“”]+)["“”]')
+_ELLIPSIS = re.compile(r"\.\.\.|…|\[[^\]]*\]")
+
+
+def quote_faults(problem: Problem, source: Source | None) -> list[str]:
+    """Quotations in a problem built around a source that are not word for word in it:
+    an AI can put words in a real person's mouth. Text in double quotes of at least
+    QUOTE_WORDS words counts as a quotation; "..." or [...] inside one may skip words,
+    and each part must then be in the source. Capitals, spacing, quote marks and the
+    punctuation at the ends of a part do not count."""
+    if source is None:
+        return []
+    words = _plain(source.text)
+    texts: list[tuple[str, str]] = [("problem", problem.prompt)]
+    for position, step in enumerate(problem.steps, start=1):
+        where = f"step {position}"
+        texts += [(where, step.prompt), (where, step.hint), (where, step.explanation or "")]
+        texts += [(where, option) for option in step.options or []]
+        texts += [(where, why) for why in (step.feedback or {}).values()]
+        if step.kind == "order" and isinstance(step.answer, list):
+            texts += [(where, item) for item in step.answer]
+    faults: dict[str, None] = {}
+    for where, text in texts:
+        for quoted in _QUOTED.findall(text):
+            if len(_WORD.findall(quoted)) < QUOTE_WORDS:
+                continue
+            parts = [_plain(part) for part in _ELLIPSIS.split(quoted)]
+            if not all(part in words for part in parts if part):
+                faults[
+                    f'{where}: the quotation "{quoted.strip()}" is not word for word in the '
+                    "source. Quote the source exactly, or say it in your own words without "
+                    "quotation marks."
+                ] = None
+    return list(faults)
+
+
+def _plain(text: str) -> str:
+    """Text as lowercase words and digits with single spaces, for comparing quotes."""
+    return " ".join(word.casefold() for word in _WORD.findall(text.replace("’", "'")))
+
+
+def source_needed_faults(ai: AIClient, problem: Problem, source: Source | None) -> list[str]:
+    """Check b for sources: the blind solver tries the problem with the source taken
+    away, NO_SOURCE_TRIES times. A step it gets right every time can be answered from
+    general knowledge; more than half such steps is a fault, since the problem then
+    practices recall, not reading the source."""
+    if source is None:
+        return []
+    template = is_template(problem)
+    right_every_time = [True] * len(problem.steps)
+    for variant in SOLVE_VARIANTS[:NO_SOURCE_TRIES]:
+        filled = fill_problem(problem, variant if template else None)
+        user = (
+            "Solve this problem. It is given as JSON, the way a student sees it. Its "
+            "source is not shown: answer from what you know.\n\n"
+            "Problem:\n" + json.dumps(student_view(filled), ensure_ascii=False, indent=1)
+        )
+        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema())
+        given = reply.get("steps") if isinstance(reply, dict) else None
+        given = given if isinstance(given, list) else []
+        for index, step in enumerate(filled.steps):
+            entry = given[index] if index < len(given) else None
+            answer = entry.get("answer") if isinstance(entry, dict) else None
+            if answer is None or not (can_read(step, answer) and check_answer(step, answer)):
+                right_every_time[index] = False
+    needless = [n for n, right in enumerate(right_every_time, start=1) if right]
+    if len(needless) * 2 <= len(problem.steps):
+        return []
+    listed = ", ".join(map(str, needless))
+    return [
+        f"problem: a solver who never saw the source still got steps {listed} right, so "
+        "they test what a student already knows, not the source. Ask about what this "
+        "source says, who made it and why, or how it fits its time."
+    ]
 
 
 def source_view(source: Source | None) -> dict | None:

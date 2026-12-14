@@ -214,6 +214,12 @@ House rules for every problem:
 8. A number step's question says the unit to answer in, if there is one. A problem
    with number steps is a template, so a student who meets it again gets new numbers.
 9. Use only skills already taught. Practice this lesson's skills most.
+10. A problem built around a source: most steps can be answered only by reading it
+   (what it says, who made it, for whom and why, how it fits its time); a solver who
+   never sees it must get most of them wrong. Quote it only word for word, in double
+   quotation marks. An explanation points to the words in the source that show the
+   answer. An order step orders causes and effects or stages of a change, not dates
+   to remember.
 """
 
 FORMAT_GUIDE = """\
