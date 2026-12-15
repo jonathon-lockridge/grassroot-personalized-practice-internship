@@ -352,12 +352,14 @@ what they will practice. The lessons themselves are taught elsewhere, so keep it
   its units and topics and their numbering, and keep to the part the request names.
 - Each lesson teaches 1 to 4 skills, with 2 to 4 short notes (a line each) on what it
   teaches, so a problem writer knows what the student has learned.
-- A skill is one thing a student can get right or wrong in a single step, named as
-  something they do ("explain why colonists protested the Stamp Act", "find the work
-  done by a constant force"), with the skills it builds on as prerequisites. A skill
-  practiced across many lessons instead of taught in one, like "choose the principle
-  that applies" in physics or "judge a source's purpose from its author and audience"
-  in history, is general: it belongs to no lesson. Most subjects have 0 to 3.
+- A skill is one thing a student can get right or wrong in a single step, with the
+  skills it builds on as prerequisites. Name it as a topic, not an instruction: the
+  page puts the name in sentences like "you mastered ___" and "this problem starts
+  you on ___". So "why colonists protested the Stamp Act", "work done by a constant
+  force", not "Explain why..." or "Find the work...". A skill practiced across many
+  lessons instead of taught in one, like "choosing the principle that applies" in
+  physics or "a source's purpose, from its author and audience" in history, is
+  general: it belongs to no lesson. Most subjects have 0 to 3.
 - The kinds of step that suit the subject, from the four a student can answer:
   "choice" (pick one option), "number" (type a number), "order" (put items in
   order) and "expression" (type a formula). Physics and math use all four; history

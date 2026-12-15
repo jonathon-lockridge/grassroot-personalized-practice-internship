@@ -1,0 +1,464 @@
+{
+  "id": "ap-us-history-period-3",
+  "title": "AP US History: Period 3, 1754–1800",
+  "skills": [
+    {
+      "id": "analyze_source_perspective",
+      "name": "Analyze a source’s perspective or purpose using its historical context",
+      "prerequisites": [],
+      "general": true
+    },
+    {
+      "id": "contextualize_period_3",
+      "name": "Connect developments before 1754 to events in Period 3",
+      "prerequisites": [],
+      "general": false
+    },
+    {
+      "id": "explain_colonial_diversity",
+      "name": "Explain how colonial regions differed before the Revolution",
+      "prerequisites": [],
+      "general": false
+    },
+    {
+      "id": "explain_seven_years_war",
+      "name": "Explain the causes and outcome of the Seven Years’ War in North America",
+      "prerequisites": [
+        "contextualize_period_3"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_war_aftermath",
+      "name": "Explain how the war changed Britain’s relationship with colonists and Native peoples",
+      "prerequisites": [
+        "explain_seven_years_war"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_taxation_protests",
+      "name": "Explain why colonists protested British taxes and imperial policies",
+      "prerequisites": [
+        "explain_war_aftermath"
+      ],
+      "general": false
+    },
+    {
+      "id": "trace_imperial_crisis",
+      "name": "Trace the escalation from imperial reforms to armed conflict",
+      "prerequisites": [
+        "explain_taxation_protests"
+      ],
+      "general": false
+    },
+    {
+      "id": "identify_revolutionary_ideas",
+      "name": "Identify Enlightenment and republican ideas in revolutionary arguments",
+      "prerequisites": [
+        "explain_taxation_protests"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_independence_arguments",
+      "name": "Explain how revolutionary ideas supported the case for independence",
+      "prerequisites": [
+        "identify_revolutionary_ideas"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_revolutionary_outcome",
+      "name": "Explain factors that contributed to the American victory",
+      "prerequisites": [
+        "trace_imperial_crisis"
+      ],
+      "general": false
+    },
+    {
+      "id": "compare_wartime_choices",
+      "name": "Compare how different groups responded to the Revolutionary War",
+      "prerequisites": [
+        "trace_imperial_crisis"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_revolutionary_reforms",
+      "name": "Explain how revolutionary ideals influenced political and social reforms",
+      "prerequisites": [
+        "explain_independence_arguments"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_limits_of_equality",
+      "name": "Explain the limits of revolutionary equality for women and enslaved people",
+      "prerequisites": [
+        "explain_revolutionary_reforms"
+      ],
+      "general": false
+    },
+    {
+      "id": "evaluate_articles",
+      "name": "Explain the strengths and weaknesses of government under the Articles of Confederation",
+      "prerequisites": [
+        "explain_revolutionary_outcome"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_confederation_crisis",
+      "name": "Explain how postwar difficulties prompted calls for a stronger national government",
+      "prerequisites": [
+        "evaluate_articles"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_convention_compromises",
+      "name": "Explain major compromises made at the Constitutional Convention",
+      "prerequisites": [
+        "explain_confederation_crisis"
+      ],
+      "general": false
+    },
+    {
+      "id": "compare_ratification_arguments",
+      "name": "Compare Federalist and Anti-Federalist arguments over ratification",
+      "prerequisites": [
+        "explain_convention_compromises"
+      ],
+      "general": false
+    },
+    {
+      "id": "apply_constitutional_principles",
+      "name": "Identify federalism, separation of powers, and checks and balances in the Constitution",
+      "prerequisites": [
+        "explain_convention_compromises"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_bill_of_rights",
+      "name": "Explain the origins and purpose of the Bill of Rights",
+      "prerequisites": [
+        "compare_ratification_arguments"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_first_parties",
+      "name": "Explain how domestic and foreign policy disputes contributed to the first political parties",
+      "prerequisites": [
+        "apply_constitutional_principles"
+      ],
+      "general": false
+    },
+    {
+      "id": "compare_early_republic_policies",
+      "name": "Compare Federalist and Democratic-Republican positions on national policy",
+      "prerequisites": [
+        "explain_first_parties"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_national_identity",
+      "name": "Explain how Americans expressed a distinct national identity after independence",
+      "prerequisites": [
+        "explain_revolutionary_reforms"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_identity_limits",
+      "name": "Explain how regional, racial, and gender differences complicated a shared national identity",
+      "prerequisites": [
+        "explain_national_identity",
+        "explain_limits_of_equality"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_westward_movement",
+      "name": "Explain causes and effects of migration across the Appalachians",
+      "prerequisites": [
+        "evaluate_articles"
+      ],
+      "general": false
+    },
+    {
+      "id": "explain_native_resistance",
+      "name": "Explain Native resistance and federal responses to western settlement",
+      "prerequisites": [
+        "explain_westward_movement"
+      ],
+      "general": false
+    },
+    {
+      "id": "identify_period_change",
+      "name": "Identify major political and social changes from 1754 to 1800",
+      "prerequisites": [
+        "explain_revolutionary_reforms",
+        "explain_first_parties"
+      ],
+      "general": false
+    },
+    {
+      "id": "identify_period_continuity",
+      "name": "Identify continuities across the Revolution and early republic",
+      "prerequisites": [
+        "explain_identity_limits",
+        "explain_native_resistance"
+      ],
+      "general": false
+    }
+  ],
+  "problems": [],
+  "units": [
+    {
+      "title": "Unit 3: Period 3, 1754–1800",
+      "lessons": [
+        {
+          "id": "3_1_contextualizing_period_3",
+          "title": "3.1 Contextualizing Period 3",
+          "skills": [
+            "contextualize_period_3",
+            "explain_colonial_diversity"
+          ],
+          "notes": [
+            "Connect colonial development and imperial competition to the period.",
+            "Compare the economies and societies of colonial regions."
+          ]
+        },
+        {
+          "id": "3_2_seven_years_war",
+          "title": "3.2 The Seven Years’ War",
+          "skills": [
+            "explain_seven_years_war",
+            "explain_war_aftermath"
+          ],
+          "notes": [
+            "Examine imperial and Native interests in North America.",
+            "Connect British victory to debt, frontier policy, and colonial tensions."
+          ]
+        },
+        {
+          "id": "3_3_taxation_without_representation",
+          "title": "3.3 Taxation Without Representation",
+          "skills": [
+            "explain_taxation_protests",
+            "trace_imperial_crisis"
+          ],
+          "notes": [
+            "Examine colonial objections to taxation and parliamentary authority.",
+            "Trace protests and British responses through the outbreak of war."
+          ]
+        },
+        {
+          "id": "3_4_philosophical_foundations",
+          "title": "3.4 Philosophical Foundations of the American Revolution",
+          "skills": [
+            "identify_revolutionary_ideas",
+            "explain_independence_arguments"
+          ],
+          "notes": [
+            "Recognize natural rights, popular sovereignty, and republicanism.",
+            "Connect these ideas to arguments in the Declaration of Independence."
+          ]
+        },
+        {
+          "id": "3_5_american_revolution",
+          "title": "3.5 The American Revolution",
+          "skills": [
+            "explain_revolutionary_outcome",
+            "compare_wartime_choices"
+          ],
+          "notes": [
+            "Examine military strategy, geography, and French assistance.",
+            "Compare the choices of Patriots, Loyalists, Native peoples, and African Americans."
+          ]
+        },
+        {
+          "id": "3_6_influence_of_revolutionary_ideals",
+          "title": "3.6 The Influence of Revolutionary Ideals",
+          "skills": [
+            "explain_revolutionary_reforms",
+            "explain_limits_of_equality"
+          ],
+          "notes": [
+            "Connect revolutionary ideals to state constitutions and challenges to slavery.",
+            "Examine gradual emancipation, continued enslavement, and women’s roles."
+          ]
+        },
+        {
+          "id": "3_7_articles_of_confederation",
+          "title": "3.7 The Articles of Confederation",
+          "skills": [
+            "evaluate_articles",
+            "explain_confederation_crisis"
+          ],
+          "notes": [
+            "Examine national powers and the Northwest Ordinance.",
+            "Connect fiscal problems and Shays’ Rebellion to demands for change."
+          ]
+        },
+        {
+          "id": "3_8_3_9_convention_and_constitution",
+          "title": "3.8 The Constitutional Convention and Debates over Ratification; 3.9 The Constitution",
+          "skills": [
+            "explain_convention_compromises",
+            "compare_ratification_arguments",
+            "apply_constitutional_principles",
+            "explain_bill_of_rights"
+          ],
+          "notes": [
+            "Examine compromises over representation and slavery.",
+            "Compare ratification arguments about national power and individual rights.",
+            "Identify the distribution and limits of governmental power.",
+            "Explain how ratification debates led to the Bill of Rights."
+          ]
+        },
+        {
+          "id": "3_10_shaping_a_new_republic",
+          "title": "3.10 Shaping a New Republic",
+          "skills": [
+            "explain_first_parties",
+            "compare_early_republic_policies"
+          ],
+          "notes": [
+            "Examine disputes over finance, federal power, and the French Revolution.",
+            "Compare Federalist and Democratic-Republican visions for the republic."
+          ]
+        },
+        {
+          "id": "3_11_developing_an_american_identity",
+          "title": "3.11 Developing an American Identity",
+          "skills": [
+            "explain_national_identity",
+            "explain_identity_limits"
+          ],
+          "notes": [
+            "Examine education, culture, and republican motherhood in the new nation.",
+            "Consider how exclusion and regional differences complicated national identity."
+          ]
+        },
+        {
+          "id": "3_12_movement_in_the_early_republic",
+          "title": "3.12 Movement in the Early Republic",
+          "skills": [
+            "explain_westward_movement",
+            "explain_native_resistance"
+          ],
+          "notes": [
+            "Examine migration and competing claims to western lands.",
+            "Connect settlement to Native resistance, warfare, and treaties."
+          ]
+        },
+        {
+          "id": "3_13_continuity_and_change",
+          "title": "3.13 Continuity and Change in Period 3",
+          "skills": [
+            "identify_period_change",
+            "identify_period_continuity"
+          ],
+          "notes": [
+            "Trace changes in government and political ideals across the period.",
+            "Identify continuities in slavery, inequality, and conflict over land."
+          ]
+        }
+      ]
+    }
+  ],
+  "step_kinds": [
+    "choice",
+    "order"
+  ],
+  "source_based": true,
+  "sources": [
+    {
+      "id": "albany_plan_of_union",
+      "title": "Albany Plan of Union",
+      "author": "Albany Congress",
+      "date": "1754",
+      "text": "It is proposed that humble application be made for an act of Parliament of Great Britain, by virtue of which one general government may be formed in America, including all the said colonies, within and under which government each colony may retain its present constitution, except in the particulars wherein a change may be directed by the said act, as hereafter follows.\n\n1. That the said general government be administered by a President-General, to be appointed and supported by the crown; and a Grand Council, to be chosen by the representatives of the people of the several Colonies met in their respective assemblies.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/albany.asp"
+    },
+    {
+      "id": "royal_proclamation_1763",
+      "title": "The Royal Proclamation of 1763",
+      "author": "King George III",
+      "date": "October 7, 1763",
+      "text": "And We do further declare it to be Our Royal Will and Pleasure, for the present as aforesaid, to reserve under our Sovereignty, Protection, and Dominion, for the use of the said Indians, all the Lands and Territories not included within the Limits of Our said Three new Governments, or within the Limits of the Territory granted to the Hudson's Bay Company, as also all the Lands and Territories lying to the Westward of the Sources of the Rivers which fall into the Sea from the West and North West as aforesaid.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/proc1763.asp"
+    },
+    {
+      "id": "stamp_act_congress_resolutions",
+      "title": "Declaration of Rights and Grievances",
+      "author": "Stamp Act Congress",
+      "date": "October 19, 1765",
+      "text": "That His Majesty's liege subjects in these colonies, are entitled to all the inherent rights and liberties of his natural born subjects within the kingdom of Great-Britain.\n\nThat it is inseparably essential to the freedom of a people, and the undoubted right of Englishmen, that no taxes be imposed on them, but with their own consent, given personally, or by their representatives.\n\nThat the only representatives of the people of these colonies, are persons chosen therein by themselves, and that no taxes ever have been, or can be constitutionally imposed on them, but by their respective legislatures.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/resolu65.asp"
+    },
+    {
+      "id": "declaration_of_independence_rights",
+      "title": "Declaration of Independence",
+      "author": "Second Continental Congress",
+      "date": "July 4, 1776",
+      "text": "We hold these truths to be self-evident: That all men are created equal; that they are endowed by their Creator with certain unalienable rights; that among these are life, liberty, and the pursuit of happiness; that, to secure these rights, governments are instituted among men, deriving their just powers from the consent of the governed; that whenever any form of government becomes destructive of these ends, it is the right of the people to alter or to abolish it, and to institute new government, laying its foundation on such principles, and organizing its powers in such form, as to them shall seem most likely to effect their safety and happiness.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/declare.asp"
+    },
+    {
+      "id": "declaration_of_independence_grievances",
+      "title": "Declaration of Independence (list of grievances)",
+      "author": "Second Continental Congress",
+      "date": "July 4, 1776",
+      "text": "He has refused his assent to laws, the most wholesome and necessary for the public good.\n\nHe has dissolved representative houses repeatedly, for opposing, with manly firmness, his invasions on the rights of the people.\n\nFor cutting off our trade with all parts of the world;\n\nFor imposing taxes on us without our consent;",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/declare.asp"
+    },
+    {
+      "id": "articles_of_confederation_league",
+      "title": "Articles of Confederation, Articles II and III",
+      "author": "Continental Congress",
+      "date": "March 1, 1781",
+      "text": "Each state retains its sovereignty, freedom, and independence, and every power, jurisdiction, and right, which is not by this Confederation expressly delegated to the United States, in Congress assembled.\n\nThe said States hereby severally enter into a firm league of friendship with each other, for their common defense, the security of their liberties, and their mutual and general welfare, binding themselves to assist each other, against all force offered to, or attacks made upon them, or any of them, on account of religion, sovereignty, trade, or any other pretense whatever.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/artconf.asp"
+    },
+    {
+      "id": "articles_of_confederation_treasury",
+      "title": "Articles of Confederation, Article VIII",
+      "author": "Continental Congress",
+      "date": "March 1, 1781",
+      "text": "All charges of war, and all other expenses that shall be incurred for the common defense or general welfare, and allowed by the United States in Congress assembled, shall be defrayed out of a common treasury, which shall be supplied by the several States in proportion to the value of all land within each State, granted or surveyed for any person, as such land and the buildings and improvements thereon shall be estimated according to such mode as the United States in Congress assembled, shall from time to time direct and appoint.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/artconf.asp"
+    },
+    {
+      "id": "federalist_10",
+      "title": "The Federalist No. 10",
+      "author": "James Madison (writing as Publius)",
+      "date": "November 23, 1787",
+      "text": "By a faction, I understand a number of citizens, whether amounting to a majority or a minority of the whole, who are united and actuated by some common impulse of passion, or of interest, adversed to the rights of other citizens, or to the permanent and aggregate interests of the community.\n\nThere are again two methods of removing the causes of faction: the one, by destroying the liberty which is essential to its existence; the other, by giving to every citizen the same opinions, the same passions, and the same interests.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/fed10.asp"
+    },
+    {
+      "id": "washington_farewell_address",
+      "title": "Farewell Address",
+      "author": "George Washington",
+      "date": "1796",
+      "text": "The alternate domination of one faction over another, sharpened by the spirit of revenge, natural to party dissension, which in different ages and countries has perpetrated the most horrid enormities, is itself a frightful despotism. But this leads at length to a more formal and permanent despotism.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/washing.asp"
+    }
+  ],
+  "left_out": ""
+}
