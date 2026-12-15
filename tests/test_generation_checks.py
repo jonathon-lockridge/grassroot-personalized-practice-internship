@@ -418,6 +418,18 @@ def test_a_right_option_that_is_longest_by_far_is_a_fault() -> None:
     assert giveaway_faults(even) == []
 
 
+def test_a_right_option_just_one_word_longer_than_a_wrong_one_is_not_a_giveaway() -> None:
+    # Real run 2026-12-15: 23 words against 22, 18 and 15 was called "longest by far",
+    # because the short option pulled the average down. Side by side they look alike.
+    def words(count: int, word: str) -> str:
+        return " ".join([word] * count)
+
+    close = a_choice_problem(words(23, "right"), [words(22, "a"), words(18, "b"), words(15, "c")])
+    assert not any("longest by far" in fault for fault in giveaway_faults(close))
+    far = a_choice_problem(words(23, "right"), [words(20, "a"), words(18, "b"), words(15, "c")])
+    assert any("longest by far" in fault for fault in giveaway_faults(far))
+
+
 def test_cue_words_only_in_wrong_options_are_a_fault() -> None:
     problem = a_choice_problem(
         "Both are conserved", ["Only momentum is conserved", "Energy is never conserved"]

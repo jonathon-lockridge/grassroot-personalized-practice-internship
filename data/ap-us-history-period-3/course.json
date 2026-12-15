@@ -458,6 +458,60 @@
       "text": "The alternate domination of one faction over another, sharpened by the spirit of revenge, natural to party dissension, which in different ages and countries has perpetrated the most horrid enormities, is itself a frightful despotism. But this leads at length to a more formal and permanent despotism.",
       "credit": "The Avalon Project, Yale Law School",
       "url": "https://avalon.law.yale.edu/18th_century/washing.asp"
+    },
+    {
+      "id": "constitution_representation",
+      "title": "The Constitution, Article I, Section 2",
+      "author": "Constitutional Convention",
+      "date": "September 17, 1787",
+      "text": "3. Representatives and direct taxes shall be apportioned among the several States which may be included within this Union, according to their respective numbers, which shall be determined by adding the whole number of free persons, including those bound to service for a term of years, and excluding Indians not taxed, three-fifths of all other persons.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/art1.asp"
+    },
+    {
+      "id": "constitution_powers_of_congress",
+      "title": "The Constitution, Article I, Section 8 (selected clauses)",
+      "author": "Constitutional Convention",
+      "date": "September 17, 1787",
+      "text": "The Congress shall have the power\n\n1. To lay and collect taxes, duties, imposts and excises, to pay the debts and provide for the common defence and general welfare of the United States; but all duties, imposts and excises shall be uniform throughout the United States:\n\n2. To borrow money on the credit of the United States:\n\n3. To regulate commerce with foreign nations, and among the several states,and with the Indian tribes:\n\n18. To make all laws which shall be necessary and proper for carrying into execution the foregoing powers, and all other powers vested by this constitution in the government of the United States, or in any department or officer thereof.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/art1.asp"
+    },
+    {
+      "id": "federalist_51",
+      "title": "The Federalist No. 51",
+      "author": "James Madison (writing as Publius)",
+      "date": "February 8, 1788",
+      "text": "Ambition must be made to counteract ambition. The interest of the man must be connected with the constitutional rights of the place. It may be a reflection on human nature, that such devices should be necessary to control the abuses of government. But what is government itself, but the greatest of all reflections on human nature? If men were angels, no government would be necessary. If angels were to govern men, neither external nor internal controls on government would be necessary. In framing a government which is to be administered by men over men, the great difficulty lies in this: you must first enable the government to control the governed; and in the next place oblige it to control itself.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/fed51.asp"
+    },
+    {
+      "id": "bill_of_rights",
+      "title": "The Bill of Rights, Amendments I, IX and X",
+      "author": "First Congress",
+      "date": "1789 (ratified 1791)",
+      "text": "Congress shall make no law respecting an establishment of religion, or prohibiting the free exercise thereof; or abridging the freedom of speech, or of the press; or the right of the people peaceably to assemble, and to petition the Government for a redress of grievances.\n\nThe enumeration in the Constitution, of certain rights, shall not be construed to deny or disparage others retained by the people.\n\nThe powers not delegated to the United States by the Constitution, nor prohibited by it to the States, are reserved to the States respectively, or to the people.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/rights1.asp"
+    },
+    {
+      "id": "jefferson_bank_opinion",
+      "title": "Opinion on the Constitutionality of a National Bank",
+      "author": "Thomas Jefferson, Secretary of State",
+      "date": "February 15, 1791",
+      "text": "I consider the foundation of the Constitution as laid on this ground: That \" all powers not delegated to the United States, by the Constitution, nor prohibited by it to the States, are reserved to the States or to the people.\" [XIIth amendment.] To take a single step beyond the boundaries thus specially drawn around the powers of Congress, is to take possession of a boundless field of power, no longer susceptible of any definition.\n\n2. The second general phrase is, \"to make all laws necessary and proper for carrying into execution the enumerated powers.\" But they can all be carried into execution without a bank. A bank therefore is not necessary, and consequently not authorized by this phrase.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/bank-tj.asp"
+    },
+    {
+      "id": "hamilton_bank_opinion",
+      "title": "Opinion as to the Constitutionality of the Bank of the United States",
+      "author": "Alexander Hamilton, Secretary of the Treasury",
+      "date": "February 23, 1791",
+      "text": "It is certain that neither the grammatical nor popular sense of the term requires that construction. According to both, necessary often means no more than needful, requisite, incidental, useful, or conducive to.\n\nThis criterion is the end, to which the measure relates as a mean. If the end be clearly comprehended within any of the specified powers, and if the measure have an obvious relation to that end, and is not forbidden by any particular provision of the Constitution, it may safely be deemed to come within the compass of the national authority.",
+      "credit": "The Avalon Project, Yale Law School",
+      "url": "https://avalon.law.yale.edu/18th_century/bank-ah.asp"
     }
   ],
   "left_out": ""

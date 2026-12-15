@@ -355,3 +355,11 @@ def test_a_made_up_quote_in_an_explanation_does_not_count() -> None:
     ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})
     faults = source_needed_faults(ai, problem, source)
     assert len(faults) == 1 and "quote the source's words" in faults[0]
+
+
+def test_the_us_history_course_has_the_same_sources_as_its_sources_file() -> None:
+    from plain_course import REAL_COURSE
+
+    folder = REAL_COURSE.parents[1] / "ap-us-history-period-3"
+    course = json.loads((folder / "course.json").read_text(encoding="utf-8"))
+    assert course["sources"] == json.loads((folder / "sources.json").read_text(encoding="utf-8"))

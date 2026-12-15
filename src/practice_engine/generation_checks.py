@@ -60,6 +60,9 @@ _WORK_SHOWN = 300
 # test-wise students pick the longest option (Haladyna, Downing and Rodriguez 2002).
 LONGEST_SHARE = 1.25
 LONGEST_EXTRA_WORDS = 3
+# ...and it must stand out from the longest wrong option too: one short wrong option
+# pulls the average down, and 23 words beside 22 is no cue (real run, 2026-12-15).
+LONGEST_GAP_WORDS = 2
 # A quotation this many words or longer must be word for word from the problem's source:
 # shorter ones ("the 'firm league'") are too short to be misquoted (decided 2026-12-14).
 QUOTE_WORDS = 4
@@ -145,7 +148,7 @@ def giveaway_faults(problem: Problem) -> list[str]:
         wrong_words = [_word_count(option) for option in wrong]
         average = sum(wrong_words) / len(wrong_words)
         if (
-            right_words > max(wrong_words)
+            right_words - max(wrong_words) >= LONGEST_GAP_WORDS
             and right_words >= LONGEST_SHARE * average
             and right_words - average >= LONGEST_EXTRA_WORDS
         ):

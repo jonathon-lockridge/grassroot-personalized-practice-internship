@@ -157,6 +157,15 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
 ## Roadmap
 
 - T7, AI-written practice problems (now, eight of eleven steps done, and most of T7h): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. For a new subject it drafts a minimal outline first; history problems are built around real sources. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
+
+  Real runs so far (each problem gets up to 3 tries before it is dropped):
+
+  | Course | Passed | Cost |
+  |---|---|---|
+  | AP Physics C (lessons 3.2 and 4.1) | 6 of 6 | $0.31 |
+  | AP US History (lessons 3.3, 3.4, 3.7, 3.8–3.9, 3.10) | 9 of 33 | $2.31, plus $0.03 for the outline |
+
+  Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. Lesson 3.10 still passes rarely, because the French Revolution and the Jay Treaty have no source yet.
 - T10, simulated students with different learning types (fast, slow, forgetful, guessing), each tested like T6.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 
