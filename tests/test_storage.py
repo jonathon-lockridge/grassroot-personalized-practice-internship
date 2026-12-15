@@ -19,16 +19,21 @@ from practice_engine.mastery import new_mastery_state, update_mastery
 from practice_engine.models import Course, Step, StepAnswer, fill_problem, load_course
 from practice_engine.selection import MissedStep, Pick
 from practice_engine.storage import (
+    SCHEMA_VERSION,
     check_saved_answers,
+    clear_reports,
     forget_student,
     list_students,
     load_history,
     load_mastery,
     load_picks,
+    load_reports,
     load_tries,
     open_storage,
+    reported_problems,
     save_answer,
     save_picks,
+    save_report,
 )
 
 # Problem push_cart: step 1 is choose_principle, step 2 work_constant_force,
@@ -359,9 +364,13 @@ def test_forgetting_a_student_removes_every_row_about_them(course: Course, path:
         save_picks(db, course, "sam", a_batch(), START_TIME)
         save(db, course, answer(1, True, nickname="ali"))
         save_picks(db, course, "ali", a_batch()[:1], START_TIME)
+        save_report(db, course, "sam", "push_cart", "confusing", "", START_TIME)
 
-        # 1 student row + 4 answers + 2 picks.
-        assert forget_student(db, "sam") == 7
+        # 1 student row + 4 answers + 2 picks + 1 report with the name taken off.
+        assert forget_student(db, "sam") == 8
+        # The report still holds the problem back, without the name.
+        assert reported_problems(db, course) == {"push_cart"}
+        assert [report.nickname for report in load_reports(db)] == [""]
         assert forget_student(db, "sam") == 0
 
         # No row in any table still holds "sam"; every table has a nickname column.
@@ -371,7 +380,7 @@ def test_forgetting_a_student_removes_every_row_about_them(course: Course, path:
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
             )
         ]
-        assert set(tables) == {"students", "answers", "picks"}
+        assert set(tables) == {"students", "answers", "picks", "reports"}
         for table in tables:
             # Table names come from the database itself, not from outside input.
             (left,) = db.execute(
@@ -568,7 +577,7 @@ def test_a_layout_2_file_gains_the_variant_column_and_keeps_its_answers(
         db.commit()
 
     with closing(open_storage(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert load_history(db, course, "sam") == [answer(1, True)]
 
 
@@ -596,3 +605,75 @@ def test_two_requests_opening_an_old_file_at_once_both_work(course: Course, path
         thread.join()
 
     assert errors == []
+
+
+# Reports (T7i): a student says a problem is wrong, and it stops being picked.
+
+
+def test_a_reported_problem_is_held_back_until_it_is_cleared(course: Course, path: Path) -> None:
+    later = START_TIME + timedelta(hours=2)
+    with closing(open_storage(path)) as db:
+        assert reported_problems(db, course) == set()
+        save_report(
+            db, course, "sam", "push_cart", "wrong_answer", "  Step 2 says 30 J.  ", START_TIME
+        )
+        save_report(db, course, "ali", "push_cart", "confusing", "", START_TIME)
+        assert reported_problems(db, course) == {"push_cart"}
+
+        reports = load_reports(db)
+        assert [(r.nickname, r.reason, r.note) for r in reports] == [
+            ("sam", "wrong_answer", "Step 2 says 30 J."),
+            ("ali", "confusing", ""),
+        ]
+        assert reports[0].course_id == course.id and reports[0].reported_at == START_TIME
+
+        # Someone checks it and puts it back: both reports are cleared, and kept.
+        assert clear_reports(db, "push_cart", later) == 2
+        assert reported_problems(db, course) == set()
+        assert load_reports(db) == []
+        assert [r.cleared_at for r in load_reports(db, include_cleared=True)] == [later, later]
+
+        # A new report pulls it again.
+        save_report(db, course, "sam", "push_cart", "other", "Still odd.", later)
+        assert reported_problems(db, course) == {"push_cart"}
+
+
+def test_reports_are_kept_per_course(course: Course, path: Path) -> None:
+    other = course.model_copy(update={"id": "another-course"})
+    with closing(open_storage(path)) as db:
+        save_report(db, course, "sam", "push_cart", "confusing", "", START_TIME)
+        assert reported_problems(db, other) == set()
+        assert len(load_reports(db, course_id="another-course")) == 0
+
+
+@pytest.mark.parametrize(
+    ("problem_id", "reason", "note", "message"),
+    [
+        ("no_such_problem", "confusing", "", "no problem"),
+        ("push_cart", "boring", "", "reason"),
+        ("push_cart", "other", "x" * 501, "too long"),
+    ],
+)
+def test_a_report_that_makes_no_sense_is_refused(
+    course: Course, path: Path, problem_id: str, reason: str, note: str, message: str
+) -> None:
+    with closing(open_storage(path)) as db:
+        with pytest.raises(ValueError, match=message):
+            save_report(db, course, "sam", problem_id, reason, note, START_TIME)
+        assert load_reports(db) == []
+
+
+def test_a_layout_3_file_gains_the_reports_table_and_keeps_its_answers(
+    course: Course, path: Path
+) -> None:
+    with closing(open_storage(path)) as db:
+        save(db, course, answer(1, True))
+        db.execute("DROP TABLE reports")
+        db.execute("PRAGMA user_version = 3")
+        db.commit()
+
+    with closing(open_storage(path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        assert load_history(db, course, "sam") == [answer(1, True)]
+        save_report(db, course, "sam", "push_cart", "confusing", "", START_TIME)
+        assert reported_problems(db, course) == {"push_cart"}

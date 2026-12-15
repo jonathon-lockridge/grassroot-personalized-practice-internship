@@ -629,3 +629,85 @@ def test_only_checked_variants_are_handed_out(client: TestClient) -> None:
     variants = {open_variant(client)["variant"] for _ in range(30)}
 
     assert all(1 <= v <= TEMPLATE_VARIANTS for v in variants)
+
+
+# Reporting a problem (T7i).
+
+
+def report(client: TestClient, problem_id: str, reason: str = "wrong_answer", note: str = ""):
+    sent = {"nickname": "kiwi", "problem_id": problem_id, "reason": reason, "note": note}
+    return client.post("/api/report", json=sent)
+
+
+def test_a_reported_problem_is_no_longer_picked_for_anyone(client: TestClient) -> None:
+    lesson = {"lesson_id": "3_5_power"}
+    first = client.post("/api/lesson/next", json={"nickname": "kiwi", **lesson}).json()["pick"]
+    reported = first["problem_id"]
+
+    response = report(client, reported, note="The answer to step 2 looks wrong.")
+    assert response.status_code == 200
+    assert response.json() == {"reported": True}
+
+    # A new student would have got the same first problem; now it is left out.
+    other = client.post("/api/lesson/next", json={"nickname": "lime", **lesson}).json()["pick"]
+    assert other is None or other["problem_id"] != reported
+    # It can still be opened, so a page already showing it does not break.
+    assert client.get(f"/api/problems/{reported}").status_code == 200
+
+
+def test_answers_to_a_reported_problem_still_count(client: TestClient) -> None:
+    before = client.post("/api/start", json={"nickname": "kiwi"}).json()["mastery"]
+    answer(client, PRINCIPLE)
+    assert report(client, "push_cart").status_code == 200
+
+    after = client.post("/api/start", json={"nickname": "kiwi"}).json()["mastery"]
+    skill = next(i for i, s in enumerate(before) if s["id"] == "choose_principle")
+    assert after[skill]["mastery"] > before[skill]["mastery"]
+
+
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [
+        ({"problem_id": "no_such_problem"}, 404),
+        ({"reason": "boring"}, 422),
+        ({"note": "x" * 501}, 422),
+        ({"nickname": "<script>"}, 422),
+    ],
+)
+def test_a_report_that_makes_no_sense_is_refused(client: TestClient, change, status) -> None:
+    sent = {"nickname": "kiwi", "problem_id": "push_cart", "reason": "confusing", "note": ""}
+    response = client.post("/api/report", json=sent | change)
+    assert response.status_code == status
+
+
+def test_a_reported_problem_leaves_the_batch_of_next_problems(client: TestClient) -> None:
+    def batch(nickname: str) -> list[str]:
+        picks = client.post("/api/next", json={"nickname": nickname}).json()["picks"]
+        return [pick["problem_id"] for pick in picks]
+
+    first = batch("plum")
+    assert report(client, first[0]).status_code == 200
+    assert first[0] not in batch("pear")
+
+
+def test_the_page_and_the_saved_file_agree_on_the_reasons() -> None:
+    from typing import get_args
+
+    from practice_engine.api import ReportRequest
+    from practice_engine.storage import REPORT_REASONS
+
+    assert get_args(ReportRequest.model_fields["reason"].annotation) == REPORT_REASONS
+
+
+def test_a_miss_on_a_reported_problem_still_gets_its_follow_up(client: TestClient) -> None:
+    # Review 2026-12-15: the answers to a reported problem must still shape the picks.
+    answer(client, WRONG_PRINCIPLE)
+    assert report(client, "push_cart").status_code == 200
+
+    picks = client.post("/api/next", json={"nickname": "kiwi"}).json()["picks"]
+    assert picks[0]["rule"] == "follow_up"
+    assert all(pick["rule"] != "starting_check" for pick in picks)
+    assert "push_cart" not in [pick["problem_id"] for pick in picks]
+    lesson = {"nickname": "kiwi", "lesson_id": "3_2_work"}
+    pick = client.post("/api/lesson/next", json=lesson).json()["pick"]
+    assert pick["rule"] != "starting_check" and pick["problem_id"] != "push_cart"

@@ -38,6 +38,11 @@ The requests:
   nothing fresh left today. With no lesson_id, the whole course is the lesson.
   With an AI set up, it also starts writing a problem one ahead (live.py, T7g).
 - GET /api/live: whether problems are being written live, and what it has done.
+- POST /api/report {nickname, problem_id, reason, note}: a student reports a problem
+  (T7i). From then on it is not picked for anyone, and live writing does not count it
+  as a fresh problem, until someone checks it and clears the report
+  (`python -m practice_engine.reports`). It can still be opened, so a page already
+  showing it keeps working, and answers already given to it still count.
 
 Students go by nickname only. There is no sign-in: this is a local demo, so someone
 writing their own requests could reopen a problem to get fresh first tries. Plugging
@@ -50,7 +55,7 @@ from collections.abc import Callable, Mapping
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -75,12 +80,15 @@ from practice_engine.models import (
 )
 from practice_engine.selection import READY_MASTERY, Pick, next_problem, next_problems
 from practice_engine.storage import (
+    MAX_NOTE_LENGTH,
     load_history,
     load_mastery,
     load_tries,
     open_storage,
+    reported_problems,
     save_answer,
     save_picks,
+    save_report,
 )
 
 PAGE = Path(__file__).resolve().parent / "page"
@@ -110,6 +118,13 @@ class StartRequest(BaseModel):
 class LessonRequest(BaseModel):
     nickname: Nickname
     lesson_id: str | None = None  # None: practice the whole course
+
+
+class ReportRequest(BaseModel):
+    nickname: Nickname
+    problem_id: str
+    reason: Literal["wrong_answer", "confusing", "other"]  # storage.REPORT_REASONS
+    note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
 
 
 class AnswerRequest(BaseModel):
@@ -273,7 +288,8 @@ def create_app(
         fixed = snapshot()
         state = load_mastery(db, fixed, nickname)
         history = load_history(db, fixed, nickname)
-        picks = next_problems(fixed, state, history, moment, count=BATCH_SIZE)
+        held = reported_problems(db, fixed)
+        picks = next_problems(fixed, state, history, moment, count=BATCH_SIZE, held=held)
         save_picks(db, fixed, nickname, picks, moment)
         known = {problem.id: problem for problem in fixed.problems}
         return [pick_view(pick, known) for pick in picks]
@@ -383,19 +399,38 @@ def create_app(
         with closing(open_storage(db_path)) as db:
             state = load_mastery(db, fixed, request.nickname)
             history = load_history(db, fixed, request.nickname)
-            pick = next_problem(fixed, state, history, moment, focus, taught)
+            held = reported_problems(db, fixed)
+            pick = next_problem(fixed, state, history, moment, focus, taught, held)
             if pick is not None:
                 save_picks(db, fixed, request.nickname, [pick], moment)
         writing = False
         if live is not None and request.lesson_id is not None:
             # Also when nothing is left: that is how a new course gets its first problems.
-            seen = {answer.problem_id for answer in history}
+            # A reported problem is not a fresh one, so it counts as seen.
+            seen = {answer.problem_id for answer in history} | held
             if pick is not None:
                 seen.add(pick.problem_id)
             writing = live.after_pick(lessons[request.lesson_id], state, seen)
         if pick is None:
             return {"pick": None, "writing": writing}
         return {"pick": pick_view(pick, {p.id: p for p in fixed.problems})}
+
+    @app.post("/api/report")
+    def report(request: ReportRequest) -> dict:
+        fixed = snapshot()
+        if not any(problem.id == request.problem_id for problem in fixed.problems):
+            raise HTTPException(404, f"No problem '{request.problem_id}'.")
+        with closing(open_storage(db_path)) as db:
+            save_report(
+                db,
+                fixed,
+                request.nickname,
+                request.problem_id,
+                request.reason,
+                request.note,
+                now(),
+            )
+        return {"reported": True}
 
     @app.get("/api/live")
     def live_view() -> dict:

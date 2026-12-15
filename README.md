@@ -52,7 +52,7 @@ flowchart LR
 | Checking (`checking.py`) | Marks a step right or wrong by its kind: a choice, a typed number within a set tolerance, items put in order, or a typed formula (right when it equals the answer for any values). Text that is not a number, like "five", asks the student to type again instead of counting as wrong. |
 | Mastery (`mastery.py`) | Bayesian Knowledge Tracing. For each skill the engine keeps one number from 0 to 1, how likely it is that the student knows it. A right answer raises it unless it could be a guess, a wrong one lowers it unless it looks like a slip, and practice itself can teach the skill. Only first tries count. A skill is mastered at 0.95 with the last 3 first tries right. |
 | Next problems (`selection.py`) | Picks the next problems by the rules below. |
-| Storage (`storage.py`) | Every answer is kept and never changed, and mastery is worked out again from that history, so the saved numbers always match it. Each pick is saved with its reason. Students go by nicknames, and deleting a student removes all of their data. (One SQLite database file.) |
+| Storage (`storage.py`) | Every answer is kept and never changed, and mastery is worked out again from that history, so the saved numbers always match it. Each pick is saved with its reason, and a problem a student reports is held back until I check it. Students go by nicknames, and deleting a student removes all of their data. (One SQLite database file.) |
 | Simulation (`simulate.py`) | Simulated students with a hidden true knowledge of each skill, used to compare the engine with other orders. |
 
 ### How the next problem is chosen
@@ -110,7 +110,8 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | `src/practice_engine/formulas.py` | Reads and compares formulas safely (no code is ever run from text) |
 | `src/practice_engine/mastery.py` | The mastery estimate (Bayesian Knowledge Tracing) |
 | `src/practice_engine/selection.py` | The next-problem rules and their reasons |
-| `src/practice_engine/storage.py` | Saved students, answers and picks (SQLite) |
+| `src/practice_engine/storage.py` | Saved students, answers, picks and reported problems (SQLite) |
+| `src/practice_engine/reports.py` | Lists students' reports of a problem, and puts a checked problem back (T7i) |
 | `src/practice_engine/simulate.py` | The simulated-student comparison |
 | `src/practice_engine/ai.py` | One small interface to the AI service that writes problems, with a scripted stand-in for tests (T7) |
 | `src/practice_engine/outline.py` | The AI drafts a minimal outline for a new subject, or says plainly that it needs an answer type the engine lacks (T7h) |
@@ -140,6 +141,7 @@ pip install -e ".[dev]"
 pytest -q                                     # run the tests
 python -m practice_engine.simulate --seed 1   # the simulated-student comparison, about 7 seconds
 uvicorn practice_engine.api:app --reload      # the practice page; open http://127.0.0.1:8000
+python -m practice_engine.reports             # problems students reported; --clear ID puts one back
 ```
 
 With an OpenAI key in a `.env` file (copy `.env.example`), the page also writes new problems one ahead while I practice, and `GET /api/live` says what it has written and spent. The same key runs the commands for a new subject:
@@ -154,7 +156,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
 
 ## Roadmap
 
-- T7, AI-written practice problems (now, seven of eleven steps done, and most of T7h): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. For a new subject it drafts a minimal outline first; history problems are built around real sources. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
+- T7, AI-written practice problems (now, eight of eleven steps done, and most of T7h): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. For a new subject it drafts a minimal outline first; history problems are built around real sources. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
 - T10, simulated students with different learning types (fast, slow, forgetful, guessing), each tested like T6.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 

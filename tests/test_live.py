@@ -474,3 +474,33 @@ def test_a_service_that_keeps_failing_is_tried_only_a_few_times(tmp_path) -> Non
     started = [live.after_pick(work_lesson(), state, seen=set()) for _ in range(6)]
     assert started == [True] * MAX_FAILED_JOBS + [False] * (6 - MAX_FAILED_JOBS)
     assert sum(role == "write" for role, _ in ai.calls) == MAX_FAILED_JOBS
+
+
+def test_a_reported_problem_does_not_count_as_fresh(tmp_path) -> None:
+    from test_generate_command import scripted
+    from test_sources import history_course, letter_problem
+
+    path = tmp_path / "course.json"
+    path.write_text(history_course().model_dump_json(), encoding="utf-8")
+
+    def app(fresh_enough: int) -> TestClient:
+        return TestClient(
+            create_app(
+                path,
+                tmp_path / "practice.db",
+                clock=Clock(),
+                ai=scripted(),
+                generated_path=tmp_path / "generated" / "problems.json",
+                live_options={"run": lambda job: job(), "fresh_enough": fresh_enough},
+            )
+        )
+
+    client = app(fresh_enough=1)
+    reported = letter_problem()["id"]
+    sent = {"nickname": "kiwi", "problem_id": reported, "reason": "confusing", "note": ""}
+    assert client.post("/api/report", json=sent).status_code == 200
+
+    # The course's one problem is reported, so a new student has nothing to pick, and
+    # a new problem is written even though the reported one was never seen.
+    reply = client.post("/api/lesson/next", json={"nickname": "lime", "lesson_id": "1_1_protest"})
+    assert reply.json() == {"pick": None, "writing": True}

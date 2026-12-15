@@ -167,6 +167,7 @@ Nothing here knows about algebra or physics, and nothing here touches the web
 server or stored data.
 """
 
+from collections.abc import Set
 from datetime import UTC, datetime, timedelta
 from typing import Literal, get_args
 
@@ -285,11 +286,13 @@ def next_problems(
     now: datetime,
     count: int = 3,
     focus: set[str] | None = None,
+    held: Set[str] = frozenset(),
 ) -> list[Pick]:
     """Up to `count` next problems for the student, most important first.
 
     `focus`, if given, is the skills of the lesson being practiced: they go first
-    within each rule (see "Practicing one lesson" at the top).
+    within each rule (see "Practicing one lesson" at the top). Problem ids in `held`
+    (reported by a student, T7i) are never picked, but answers to them still count.
 
     `history` is the step answers of this student (answers by other students are
     ignored), and `now` is the current date and time (passed in so that tests can
@@ -301,9 +304,9 @@ def next_problems(
     history, skill_of_step = _own_history(course, state, history, now)
     focus = focus or None  # an empty set means no lesson: the whole course
     if not history:
-        return _starting_check(course, state, count, focus)
+        return _starting_check(course, state, count, focus, held)
 
-    selector = _Selector(course, state, history, now, skill_of_step, focus)
+    selector = _Selector(course, state, history, now, skill_of_step, focus, held)
     return _fill_batch(selector, count)
 
 
@@ -486,6 +489,7 @@ def next_problem(
     now: datetime,
     focus: set[str] | None = None,
     taught: set[str] | None = None,
+    held: Set[str] = frozenset(),
 ) -> Pick | None:
     """The one next problem for a student practicing one lesson, whose skills are
     `focus` (None: the whole course), or None when nothing fresh is left today (see
@@ -494,15 +498,16 @@ def next_problem(
     problem just answered. `taught`, if given, is the skills taught so far (this
     lesson's and the earlier lessons', in curriculum order): a problem with a step on
     any other skill comes after one without, so a follow-up never lands in a topic
-    the student has not met. Stops with a ValueError as next_problems does."""
+    the student has not met. `held` is as in next_problems. Stops with a ValueError
+    as next_problems does."""
     history, skill_of_step = _own_history(course, state, history, now)
     if focus is not None:
         # A lesson of only general skills keeps them; otherwise they go.
         focus = set(focus) - _general(course) or set(focus)
     if not history:
-        picks = _starting_check(course, state, 1, focus)
+        picks = _starting_check(course, state, 1, focus, held)
         return picks[0] if picks else None
-    selector = _Selector(course, state, history, now, skill_of_step, focus)
+    selector = _Selector(course, state, history, now, skill_of_step, focus, held)
     if taught is not None:
         selector.taught = set(taught) | selector.general
 
@@ -569,7 +574,11 @@ def _lesson_run(course: Course, history: list[StepAnswer], focus: set[str]) -> i
 
 
 def _starting_check(
-    course: Course, state: MasteryState, count: int, focus: set[str] | None = None
+    course: Course,
+    state: MasteryState,
+    count: int,
+    focus: set[str] | None = None,
+    held: Set[str] = frozenset(),
 ) -> list[Pick]:
     """Rule 1: a short set for a new student, covering as many skills as it can.
 
@@ -597,7 +606,7 @@ def _starting_check(
         best: Problem | None = None
         best_score: tuple = ()
         for problem in course.problems:
-            if any(pick.problem_id == problem.id for pick in picks):
+            if problem.id in held or any(pick.problem_id == problem.id for pick in picks):
                 continue
             new_skills = {step.skill for step in problem.steps} - covered
             # Python compares these tuples item by item, so the first item matters most.
@@ -644,9 +653,11 @@ class _Selector:
         now: datetime,
         skill_of_step: dict[tuple[str, int], str],
         focus: set[str] | None = None,
+        held: Set[str] = frozenset(),
     ) -> None:
         self.course = course
         self.focus = focus  # the skills of the lesson being practiced, or None
+        self.held = held  # reported problems: never picked (T7i)
         # The skills taught so far, when practicing a lesson (see next_problem), or None.
         self.taught: set[str] | None = None
         self.state = state
@@ -1081,12 +1092,13 @@ class _Selector:
         TARGET_SUCCESS comes before the most left to learn instead.
         For a stuck target with nothing to step back to (`easiest`), the success target
         is not used: the lowest difficulty wins, then an unseen problem. Problem ids in
-        `exclude` are never chosen.
+        `exclude`, or held back by a report, are never chosen.
         """
         candidates = [
             problem
             for problem in self.course.problems
             if problem.id not in exclude
+            and problem.id not in self.held
             and not any(pick.problem_id == problem.id for pick in picks)
             and any(step.skill == target.skill for step in problem.steps)
         ]

@@ -202,6 +202,8 @@ async function init() {
   $("start-practice").addEventListener("click", goPractice);
   $("next-problem").addEventListener("click", loadNextProblem);
   $("start-problem").addEventListener("click", openProblem);
+  $("report-form").addEventListener("submit", onReport);
+  $("report-skip").addEventListener("click", loadNextProblem);
   $("next-lesson").addEventListener("click", () => goLesson(nextLesson().id));
   $("summary-next-lesson").addEventListener("click", () => goLesson(nextLesson().id));
   // The browser's Back and Forward buttons move between the page's own screens.
@@ -749,6 +751,7 @@ async function startProblem(pick, visit) {
   $("problem-prompt").textContent = state.problem.prompt;
   renderSource(state.problem.source);
   renderGraph(state.problem.graph);
+  resetReport();
   $("why-tag").textContent = ruleLabel(pick);
   $("why-line").textContent = becauseLine(pick.reason);
   $("why-extra").replaceChildren(...[missedBox(pick), pickTags(pick)].filter(Boolean)); // no missed step: no box
@@ -1300,6 +1303,51 @@ function endStep(form, className, ...message) {
   if (why) slot.append(el("p", { class: "explain" }, el("strong", { text: "Why: " }), why));
   slot.append(el("div", { class: "actions" }, next));
   next.focus();
+}
+
+// ---------- reporting a problem (T7i) ----------
+
+// Each problem starts with the report folded shut and empty.
+function resetReport() {
+  $("report").open = false;
+  $("report-form").reset();
+  $("report-form").hidden = false;
+  $("report-done").hidden = true;
+  $("report-status").textContent = "";
+}
+
+async function onReport(event) {
+  event.preventDefault();
+  const form = $("report-form");
+  const reason = form.elements.reason.value;
+  if (!reason) {
+    $("report-status").textContent = "Choose what's wrong first.";
+    return;
+  }
+  const problemId = state.problem.id;
+  const visit = state.visit;
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  $("report-status").textContent = "";
+  try {
+    await api("/api/report", {
+      nickname: state.nickname,
+      problem_id: problemId,
+      reason,
+      note: $("report-note").value,
+    });
+  } catch (error) {
+    if (stillHere(visit) && state.problem?.id === problemId) {
+      $("report-status").textContent = "Could not send the report. Try again in a moment.";
+    }
+    return;
+  } finally {
+    button.disabled = false;
+  }
+  if (!stillHere(visit) || state.problem?.id !== problemId) return; // moved on meanwhile
+  form.hidden = true;
+  $("report-done").hidden = false;
+  $("report-skip").focus();
 }
 
 // ---------- after a problem ----------

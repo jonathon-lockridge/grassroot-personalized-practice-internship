@@ -275,6 +275,20 @@ details[open] > .step-summary::before { content: "▾" / ""; }
 }
 
 /* Summary */
+/* Report a problem (T7i): quiet, at the foot of the problem, until it is opened. */
+.report { margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.report summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.report summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.report form { margin-top: 0.75rem; }
+.report fieldset { border: 0; margin: 0 0 0.75rem; padding: 0; }
+.report legend { font-weight: 600; margin-bottom: 0.25rem; }
+.report fieldset label { display: block; padding: 0.15rem 0; }
+.report textarea {
+  display: block; width: 100%; margin: 0.25rem 0 0.75rem; padding: 0.5rem;
+  font: inherit; border: 1px solid var(--line); border-radius: 10px;
+}
+.report textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+#report-done { margin-top: 0.75rem; }
 .summary-skills { padding-left: 1.2rem; }
 .summary-skills .up { color: var(--good); font-weight: 600; }
 .summary-skills .down { color: var(--bad); font-weight: 600; }

@@ -116,6 +116,26 @@
           <p id="problem-prompt" class="scenario"></p>
           <figure id="problem-graph" class="graph" hidden></figure>
           <ol id="steps" class="steps"></ol>
+          <!-- A student can say a problem is wrong; it then stops being picked (T7i). -->
+          <details id="report" class="report">
+            <summary>Report a problem</summary>
+            <form id="report-form">
+              <fieldset>
+                <legend>What's wrong?</legend>
+                <label><input type="radio" name="reason" value="wrong_answer" required> The answer marked right is wrong</label>
+                <label><input type="radio" name="reason" value="confusing"> It's confusing or unclear</label>
+                <label><input type="radio" name="reason" value="other"> Something else</label>
+              </fieldset>
+              <label for="report-note">Tell us more (optional)</label>
+              <textarea id="report-note" maxlength="500" rows="3"></textarea>
+              <button class="btn" type="submit">Send report</button>
+              <p id="report-status" class="error" role="alert"></p>
+            </form>
+            <div id="report-done" hidden>
+              <p role="status">Thanks. This problem won't be picked again until someone checks it.</p>
+              <button id="report-skip" class="btn primary" type="button">Skip to the next problem →</button>
+            </div>
+          </details>
         </div>
       </section>
 

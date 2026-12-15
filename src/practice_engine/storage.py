@@ -1,7 +1,7 @@
 """Remember students between sessions (step T5), in one local SQLite file.
 
 SQLite is a small database that lives in a single file and comes with Python, so
-nothing new needs installing. The file has three tables:
+nothing new needs installing. The file has four tables:
 
 - students: one row per nickname and course.
 - answers: every step answer, in the order it arrived. Rows are only ever added
@@ -16,6 +16,10 @@ nothing new needs installing. The file has three tables:
 - picks: every next problem the engine chose, with its reason (PRD decision 4), the
   rule that made it, and whether it was meant as a "solid" or a "stretch" problem
   (see selection.py).
+- reports: every "Report a problem" a student sent (T7i): which problem, why (one of
+  REPORT_REASONS), and their note. A problem with a report that is not cleared is
+  not picked again for anyone, until someone checks it and clears its reports
+  (`python -m practice_engine.reports`). Cleared reports are kept, with the time.
 
 The engine checks each answer itself. An answer comes in marked right or wrong, but
 save_answer works it out again from what the student gave, with check_answer, and
@@ -46,10 +50,14 @@ The helpers:
   longer match the course file. An empty list means they all match.
 - save_picks(db, course, nickname, picks, created_at) and load_picks(db, course,
   nickname): record a batch of next problems, and read them all back.
+- save_report(db, course, nickname, problem_id, reason, note, reported_at): save one
+  report. reported_problems(db, course): the ids held back by a report.
+  load_reports(db, course_id=None, include_cleared=False): the reports, oldest first.
+  clear_reports(db, problem_id, cleared_at): put a problem back; gives how many cleared.
 - list_students(db, course_id=None): every nickname with saved answers or picks,
   in alphabetical order.
-- forget_student(db, nickname): delete every row about a student; gives back how
-  many rows went.
+- forget_student(db, nickname): delete every row about a student (their reports
+  stay, with the name taken off); gives back how many rows went or changed.
 
 Times are saved as text in UTC (world time), always in the same form, such as
 2026-11-20T10:00:00.000000+00:00, so sorting the text sorts the times. They come
@@ -73,6 +81,7 @@ import math
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from practice_engine.checking import check_answer
 from practice_engine.mastery import find_step, new_mastery_state, step_table, update_mastery
@@ -124,6 +133,16 @@ CREATE TABLE IF NOT EXISTS picks (
     missed_step_position INTEGER,
     reason TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reports (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    nickname TEXT NOT NULL,
+    course_id TEXT NOT NULL,
+    problem_id TEXT NOT NULL,
+    reason TEXT NOT NULL,  -- one of REPORT_REASONS
+    note TEXT NOT NULL,  -- what the student wrote; may be empty
+    reported_at TEXT NOT NULL,
+    cleared_at TEXT  -- when someone checked it and put the problem back; empty until then
+);
 """
 
 # The layout of the tables above, as a number SQLite keeps inside the file (its
@@ -131,13 +150,22 @@ CREATE TABLE IF NOT EXISTS picks (
 # 1: picks has a rule column, and `given` is JSON text.
 # 2: picks has a challenge column.
 # 3: answers has a variant column (a layout-2 file gains it when opened).
-SCHEMA_VERSION = 3
+# 4: a reports table (a layout-2 or 3 file gains it when opened).
+SCHEMA_VERSION = 4
+
+# Why a student reports a problem (T7i). The page shows each in plain words.
+REPORT_REASONS = ("wrong_answer", "confusing", "other")
+# The longest note a report can carry, in characters.
+MAX_NOTE_LENGTH = 500
 
 # One delete for every table that holds rows about a student, for forget_student.
 FORGET_QUERIES = (
     "DELETE FROM students WHERE nickname = ?",
     "DELETE FROM answers WHERE nickname = ?",
     "DELETE FROM picks WHERE nickname = ?",
+    # A report keeps holding its problem back, so it stays, without the name (review
+    # 2026-12-15): otherwise forgetting a student would put an unchecked problem back.
+    "UPDATE reports SET nickname = '' WHERE nickname = ?",
 )
 
 # Adds the student's row the first time an answer or pick is saved for them.
@@ -156,10 +184,11 @@ def open_storage(path: str | Path) -> sqlite3.Connection:
     db = sqlite3.connect(path)
     version = db.execute("PRAGMA user_version").fetchone()[0]
     has_tables = db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0]
-    if has_tables and version == 2:
-        # Layout 2 only lacks the variant column, so add it: nothing else changes. One
-        # locked transaction, read again inside it, so two requests opening the file at
-        # once add it only once, and a crash part way leaves the file as it was.
+    if has_tables and version in (2, 3):
+        # Layout 2 lacks the variant column, so add it; layout 3 lacks only the reports
+        # table, which SCHEMA below makes. Nothing else changes. One locked transaction,
+        # read again inside it, so two requests opening the file at once add it only
+        # once, and a crash part way leaves the file as it was.
         db.isolation_level = None  # this block manages its own transaction
         db.execute("BEGIN IMMEDIATE")
         try:
@@ -458,6 +487,92 @@ def load_picks(
     return saved
 
 
+class Report(NamedTuple):
+    """One "Report a problem" from a student, as load_reports gives it back."""
+
+    nickname: str
+    course_id: str
+    problem_id: str
+    reason: str
+    note: str
+    reported_at: datetime
+    cleared_at: datetime | None
+
+
+def save_report(
+    db: sqlite3.Connection,
+    course: Course,
+    nickname: str,
+    problem_id: str,
+    reason: str,
+    note: str,
+    reported_at: datetime,
+) -> None:
+    """Save one report. From now on the problem is not picked for anyone, until its
+    reports are cleared. Stops with a ValueError if the course has no such problem,
+    the reason is not one of REPORT_REASONS, or the note is longer than
+    MAX_NOTE_LENGTH. Spaces around the note are dropped."""
+    if not any(problem.id == problem_id for problem in course.problems):
+        raise ValueError(f"The course has no problem '{problem_id}' to report.")
+    if reason not in REPORT_REASONS:
+        raise ValueError(f"The reason '{reason}' is not one of {', '.join(REPORT_REASONS)}.")
+    note = note.strip()
+    if len(note) > MAX_NOTE_LENGTH:
+        raise ValueError(f"The note is too long: at most {MAX_NOTE_LENGTH} characters.")
+    with db:
+        db.execute(
+            "INSERT INTO reports (nickname, course_id, problem_id, reason, note, reported_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (nickname, course.id, problem_id, reason, note, _to_text(reported_at)),
+        )
+
+
+def reported_problems(db: sqlite3.Connection, course: Course) -> set[str]:
+    """The ids of this course's problems held back by a report that is not cleared."""
+    rows = db.execute(
+        "SELECT DISTINCT problem_id FROM reports WHERE course_id = ? AND cleared_at IS NULL",
+        (course.id,),
+    ).fetchall()
+    return {problem_id for (problem_id,) in rows}
+
+
+def load_reports(
+    db: sqlite3.Connection, course_id: str | None = None, include_cleared: bool = False
+) -> list[Report]:
+    """The reports, oldest first: those not cleared, or all with `include_cleared`.
+
+    Give `course_id` to list one course only.
+    """
+    rows = db.execute(
+        "SELECT nickname, course_id, problem_id, reason, note, reported_at, cleared_at"
+        " FROM reports WHERE (? IS NULL OR course_id = ?) AND (? OR cleared_at IS NULL)"
+        " ORDER BY reported_at, seq",
+        (course_id, course_id, int(include_cleared)),
+    ).fetchall()
+    return [
+        Report(
+            nickname,
+            course,
+            problem_id,
+            reason,
+            note,
+            _from_text(reported_at),
+            None if cleared_at is None else _from_text(cleared_at),
+        )
+        for nickname, course, problem_id, reason, note, reported_at, cleared_at in rows
+    ]
+
+
+def clear_reports(db: sqlite3.Connection, problem_id: str, cleared_at: datetime) -> int:
+    """Put a problem back, in every course, after someone has checked it: its reports
+    are marked cleared (and kept). Gives back how many reports were cleared."""
+    with db:
+        return db.execute(
+            "UPDATE reports SET cleared_at = ? WHERE problem_id = ? AND cleared_at IS NULL",
+            (_to_text(cleared_at), problem_id),
+        ).rowcount
+
+
 def list_students(db: sqlite3.Connection, course_id: str | None = None) -> list[str]:
     """Every nickname with saved answers or picks, in alphabetical order.
 
@@ -472,7 +587,8 @@ def list_students(db: sqlite3.Connection, course_id: str | None = None) -> list[
 
 
 def forget_student(db: sqlite3.Connection, nickname: str) -> int:
-    """Delete every row about the student, in every course. Gives back how many went.
+    """Delete every row about the student, in every course, and take their name off
+    their reports, which stay. Gives back how many rows went or changed.
 
     It is one transaction, so either every row goes or, if something fails, none do.
     """
