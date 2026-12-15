@@ -379,6 +379,29 @@ Ids are lowercase words or digits joined by underscores, like "taxation_protest"
 """
 
 
+RENAME_SYSTEM = """You rename the skills of a practice course so each name is a
+topic a student learns, not an instruction. The practice page puts a name in
+sentences like "This problem shows what you already know about ___", "You mastered
+___ 3 days ago" and "This problem starts you on ___", so each name must read well
+there.
+
+- Keep each skill's meaning and scope exactly; change only the wording.
+- Start with a lowercase letter unless the first word is a name ("Shays' Rebellion").
+- No instruction words at the start: not "Explain", "Identify", "Compare", "Trace",
+  "Analyze", "Evaluate", "Find", "Choose" and the like.
+- At most 12 words. Plain words a high-school student knows.
+- Examples: "Explain why colonists protested British taxes" becomes "why colonists
+  protested British taxes"; "Compare Federalist and Anti-Federalist arguments" becomes
+  "Federalist and Anti-Federalist arguments over ratification"; "Find the work done
+  by a constant force" becomes "work done by a constant force"."""
+
+
+def rename_schema(skill_ids: list[str]) -> dict:
+    """The reply to RENAME_SYSTEM: a new name for each skill id."""
+    text = {"type": "string"}
+    return _strict_object({"names": _strict_object(dict.fromkeys(skill_ids, text))})
+
+
 def outline_schema() -> dict:
     """The outline's reply: whether the subject fits, and if so the course with its
     skills and units, but no problems."""

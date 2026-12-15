@@ -37,19 +37,19 @@ def history_outline() -> dict:
             },
             {
                 "id": "war_causes",
-                "name": "Explain the causes of the Seven Years' War",
+                "name": "causes of the Seven Years' War",
                 "prerequisites": [],
                 "general": False,
             },
             {
                 "id": "taxation_protest",
-                "name": "Explain colonial protest against British taxes",
+                "name": "colonial protest against British taxes",
                 "prerequisites": ["war_causes"],
                 "general": False,
             },
             {
                 "id": "articles_weakness",
-                "name": "Explain the weaknesses of the Articles of Confederation",
+                "name": "weaknesses of the Articles of Confederation",
                 "prerequisites": ["taxation_protest"],
                 "general": False,
             },
@@ -327,3 +327,44 @@ def test_a_bad_folder_name_is_refused_before_anything_is_asked(tmp_path) -> None
     ai = FakeAI({})
     assert main(["AP US History", "--out", str(tmp_path), "--folder", "Bad Name"], ai=ai) == 2
     assert ai.calls == []
+
+
+def saved_outline(tmp_path, names: dict[str, str]):
+    """An outline saved in tmp_path/apush-3, with its skills named as given."""
+    course = as_course(history_outline())
+    for skill in course.skills:
+        skill.name = names.get(skill.id, skill.name)
+    folder = tmp_path / "apush-3"
+    folder.mkdir()
+    (folder / "course.json").write_text(course.model_dump_json(), encoding="utf-8")
+    return folder / "course.json"
+
+
+def test_a_skill_named_as_an_instruction_is_a_fault() -> None:
+    from practice_engine.outline import name_faults
+
+    faults = name_faults({"a": "Explain why colonists protested", "b": "work done by a force"})
+    assert len(faults) == 1 and "Skill 'a' is named as an instruction" in faults[0]
+
+
+def test_renaming_keeps_the_ids_and_saves_the_new_names(tmp_path, capsys) -> None:
+    path = saved_outline(tmp_path, {"war_causes": "Explain the causes of the war"})
+    ids = [s.id for s in as_course(json.loads(path.read_text())).skills]
+    new = {skill_id: f"topic {n}" for n, skill_id in enumerate(ids)}
+    ai = FakeAI({"outline": [{"names": new}]})
+    assert main(["--out", str(tmp_path), "--rename-skills", "apush-3"], ai=ai) == 0
+    saved = json.loads(path.read_text())
+    assert {s["id"]: s["name"] for s in saved["skills"]} == new
+    assert "-> topic 0" in capsys.readouterr().out
+    assert_strict(ai.schemas[0])
+
+
+def test_instruction_names_get_one_rewrite_then_nothing_changes(tmp_path) -> None:
+    path = saved_outline(tmp_path, {})
+    before = path.read_text()
+    ids = [s.id for s in as_course(json.loads(before)).skills]
+    bad = {"names": dict.fromkeys(ids, "Explain it")}
+    ai = FakeAI({"outline": [bad, bad]})
+    assert main(["--out", str(tmp_path), "--rename-skills", "apush-3"], ai=ai) == 2
+    assert len(ai.calls) == 2 and "Fix every one" in ai.calls[1][1]
+    assert path.read_text() == before

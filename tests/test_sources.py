@@ -71,7 +71,7 @@ def history_course(**changes) -> Course:
         "title": "Test history",
         "source_based": True,
         "step_kinds": ["choice", "order"],
-        "skills": [{"id": "protest", "name": "Explain a colonial protest"}],
+        "skills": [{"id": "protest", "name": "a colonial protest"}],
         "units": [
             {
                 "title": "Unit 1",

@@ -19,6 +19,9 @@ It saves data/<course id>/course.json and never overwrites a course that exists.
 sources checked by hand (sources.json in that folder: the AI never writes one) become
 the course's sources.
 
+python -m practice_engine.outline --rename-skills <folder> asks the AI to rename a
+course's skills as topics, keeping their ids, so problems already written still fit.
+
 How to read this file: see models.py.
 """
 
@@ -32,7 +35,7 @@ from pydantic import ValidationError
 from practice_engine import prompts
 from practice_engine.ai import AIClient, AIConfigError, AIUnavailable, BudgetExceeded
 from practice_engine.generate import GenerationFault
-from practice_engine.models import Course, Source, validate_course
+from practice_engine.models import Course, Source, load_course, validate_course
 
 # Limits that keep an outline minimal (decided 2026-12-14): a lesson's skills fit in one
 # practice session, its notes are a reminder, not the lesson, and a request names a
@@ -40,6 +43,14 @@ from practice_engine.models import Course, Source, validate_course
 MAX_LESSONS = 12
 MAX_SKILLS_PER_LESSON = 4
 MIN_NOTES, MAX_NOTES = 2, 4
+# The page puts a skill's name in sentences like "you mastered ___", so a name is a
+# topic, not an instruction (decided 2026-12-14). These first words mark one.
+INSTRUCTION_WORDS = (
+    "analyze", "apply", "calculate", "choose", "compare", "connect", "describe",
+    "determine", "evaluate", "explain", "find", "identify", "interpret", "solve",
+    "trace", "use",
+)  # fmt: skip
+MAX_NAME_LENGTH = 100
 REPO = Path(__file__).resolve().parents[2]
 
 
@@ -72,7 +83,58 @@ def outline_faults(course: Course) -> list[str]:
                 f"{where} has {len(lesson.notes)} notes; a lesson needs {MIN_NOTES} to "
                 f"{MAX_NOTES} notes on what it teaches."
             )
+    return faults + name_faults({skill.id: skill.name for skill in course.skills})
+
+
+def name_faults(names: dict[str, str]) -> list[str]:
+    """Skill names that would not read well in "you mastered ___": an instruction
+    ("Explain why...") instead of a topic, an empty name, or a very long one."""
+    faults = []
+    for skill_id, name in names.items():
+        words = name.split()
+        if not words:
+            faults.append(f"Skill '{skill_id}' has no name.")
+        elif words[0].casefold().strip(",:") in INSTRUCTION_WORDS:
+            faults.append(
+                f"Skill '{skill_id}' is named as an instruction (\"{name}\"); name it as a "
+                f'topic that reads in "you mastered ___", without "{words[0]}".'
+            )
+        elif len(name) > MAX_NAME_LENGTH:
+            faults.append(
+                f"Skill '{skill_id}' has a {len(name)}-character name; keep it under "
+                f"{MAX_NAME_LENGTH}."
+            )
     return faults
+
+
+def rename_skills(ai: AIClient, course: Course) -> dict[str, str]:
+    """New names for the course's skills, as topics, from one AI call (one rewrite if
+    a name is faulty). Ids stay the same, so problems already written still fit.
+    Raises GenerationFault when the rewrite is faulty too."""
+    old = {skill.id: skill.name for skill in course.skills}
+    notes: list[str] = []
+    for _ in range(2):
+        parts = [
+            f"The course: {course.title}",
+            "Its skills, by id, with their current names:",
+            json.dumps(old, ensure_ascii=False, indent=1),
+        ]
+        if notes:
+            parts += ["", "Your last names failed these checks. Fix every one:"]
+            parts += [f"- {note}" for note in notes]
+        reply = ai.ask(
+            "outline", prompts.RENAME_SYSTEM, "\n".join(parts), prompts.rename_schema(list(old))
+        )
+        given = reply.get("names") if isinstance(reply, dict) else None
+        names = {
+            skill_id: " ".join(str(given.get(skill_id, "")).split())
+            for skill_id in old
+            if isinstance(given, dict)
+        }
+        notes = name_faults(names) if names else ["The reply had no names."]
+        if not notes:
+            return names
+    raise GenerationFault(notes)
 
 
 def draft_outline(ai: AIClient, topic: str) -> Course:
@@ -161,10 +223,17 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
     course already there, a setting missing, the service down, a faulty outline), and
     3 when the subject needs an answer type the engine does not have."""
     parser = argparse.ArgumentParser(description="Draft a minimal outline for a new subject.")
-    parser.add_argument("topic", help='the subject, such as "AP US History, Period 3"')
+    parser.add_argument("topic", nargs="?", help='the subject, such as "AP US History, Period 3"')
     parser.add_argument("--out", default=str(REPO / "data"), help="the folder of courses")
     parser.add_argument("--folder", help="the course's folder in --out, and so its id")
+    parser.add_argument(
+        "--rename-skills", metavar="FOLDER", help="rename the skills of the course in FOLDER"
+    )
     args = parser.parse_args(argv)
+    if args.rename_skills:
+        return _rename_command(Path(args.out) / args.rename_skills, ai)
+    if not args.topic:
+        parser.error("say the subject, or use --rename-skills FOLDER")
     if args.folder is not None and validate_course(
         Course(id=args.folder, title="x", skills=[], problems=[]), growing=True
     ) != ["The course has no skills."]:
@@ -226,6 +295,44 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
             f"yet: put real ones, copied word for word, in {sources_file}."
         )
     print(f"\nSaved to {saved} (spent ${ai.spent_usd:.2f}).")
+    return 0
+
+
+def _rename_command(folder: Path, ai: AIClient | None) -> int:
+    """Rename a saved course's skills as topics and save it again; ids stay the same.
+    Gives back 0 when saved and 2 when nothing was changed."""
+    path = folder / "course.json"
+    try:
+        course = load_course(path)
+    except (OSError, ValueError) as error:
+        print(f"The course could not be read: {error}")
+        return 2
+    try:
+        if ai is None:
+            from practice_engine.ai import client_from_env, read_env_file
+
+            ai = client_from_env(read_env_file(REPO / ".env"))
+        names = rename_skills(ai, course)
+    except GenerationFault as fault:
+        print("The new names still had faults; nothing was changed:")
+        print("\n".join(f"- {line}" for line in fault.faults))
+        return 2
+    except (AIConfigError, AIUnavailable, BudgetExceeded) as error:
+        print(error)
+        return 2
+    for skill in course.skills:
+        if names[skill.id] != skill.name:
+            print(f"- {skill.name}\n  -> {names[skill.id]}")
+        skill.name = names[skill.id]
+    faults = validate_course(course, growing=True)
+    if faults:
+        print("The renamed course has faults; nothing was changed:\n" + "\n".join(faults))
+        return 2
+    temporary = path.with_name("course.json.tmp")
+    data = json.dumps(course.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
+    temporary.write_text(data, encoding="utf-8")
+    temporary.replace(path)
+    print(f"\nSaved to {path} (spent ${ai.spent_usd:.2f}).")
     return 0
 
 

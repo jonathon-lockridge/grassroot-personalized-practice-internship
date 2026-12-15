@@ -395,6 +395,13 @@ const STATUS_WORDS = { new: "Not started", started: "In progress", done: "Done â
 // One small bar per skill of the lesson, filled as far as its mastery, and empty until
 // the skill is tried (a new student's starting estimate is not progress). Spans, not
 // divs, so the bars can sit inside a button.
+// A skill's name as a label on its own: with a capital first letter. Names are
+// written to read inside sentences ("you mastered work done by a force"), so they may
+// start lowercase (decided 2026-12-14).
+function asLabel(name) {
+  return name ? name[0].toUpperCase() + name.slice(1) : name;
+}
+
 function skillBars(lesson) {
   const skills = state.mastery.filter((s) => lesson.skills.includes(s.id));
   return el(
@@ -403,7 +410,7 @@ function skillBars(lesson) {
     ...skills.map((s) => {
       const fill = el("span");
       fill.style.width = s.mastered ? "100%" : s.tried ? percent(s.mastery) : "0%";
-      return el("span", { class: `bar${s.mastered ? " full" : ""}`, title: s.name }, fill);
+      return el("span", { class: `bar${s.mastered ? " full" : ""}`, title: asLabel(s.name) }, fill);
     }),
   );
 }
@@ -630,7 +637,7 @@ function renderMastery(mastery, activeName = null) {
         el(
           "div",
           { class: "skill-top" },
-          el("span", { class: "skill-name", text: skill.name }),
+          el("span", { class: "skill-name", text: asLabel(skill.name) }),
           el("span", { class: "skill-level", text: skill.mastered ? "Mastered âœ“" : level }),
         ),
         el("div", { class: "bar", "aria-hidden": "true" }, bar),
@@ -873,7 +880,7 @@ function stepHead(step, mark) {
     "div",
     { class: "step-head" },
     el("span", { class: "step-num", text: `Step ${step.position} of ${state.problem.steps.length}` }),
-    el("span", { class: "step-skill", text: step.skill_name }),
+    el("span", { class: "step-skill", text: asLabel(step.skill_name) }),
     mark,
   );
 }
@@ -915,7 +922,7 @@ function doneStep(step, result) {
         mark,
         answer,
       ),
-      el("p", { class: "step-skill", text: step.skill_name }),
+      el("p", { class: "step-skill", text: asLabel(step.skill_name) }),
       el("p", { class: "step-prompt", text: step.prompt }),
       result.explanation ? el("p", { class: "step-why", text: `Why: ${result.explanation}` }) : null,
     ),
@@ -1323,7 +1330,7 @@ function finishProblem() {
       } else {
         text = `still ${level}`;
       }
-      return el("li", {}, `${name}: `, el("span", { class: direction, text }));
+      return el("li", {}, `${asLabel(name)}: `, el("span", { class: direction, text }));
     }),
   );
   renderMastery(state.mastery);

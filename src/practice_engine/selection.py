@@ -882,6 +882,8 @@ class _Selector:
         if not stuck:
             return None
         name = _skill_name(self.course, skill_id)
+        # It starts the sentence; a name may start lowercase (decided 2026-12-14).
+        name = name[:1].upper() + name[1:]
         not_mastered = [
             p
             for p in self.prerequisites_of[skill_id]

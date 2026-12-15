@@ -428,6 +428,11 @@ def test_stuck_partway_skill_steps_back_too() -> None:
         "Skill b has been hard for a while, so this problem practices Skill a, which it builds on."
     )
 
+    # A name written to sit inside a sentence gets a capital when it starts one.
+    course.skills[1].name = "skill b"
+    picks = next_problems(course, state(mastery), history, NOW, count=1)
+    assert picks[0].reason.startswith("Skill b has been hard for a while")
+
 
 # Rule 3: partway skills, weakest first.
 

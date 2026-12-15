@@ -4,25 +4,25 @@
   "skills": [
     {
       "id": "analyze_source_perspective",
-      "name": "Analyze a source’s perspective or purpose using its historical context",
+      "name": "a source’s perspective or purpose in its historical context",
       "prerequisites": [],
       "general": true
     },
     {
       "id": "contextualize_period_3",
-      "name": "Connect developments before 1754 to events in Period 3",
+      "name": "connections between pre-1754 developments and Period 3 events",
       "prerequisites": [],
       "general": false
     },
     {
       "id": "explain_colonial_diversity",
-      "name": "Explain how colonial regions differed before the Revolution",
+      "name": "differences among colonial regions before the Revolution",
       "prerequisites": [],
       "general": false
     },
     {
       "id": "explain_seven_years_war",
-      "name": "Explain the causes and outcome of the Seven Years’ War in North America",
+      "name": "causes and outcome of the Seven Years’ War in North America",
       "prerequisites": [
         "contextualize_period_3"
       ],
@@ -30,7 +30,7 @@
     },
     {
       "id": "explain_war_aftermath",
-      "name": "Explain how the war changed Britain’s relationship with colonists and Native peoples",
+      "name": "effects of the Seven Years’ War on British relations with colonists and Native peoples",
       "prerequisites": [
         "explain_seven_years_war"
       ],
@@ -38,7 +38,7 @@
     },
     {
       "id": "explain_taxation_protests",
-      "name": "Explain why colonists protested British taxes and imperial policies",
+      "name": "why colonists protested British taxes and imperial policies",
       "prerequisites": [
         "explain_war_aftermath"
       ],
@@ -46,7 +46,7 @@
     },
     {
       "id": "trace_imperial_crisis",
-      "name": "Trace the escalation from imperial reforms to armed conflict",
+      "name": "the escalation from imperial reforms to armed conflict",
       "prerequisites": [
         "explain_taxation_protests"
       ],
@@ -54,7 +54,7 @@
     },
     {
       "id": "identify_revolutionary_ideas",
-      "name": "Identify Enlightenment and republican ideas in revolutionary arguments",
+      "name": "Enlightenment and republican ideas in revolutionary arguments",
       "prerequisites": [
         "explain_taxation_protests"
       ],
@@ -62,7 +62,7 @@
     },
     {
       "id": "explain_independence_arguments",
-      "name": "Explain how revolutionary ideas supported the case for independence",
+      "name": "how revolutionary ideas supported the case for independence",
       "prerequisites": [
         "identify_revolutionary_ideas"
       ],
@@ -70,7 +70,7 @@
     },
     {
       "id": "explain_revolutionary_outcome",
-      "name": "Explain factors that contributed to the American victory",
+      "name": "factors contributing to the American victory in the Revolutionary War",
       "prerequisites": [
         "trace_imperial_crisis"
       ],
@@ -78,7 +78,7 @@
     },
     {
       "id": "compare_wartime_choices",
-      "name": "Compare how different groups responded to the Revolutionary War",
+      "name": "different groups’ responses to the Revolutionary War",
       "prerequisites": [
         "trace_imperial_crisis"
       ],
@@ -86,7 +86,7 @@
     },
     {
       "id": "explain_revolutionary_reforms",
-      "name": "Explain how revolutionary ideals influenced political and social reforms",
+      "name": "the influence of revolutionary ideals on political and social reforms",
       "prerequisites": [
         "explain_independence_arguments"
       ],
@@ -94,7 +94,7 @@
     },
     {
       "id": "explain_limits_of_equality",
-      "name": "Explain the limits of revolutionary equality for women and enslaved people",
+      "name": "limits of revolutionary equality for women and enslaved people",
       "prerequisites": [
         "explain_revolutionary_reforms"
       ],
@@ -102,7 +102,7 @@
     },
     {
       "id": "evaluate_articles",
-      "name": "Explain the strengths and weaknesses of government under the Articles of Confederation",
+      "name": "strengths and weaknesses of government under the Articles of Confederation",
       "prerequisites": [
         "explain_revolutionary_outcome"
       ],
@@ -110,7 +110,7 @@
     },
     {
       "id": "explain_confederation_crisis",
-      "name": "Explain how postwar difficulties prompted calls for a stronger national government",
+      "name": "how postwar difficulties prompted calls for a stronger national government",
       "prerequisites": [
         "evaluate_articles"
       ],
@@ -118,7 +118,7 @@
     },
     {
       "id": "explain_convention_compromises",
-      "name": "Explain major compromises made at the Constitutional Convention",
+      "name": "major compromises at the Constitutional Convention",
       "prerequisites": [
         "explain_confederation_crisis"
       ],
@@ -126,7 +126,7 @@
     },
     {
       "id": "compare_ratification_arguments",
-      "name": "Compare Federalist and Anti-Federalist arguments over ratification",
+      "name": "Federalist and Anti-Federalist arguments over ratification",
       "prerequisites": [
         "explain_convention_compromises"
       ],
@@ -134,7 +134,7 @@
     },
     {
       "id": "apply_constitutional_principles",
-      "name": "Identify federalism, separation of powers, and checks and balances in the Constitution",
+      "name": "federalism, separation of powers, and checks and balances in the Constitution",
       "prerequisites": [
         "explain_convention_compromises"
       ],
@@ -142,7 +142,7 @@
     },
     {
       "id": "explain_bill_of_rights",
-      "name": "Explain the origins and purpose of the Bill of Rights",
+      "name": "origins and purpose of the Bill of Rights",
       "prerequisites": [
         "compare_ratification_arguments"
       ],
@@ -150,7 +150,7 @@
     },
     {
       "id": "explain_first_parties",
-      "name": "Explain how domestic and foreign policy disputes contributed to the first political parties",
+      "name": "how domestic and foreign policy disputes contributed to the first political parties",
       "prerequisites": [
         "apply_constitutional_principles"
       ],
@@ -158,7 +158,7 @@
     },
     {
       "id": "compare_early_republic_policies",
-      "name": "Compare Federalist and Democratic-Republican positions on national policy",
+      "name": "Federalist and Democratic-Republican positions on national policy",
       "prerequisites": [
         "explain_first_parties"
       ],
@@ -166,7 +166,7 @@
     },
     {
       "id": "explain_national_identity",
-      "name": "Explain how Americans expressed a distinct national identity after independence",
+      "name": "how Americans expressed a distinct national identity after independence",
       "prerequisites": [
         "explain_revolutionary_reforms"
       ],
@@ -174,7 +174,7 @@
     },
     {
       "id": "explain_identity_limits",
-      "name": "Explain how regional, racial, and gender differences complicated a shared national identity",
+      "name": "how regional, racial, and gender differences complicated a shared national identity",
       "prerequisites": [
         "explain_national_identity",
         "explain_limits_of_equality"
@@ -183,7 +183,7 @@
     },
     {
       "id": "explain_westward_movement",
-      "name": "Explain causes and effects of migration across the Appalachians",
+      "name": "causes and effects of migration across the Appalachians",
       "prerequisites": [
         "evaluate_articles"
       ],
@@ -191,7 +191,7 @@
     },
     {
       "id": "explain_native_resistance",
-      "name": "Explain Native resistance and federal responses to western settlement",
+      "name": "Native resistance and federal responses to western settlement",
       "prerequisites": [
         "explain_westward_movement"
       ],
@@ -199,7 +199,7 @@
     },
     {
       "id": "identify_period_change",
-      "name": "Identify major political and social changes from 1754 to 1800",
+      "name": "major political and social changes from 1754 to 1800",
       "prerequisites": [
         "explain_revolutionary_reforms",
         "explain_first_parties"
@@ -208,7 +208,7 @@
     },
     {
       "id": "identify_period_continuity",
-      "name": "Identify continuities across the Revolution and early republic",
+      "name": "continuities across the Revolution and early republic",
       "prerequisites": [
         "explain_identity_limits",
         "explain_native_resistance"
