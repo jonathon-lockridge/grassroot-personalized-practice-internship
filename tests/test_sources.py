@@ -335,3 +335,23 @@ def test_the_us_history_sources_are_sound_and_short() -> None:
     for item in items:
         assert item["url"].startswith("https://avalon.law.yale.edu/"), item["id"]
         assert 40 <= len(item["text"].split()) <= 150, item["id"]
+
+
+def test_steps_whose_explanations_quote_the_source_need_it_even_if_the_solver_knows_it() -> None:
+    course = history_course()
+    problem, source = course.problems[0], course.sources[0]
+    for step in problem.steps:
+        step.explanation = 'The letter says "We will buy no goods from the ships", so: this.'
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})  # it knows every answer
+    assert source_needed_faults(ai, problem, source) == []
+    assert ai.calls == []  # nothing to ask, nothing spent
+
+
+def test_a_made_up_quote_in_an_explanation_does_not_count() -> None:
+    course = history_course()
+    problem, source = course.problems[0], course.sources[0]
+    for step in problem.steps:
+        step.explanation = 'The letter says "we will never pay the tax", so: this.'
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})
+    faults = source_needed_faults(ai, problem, source)
+    assert len(faults) == 1 and "quote the source's words" in faults[0]

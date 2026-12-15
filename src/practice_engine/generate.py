@@ -104,12 +104,14 @@ class Idea(BaseModel):
 
 class ProblemReport(BaseModel):
     """What happened to one idea: each try's faults (an empty list is the try that
-    passed), and whether a problem was kept."""
+    passed), whether a problem was kept, and for a dropped one its last checked
+    version, so a person can see why it failed."""
 
     id: str
     idea: Idea
     status: Literal["passed", "dropped"]
     tries: list[list[str]]
+    last_draft: dict | None = None
 
 
 def lesson_of(course: Course, lesson_id: str) -> Lesson:
@@ -646,7 +648,10 @@ def make_problem(
         if not faults:
             return problem, ProblemReport(id=problem.id, idea=idea, status="passed", tries=tries)
         notes, previous, checked = faults, problem, faults
-    return None, ProblemReport(id=problem_id, idea=idea, status="dropped", tries=tries)
+    draft = previous.model_dump(exclude_defaults=True) if previous is not None else None
+    return None, ProblemReport(
+        id=problem_id, idea=idea, status="dropped", tries=tries, last_draft=draft
+    )
 
 
 def main(

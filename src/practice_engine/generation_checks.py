@@ -373,15 +373,8 @@ def quote_faults(problem: Problem, source: Source | None) -> list[str]:
             texts += [(where, item) for item in step.answer]
     faults: dict[str, None] = {}
     for where, text in texts:
-        quotes = _QUOTED.findall(text)
-        quotes += [curly or straight for curly, straight in _SINGLE_QUOTED.findall(text)]
-        for quoted in quotes:
-            if len(_WORD.findall(quoted)) < QUOTE_WORDS:
-                continue
-            # Whole words only: "despot" is not a quotation of "despotism".
-            parts = [f" {_plain(part)} " for part in _ELLIPSIS.split(quoted)]
-            parts = [part for part in parts if part.strip()]
-            if not any(all(part in where_ok for part in parts) for where_ok in allowed):
+        for quoted in _quotations(text):
+            if not any(_quoted_in(quoted, where_ok) for where_ok in allowed):
                 faults[
                     f'{where}: the quotation "{quoted.strip()}" is not word for word in the '
                     "source. Quote the source exactly, or say it in your own words without "
@@ -390,18 +383,47 @@ def quote_faults(problem: Problem, source: Source | None) -> list[str]:
     return list(faults)
 
 
+def _quotations(text: str) -> list[str]:
+    """The quotations in a text: what is in double or single quotes and is at least
+    QUOTE_WORDS words long."""
+    quotes = _QUOTED.findall(text)
+    quotes += [curly or straight for curly, straight in _SINGLE_QUOTED.findall(text)]
+    return [quoted for quoted in quotes if len(_WORD.findall(quoted)) >= QUOTE_WORDS]
+
+
+def _quoted_in(quoted: str, padded: str) -> bool:
+    """Whether a quotation is word for word in `padded` (plain words with a space at
+    each end), allowing "..." or [...] gaps. Whole words only: "despot" is not a
+    quotation of "despotism"."""
+    parts = [f" {_plain(part)} " for part in _ELLIPSIS.split(quoted)]
+    return all(part in padded for part in parts if part.strip())
+
+
+def _cites_source(step: Step, source: Source) -> bool:
+    """Whether a step's explanation quotes the source's own words, the words that show
+    the answer: a question answered from the text (decided 2026-12-14)."""
+    padded = f" {_plain(source.text)} "
+    return any(_quoted_in(quoted, padded) for quoted in _quotations(step.explanation or ""))
+
+
 def _plain(text: str) -> str:
     """Text as lowercase words and digits with single spaces, for comparing quotes."""
     return " ".join(word.casefold() for word in _WORD.findall(text.replace("’", "'")))
 
 
 def source_needed_faults(ai: AIClient, problem: Problem, source: Source | None) -> list[str]:
-    """Check b for sources: the blind solver tries the problem with the source taken
-    away, NO_SOURCE_TRIES times. A step it gets right every time can be answered from
-    general knowledge; more than half such steps is a fault, since the problem then
-    practices recall, not reading the source."""
+    """Check b for sources: more than half the steps must need the source, or the
+    problem practices recall, not reading it. A step needs it when the blind solver,
+    trying the problem NO_SOURCE_TRIES times with the source taken away, gets it wrong
+    at least once, or when its explanation quotes the source's words that show the
+    answer. The quote counts too because the solver knows famous documents by heart:
+    it answered "According to Article II, which powers does each state keep?" with no
+    source, which a student cannot (found in the first US History run, 2026-12-14)."""
     if source is None:
         return []
+    cites = [_cites_source(step, source) for step in problem.steps]
+    if sum(cites) * 2 > len(problem.steps):
+        return []  # enough steps are answered from the text: no need to ask
     template = is_template(problem)
     right_every_time = [True] * len(problem.steps)
     for variant in SOLVE_VARIANTS[:NO_SOURCE_TRIES]:
@@ -419,14 +441,20 @@ def source_needed_faults(ai: AIClient, problem: Problem, source: Source | None) 
             answer = entry.get("answer") if isinstance(entry, dict) else None
             if answer is None or not (can_read(step, answer) and check_answer(step, answer)):
                 right_every_time[index] = False
-    needless = [n for n, right in enumerate(right_every_time, start=1) if right]
+    needless = [
+        n
+        for n, (right, cited) in enumerate(zip(right_every_time, cites, strict=True), start=1)
+        if right and not cited
+    ]
     if len(needless) * 2 <= len(problem.steps):
         return []
     listed = ", ".join(map(str, needless))
     return [
-        f"problem: a solver who never saw the source still got steps {listed} right, so "
-        "they test what a student already knows, not the source. Ask about what this "
-        "source says, who made it and why, or how it fits its time."
+        f"problem: a solver who never saw the source still got steps {listed} right, and "
+        "their explanations quote nothing from it, so they test what a student already "
+        "knows, not the source. Ask about what this source says, who made it and why, or "
+        "how it fits its time, and in each explanation quote the source's words that "
+        "show the answer."
     ]
 
 

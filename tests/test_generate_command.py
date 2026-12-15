@@ -94,3 +94,5 @@ def test_a_dropped_problem_says_its_last_fault(tmp_path, capsys) -> None:
     main(["test-history", "--lesson", "1_1_protest"], scripted(review=lambda u: bad), tmp_path)
     shown = capsys.readouterr().out
     assert "Dropped: Who wrote it and why, after 3 tries" in shown and "Vague." in shown
+    report = (tmp_path / "generated" / "test-history" / "report.jsonl").read_text()
+    assert json.loads(report.splitlines()[0])["last_draft"]["source"] == "town_letter"
