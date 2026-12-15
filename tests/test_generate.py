@@ -23,7 +23,7 @@ from practice_engine.generate import (
     taught_skills,
     write_problem,
 )
-from practice_engine.models import validate_course
+from practice_engine.models import fill_problem, validate_course
 from practice_engine.prompts import RUBRIC, ideas_schema, writer_schema
 
 LESSON_SKILLS = {"work_constant_force", "work_variable_force", "work_energy_theorem"}
@@ -206,6 +206,43 @@ def test_a_written_fixed_problem_gets_a_tolerance_for_rounded_answers() -> None:
     for step in problem.steps:
         if step.kind == "number":
             assert step.tolerance == pytest.approx(abs(step.answer) * 0.02)
+
+
+def written(reply: dict):
+    ai = FakeAI({"write": [reply]})
+    return write_problem(
+        ai, real_course(), work_lesson(), ideas(idea("Z", ["work_constant_force"]))[0], set()
+    )
+
+
+def test_a_tight_tolerance_on_a_template_step_is_dropped_for_the_two_percent_rule() -> None:
+    # Real run 2026-12-15: the AI gave a template step "within 10 N" for answers near
+    # 5000 N, so a solver (and a student) rounding to 3 figures was marked wrong.
+    reply = problem_to_reply(real_problem("changing_force"))
+    for step in reply["steps"]:
+        if step["kind"] == "number":
+            step["tolerance"] = 0.001
+
+    problem = written(reply)
+
+    assert all(s.tolerance is None for s in problem.steps if s.kind == "number")
+    filled = fill_problem(problem, 7)
+    for step in filled.steps:
+        if step.kind == "number":
+            assert step.tolerance == pytest.approx(abs(step.answer) * 0.02)
+
+
+def test_a_fixed_step_keeps_a_wide_tolerance_but_never_one_under_two_percent() -> None:
+    reply = problem_to_reply(real_problem("car_hits_truck"))
+    numbers = [i for i, s in enumerate(reply["steps"]) if s["kind"] == "number"]
+    reply["steps"][numbers[0]]["tolerance"] = 1e-6
+    reply["steps"][numbers[-1]]["tolerance"] = 1e6  # wider than 2%: kept as written
+
+    problem = written(reply)
+
+    tight, wide = problem.steps[numbers[0]], problem.steps[numbers[-1]]
+    assert tight.tolerance == pytest.approx(abs(tight.answer) * 0.02)
+    assert wide.tolerance == 1e6
 
 
 @pytest.mark.parametrize("role", ["ideas", "choose"])

@@ -206,7 +206,11 @@ def brainstorm(
     if source_ids:
         user += "\n\n" + _sources_text(course)
         if course.source_based:
-            user += "\nEvery idea is built around one of these sources: name its id."
+            user += (
+                "\nEvery idea is built around one of these sources: name its id. Choose"
+                " one from this lesson's time and topic; use one from another lesson"
+                " only for an idea that compares it with this lesson's."
+            )
     reply = ai.ask(
         "ideas",
         prompts.IDEAS_SYSTEM,
@@ -407,14 +411,27 @@ def write_problem(
     problem = problem_from_reply(reply, _free_id(idea.title, taken_ids))
     problem.generated = True
     problem.source = source.id if source is not None else None
-    if not is_template(problem):
-        # A fixed problem's number counts within the same share as a template's, so a
-        # right answer rounded differently (12.3 for 12.25) is not marked wrong.
-        for step in problem.steps:
-            answer = step.answer
-            if step.kind == "number" and step.tolerance is None and type(answer) in (int, float):
-                step.tolerance = abs(answer) * TEMPLATE_TOLERANCE or None
+    _fair_tolerances(problem)
     return problem
+
+
+def _fair_tolerances(problem: Problem) -> None:
+    """Number steps count within at least TEMPLATE_TOLERANCE (2%) of the answer, so a
+    right answer rounded differently (12.3 for 12.25) is not marked wrong.
+
+    A template's own tolerance is dropped: one fixed allowance cannot fit every version
+    (real run 2026-12-15: "within 10 N" on answers near 5000 N failed a 3-figure answer),
+    and without it each version allows 2% of its own answer. A fixed problem keeps a
+    wider allowance the AI chose (a reading from a graph, say), never a narrower one."""
+    template = is_template(problem)
+    for step in problem.steps:
+        if step.kind != "number":
+            continue
+        if template:
+            step.tolerance = None
+        elif type(step.answer) in (int, float):
+            share = abs(step.answer) * TEMPLATE_TOLERANCE
+            step.tolerance = max(step.tolerance or 0, share) or None
 
 
 def problem_from_reply(reply: dict, problem_id: str) -> Problem:

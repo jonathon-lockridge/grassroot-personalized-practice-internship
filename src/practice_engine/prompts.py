@@ -197,19 +197,25 @@ House rules for every problem:
 3. 2 to 9 steps. Each step is one move a strong student would make, in order, and
    practices exactly one skill, named by its id: the skill that is the hard part of
    that step. Join moves a strong student makes at once; a medium or hard problem
-   never spends a step on plugging into a formula already found.
+   never spends a step on plugging into a formula already found. Each step asks
+   something new: its answer is not given by an earlier step's answer or by the
+   problem's own text.
 4. You design the steps. Add a "which approach?" step only where choosing the approach
    is the hard part, never by habit.
 5. Every hint points to the idea or the next move for its own step (no two steps share
-   a hint). It never shows the step's answer: no worked numbers, and never the right
-   option's text.
+   a hint). It never shows the step's answer: no worked numbers, never the right
+   option's text, and never the name or definition of the idea the answer turns on.
+   It says where to look or what to ask yourself, and the student still does the step.
 6. Every step has an explanation of why its answer is right, shown once the step is
    done: the reasoning, not only the answer.
 7. A choice step has at least 3 options, exactly one of them right, and each wrong
    option is a mistake a real student makes, with feedback saying why it is wrong.
    The options give nothing away to a student who doesn't know: about the same length
    and detail, a reason ("because ...") in every option or in none, and no cue words
-   (always, never, only, alone, regardless, exactly) in the wrong options alone. No
+   (always, never, only, alone, regardless, exactly) in the wrong options alone. Every
+   option answers the question asked and is the same kind of claim; none can be ruled
+   out for being off the topic, for contradicting the problem's own text, or for being
+   absurd, so only the skill tells them apart (Haladyna's item-writing guidelines). No
    two steps have the same right option.
 8. A number step's question says the unit to answer in, if there is one. A problem
    with number steps is a template, so a student who meets it again gets new numbers.
@@ -230,8 +236,8 @@ How to write the problem:
 - "prompt" is the problem's text; each step has its own "prompt" (its question).
 - "kind" is one of: "choice" (fill "options" and put the right option's exact text in
   "answer"; "feedback" has one entry per wrong option), "number" (put the number, or
-  the name or formula of a worked-out value, in "answer"; "tolerance" is how far a
-  typed number may be off, or null for the default), "order" (put every item, in the
+  the name or formula of a worked-out value, in "answer"; leave "tolerance" null:
+  every number counts within 2% of its answer, in every version), "order" (put every item, in the
   right order, in "order"), "expression" (put a formula in "answer" and the names the
   student may use in "symbols", like ["m", "g", "h"]).
   Leave the fields a kind does not use empty ([] or "", tolerance null).
@@ -262,6 +268,15 @@ then grade it. A problem that fails is sent back to you with notes.
     + HOUSE_RULES
     + "\n"
     + FORMAT_GUIDE
+    + """
+Before you answer, read the problem as the strict reviewer will, and fix what fails
+(real runs, 2026-12-15: these were most of the problems sent back):
+- For each choice step: could a student without the skill rule out every wrong option
+  anyway? Then make the wrong options closer, real mistakes.
+- Does any hint name the answer's idea, or say it in other words? Point the way instead.
+- Does any step repeat an earlier one, or is its answer already in the problem's text?
+- Is any step only recall or plugging in, below the level of this lesson?
+"""
 )
 
 
