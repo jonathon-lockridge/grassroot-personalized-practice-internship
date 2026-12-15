@@ -216,10 +216,13 @@ House rules for every problem:
 9. Use only skills already taught. Practice this lesson's skills most.
 10. A problem built around a source: most steps can be answered only by reading it
    (what it says, who made it, for whom and why, how it fits its time); a solver who
-   never sees it must get most of them wrong. Quote it only word for word, in double
-   quotation marks. Each explanation quotes, word for word, the words in the source
-   that show the answer. An order step orders causes and effects or stages of a change, not dates
-   to remember.
+   never sees it must get most of them wrong. Reading is not finding a phrase: a step
+   asks what the words show or imply (the author's view or purpose, what they reject,
+   what they would say about a new case), so the student reasons from them, and its
+   wrong options are readings a student could really make. Quote the source only word
+   for word, in double quotation marks. Each explanation quotes, word for word, the
+   words the answer rests on. An order step orders causes and effects or stages of a
+   change, not dates to remember.
 """
 
 FORMAT_GUIDE = """\

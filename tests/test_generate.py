@@ -420,6 +420,16 @@ def test_a_shape_fault_after_a_failed_check_keeps_both_sets_of_notes() -> None:
     assert "Only plugging in." in third_write and "no 'prompt'" in third_write
 
 
+def test_faults_fixed_in_an_earlier_try_are_named_so_they_do_not_come_back() -> None:
+    ai = scripted([{"title": "broken"}, cart_reply(), cart_reply()], [bad_review(), good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    third_write = [user for role, user in ai.calls if role == "write"][2]
+    earlier = third_write.split("Earlier versions failed these too")[1]
+    assert "no 'prompt'" in earlier and "Only plugging in." not in earlier
+
+
 def test_running_out_of_budget_stops_the_problem_and_is_not_hidden() -> None:
     def broke(user: str) -> dict:
         raise BudgetExceeded("The spending budget of $1.00 is used up.")

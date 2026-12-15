@@ -354,9 +354,11 @@ def write_problem(
     taken_ids: set[str],
     notes: Sequence[str] = (),
     previous: Problem | None = None,
+    earlier: Sequence[str] = (),
 ) -> Problem:
     """One AI call writes `idea` as a problem. `notes` are the faults of a failed try
-    and `previous` that try, so the writer fixes them. The problem is marked as
+    and `previous` that try, so the writer fixes them; `earlier` are the faults of
+    tries before it, so a fix does not bring one back. The problem is marked as
     generated and gets an id made from the idea's title that is not in `taken_ids`.
     A reply that cannot be made into a problem raises GenerationFault."""
     taught = taught_skills(course, lesson)
@@ -385,6 +387,11 @@ def write_problem(
     if notes:
         parts += ["", "Your last version failed these checks. Fix every one:"]
         parts += [f"- {note}" for note in notes]
+    if earlier:
+        # Found in the US History run of 2026-12-14: a giveaway fixed on the second
+        # try came back on the third.
+        parts += ["", "Earlier versions failed these too. Make sure none comes back:"]
+        parts += [f"- {note}" for note in earlier]
     if previous is not None:
         parts += [
             "",
@@ -636,7 +643,10 @@ def make_problem(
     problem_id = _free_id(idea.title, taken_ids)
     for _ in range(MAX_REWRITES + 1):
         try:
-            problem = write_problem(ai, course, lesson, idea, taken_ids, notes, previous)
+            earlier = list(dict.fromkeys(f for t in tries[:-1] for f in t if f not in notes))
+            problem = write_problem(
+                ai, course, lesson, idea, taken_ids, notes, previous, earlier=earlier
+            )
         except GenerationFault as fault:
             tries.append(fault.faults)
             # The last version shown keeps its own faults, so the notes match it.
