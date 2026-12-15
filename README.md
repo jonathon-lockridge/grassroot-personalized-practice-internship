@@ -115,6 +115,8 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | `src/practice_engine/simulate.py` | The simulated-student comparison |
 | `src/practice_engine/ai.py` | One small interface to the AI service that writes problems, with a scripted stand-in for tests (T7) |
 | `src/practice_engine/outline.py` | The AI drafts a minimal outline for a new subject, or says plainly that it needs an answer type the engine lacks (T7h) |
+| `src/practice_engine/find_sources.py` | Finds real public-domain sources for each lesson of a subject built around sources (T7h5) |
+| `src/practice_engine/archive.py` | Reads documents from Wikisource, with their author, year and licence |
 | `src/practice_engine/generate.py` | The AI brainstorms, writes and rewrites problems for a lesson; also a command for one lesson (T7) |
 | `src/practice_engine/generation_checks.py` | The automatic checks an AI-written problem must pass before a student sees it (T7) |
 | `src/practice_engine/live.py` | Writes the next problem one ahead while a student practices (T7g) |
@@ -148,6 +150,7 @@ With an OpenAI key in a `.env` file (copy `.env.example`), the page also writes 
 
 ```bash
 python -m practice_engine.outline "AP US History, Period 3" --folder ap-us-history-period-3
+python -m practice_engine.find_sources ap-us-history-period-3 --budget 0.25
 python -m practice_engine.generate ap-us-history-period-3 --lesson <lesson id> --count 3 --budget 1
 PRACTICE_COURSE=data/ap-us-history-period-3/course.json uvicorn practice_engine.api:app
 ```
@@ -165,7 +168,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
   | AP Physics C (lessons 3.2 and 4.1) | 6 of 6 | $0.31 |
   | AP US History (lessons 3.3, 3.4, 3.7, 3.8–3.9, 3.10) | 9 of 33 | $2.31, plus $0.03 for the outline |
 
-  Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. Lesson 3.10 still passes rarely, because the French Revolution and the Jay Treaty have no source yet.
+  Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. That showed every lesson needs sources of its own, so the engine now finds them itself for any subject, from the free Wikisource library (T7h5).
 - T10, simulated students with different learning types (fast, slow, forgetful, guessing), each tested like T6.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 

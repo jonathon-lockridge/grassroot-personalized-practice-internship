@@ -302,10 +302,10 @@ def test_the_command_puts_the_course_in_the_named_folder_with_its_sources(tmp_pa
     assert [source.id for source in course.sources] == ["stamp_act_resolutions"]
 
 
-def test_a_source_based_outline_without_sources_says_what_to_add(tmp_path, capsys) -> None:
+def test_a_source_based_outline_without_sources_says_how_to_find_them(tmp_path, capsys) -> None:
     ai = FakeAI({"outline": [reply()]})
     assert main(["AP US History, Period 3", "--out", str(tmp_path)], ai=ai) == 0
-    assert "sources.json" in capsys.readouterr().out
+    assert "python -m practice_engine.find_sources" in capsys.readouterr().out
 
 
 def test_a_faulty_sources_file_is_found_before_anything_is_spent(tmp_path, capsys) -> None:

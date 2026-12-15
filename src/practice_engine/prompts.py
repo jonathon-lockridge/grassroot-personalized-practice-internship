@@ -468,6 +468,67 @@ def outline_schema() -> dict:
     )
 
 
+# Finding real sources for a lesson (find_sources.py, decided 2026-12-15). The AI only
+# names documents and picks a passage by paragraph number; the words always come from
+# the archive.
+SOURCES_SYSTEM = """\
+You find real primary sources for one lesson of a course, so practice problems can be
+built around them. Name documents made in the time and place the lesson covers, by
+people who took part: speeches, letters, laws, court opinions, essays, treaties,
+diaries, poems, scientific papers. Never a textbook, encyclopedia or later history.
+
+Every document must be in the public domain in the United States (published before
+1931) and likely to be in Wikisource, the free online library. Name only documents
+you are sure exist, with their usual title, their author (a person or a body, such as
+"Continental Congress") and the year. Prefer documents that show a point of view or
+an argument a student can reason about, and give different voices where the lesson
+has a debate. For each, give a search phrase for Wikisource: the author's name and a
+few words that appear in the passage you have in mind (a famous phrase, a key term),
+so the search finds the part of the document with the passage, not its contents page.
+"""
+
+
+def sources_schema() -> dict:
+    """The suggested documents: title, author, year and a search phrase for each."""
+    document = {
+        "title": {"type": "string"},
+        "author": {"type": "string"},
+        "year": {"type": "integer"},
+        "search": {"type": "string"},
+    }
+    return _strict_object({"documents": {"type": "array", "items": _strict_object(document)}})
+
+
+EXCERPT_SYSTEM = """\
+You pick one passage from a real document for a lesson's practice problems. You see
+the document's paragraphs, numbered. Choose a passage a student can reason from with
+the lesson's skills: it shows the author's view, argument, purpose or evidence.
+
+The passage runs from paragraph "first" to paragraph "last" (often the same one) and
+has 40 to 150 words. If it starts inside the first paragraph, "start_at" is its exact
+first words, copied from the page, at the start of a sentence; otherwise "". If it
+ends inside the last paragraph, "end_at" is its exact last words, copied from the page,
+ending a sentence; otherwise "". Never change, fix or add a word.
+
+Answer "fits": false, with first and last 0, if the page found is not the document
+asked for (or a part of it), is not a primary source (an index, a table of contents, a
+translator's note, a later history), or has no passage that fits the lesson.
+"""
+
+
+def excerpt_schema() -> dict:
+    """The chosen passage: whether one fits, its paragraphs, and where it starts and ends."""
+    return _strict_object(
+        {
+            "fits": {"type": "boolean"},
+            "first": {"type": "integer"},
+            "last": {"type": "integer"},
+            "start_at": {"type": "string"},
+            "end_at": {"type": "string"},
+        }
+    )
+
+
 def _strict_object(properties: dict) -> dict:
     """An object schema in strict mode: every field required, no others allowed."""
     return {

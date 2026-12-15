@@ -37,6 +37,7 @@ from practice_engine.ai import AIClient, AIConfigError, AIUnavailable, BudgetExc
 from practice_engine.generate import (
     brainstorm,
     lesson_faults,
+    lesson_sources,
     make_problem,
     source_of,
     taught_skills,
@@ -215,7 +216,10 @@ class LiveWriter:
         """Called after a problem is picked for a student practicing `lesson`, with the
         student's mastery and the ids of the problems they have seen. Starts writing
         one problem ahead if the student is running low on fresh problems. Gives back
-        whether a problem for them is being written now (started now, or already)."""
+        whether a problem for them is being written now (started now, or already).
+        A lesson of a source-based course with no source yet gets nothing written."""
+        if self.course.source_based and not lesson_sources(self.course, lesson):
+            return False
         skill, difficulty = target_for(lesson, state)
         fresh = [
             problem

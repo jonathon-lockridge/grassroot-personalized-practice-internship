@@ -29,7 +29,7 @@ from typing import Any, Protocol
 
 # What each AI call is for. The checks ("solve", "review") may use a different model
 # from the writing, so a second model checks the first one's work.
-ROLES = ("outline", "ideas", "choose", "write", "solve", "review")
+ROLES = ("outline", "ideas", "choose", "write", "solve", "review", "sources", "excerpt")
 CHECK_ROLES = ("solve", "review")
 # Seconds to wait before each retry when the service is down or overloaded.
 RETRY_WAITS = (2, 4, 8)

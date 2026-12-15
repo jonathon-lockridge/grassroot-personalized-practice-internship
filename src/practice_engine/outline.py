@@ -292,7 +292,8 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
     if course.source_based and not course.sources:
         print(
             "\nEvery problem in this subject is built around a source, and there are none "
-            f"yet: put real ones, copied word for word, in {sources_file}."
+            "yet. Find real ones for each lesson: python -m practice_engine.find_sources "
+            f"{folder.name}"
         )
     print(f"\nSaved to {saved} (spent ${ai.spent_usd:.2f}).")
     return 0

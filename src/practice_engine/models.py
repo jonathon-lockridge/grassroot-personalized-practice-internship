@@ -178,6 +178,8 @@ class Source(CourseShape):
     text: str  # the excerpt the student reads, exactly as in the archive
     credit: str  # the archive, like "The Avalon Project, Yale Law School"
     url: str  # the archive page the text was copied from
+    # The lessons it was found for (find_sources.py); empty: it may serve any lesson.
+    lessons: list[str] = []
 
 
 class Problem(CourseShape):
@@ -440,6 +442,12 @@ def _check_sources(course: Course) -> list[str]:
                 complaints.append(f"{where} has an empty {field}.")
         if source.url.strip() and not source.url.startswith("https://"):
             complaints.append(f"{where}: its url must be a web address starting https://.")
+        lesson_ids = {lesson.id for unit in course.units for lesson in unit.lessons}
+        for lesson_id in source.lessons:
+            if lesson_id not in lesson_ids:
+                complaints.append(
+                    f"{where} is for lesson '{lesson_id}', which is not in the course."
+                )
     for problem in course.problems:
         if problem.source is not None and problem.source not in seen:
             complaints.append(

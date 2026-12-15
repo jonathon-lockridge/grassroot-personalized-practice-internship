@@ -140,10 +140,16 @@ def source_of(course: Course, source_id: str | None) -> Source | None:
     return next((s for s in course.sources if source_id and s.id == source_id), None)
 
 
-def _sources_text(course: Course) -> str:
-    """The course's sources, for a brainstorm: id, who, when, and the words."""
+def lesson_sources(course: Course, lesson: Lesson) -> list[Source]:
+    """The sources a lesson's problems may be built around: those found for it
+    (find_sources.py) and those tagged for no lesson, which may serve any."""
+    return [s for s in course.sources if not s.lessons or lesson.id in s.lessons]
+
+
+def _sources_text(sources: list[Source]) -> str:
+    """Sources for a brainstorm: id, who, when, and the words."""
     lines = ["Sources to build problems around (id: author, title, date, then its text):"]
-    for source in course.sources:
+    for source in sources:
         lines += [f"- {source.id}: {source.author}, {source.title} ({source.date})", source.text]
     return "\n".join(lines)
 
@@ -202,9 +208,10 @@ def brainstorm(
     if avoid:
         user += "\nProblems that already exist (do not repeat their ideas):\n"
         user += "\n".join(f"- {title}" for title in avoid)
-    source_ids = [source.id for source in course.sources]
+    sources = lesson_sources(course, lesson)
+    source_ids = [source.id for source in sources]
     if source_ids:
-        user += "\n\n" + _sources_text(course)
+        user += "\n\n" + _sources_text(sources)
         if course.source_based:
             user += (
                 "\nEvery idea is built around one of these sources: name its id. Choose"
@@ -711,6 +718,13 @@ def main(
     except ValueError as error:
         ids = [each.id for unit in course.units for each in unit.lessons]
         print(f"{error} Its lessons are: {', '.join(ids)}.")
+        return 2
+    if course.source_based and not lesson_sources(course, lesson):
+        print(
+            f"Lesson {lesson.id} has no source yet, and every problem in this course is "
+            "built around one. Find some first: python -m practice_engine.find_sources "
+            f"{args.course} --lesson {lesson.id}"
+        )
         return 2
     save_to = data / "generated" / args.course / "problems.json"
     written, skipped = load_generated(course, save_to)
