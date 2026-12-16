@@ -64,8 +64,17 @@ def suggest(*titles: str, year: int = 1791) -> dict:
     }
 
 
-def excerpt(fits: bool = True, first: int = 2, last: int = 3, start_at="", end_at="") -> dict:
-    return {"fits": fits, "first": first, "last": last, "start_at": start_at, "end_at": end_at}
+def excerpt(
+    fits: bool = True, first: int = 2, last: int = 3, start_at="", end_at="", skills=("protest",)
+) -> dict:
+    return {
+        "fits": fits,
+        "first": first,
+        "last": last,
+        "start_at": start_at,
+        "end_at": end_at,
+        "skills": list(skills),
+    }
 
 
 def empty_course(**changes):
@@ -172,7 +181,8 @@ def test_a_page_the_ai_says_does_not_fit_is_passed_over() -> None:
             "excerpt": [excerpt(fits=False), excerpt()],
         }
     )
-    archive = FakeArchive(page("Off Topic"), page(), results=["Off Topic", "A Letter on Liberty"])
+    notes_page = "A Letter on Liberty/Notes"
+    archive = FakeArchive(page(notes_page), page(), results=[notes_page, "A Letter on Liberty"])
 
     found, _ = find_sources(ai, course, lesson(course), archive, want=1)
 
@@ -374,3 +384,222 @@ def test_sources_found_before_the_money_ran_out_are_kept(tmp_path, capsys) -> No
     saved = json.loads((folder / "sources.json").read_text(encoding="utf-8"))
     assert [s["title"] for s in saved] == ["A Letter"]
     assert "budget" in capsys.readouterr().out
+
+
+# Matching a passage to the lesson's skills (real run 2026-12-15: a passage on factory
+# towns, found for a lesson on factory work, gave problems the reviewer turned down).
+
+
+def test_a_source_records_the_lesson_skills_its_passage_suits() -> None:
+    course = empty_course()
+    ai = FakeAI({"sources": [suggest("A Letter")], "excerpt": [excerpt()]})
+
+    found, _ = find_sources(ai, course, lesson(course), FakeArchive(page()), want=1)
+
+    assert found[0].skills == ["protest"]
+    schema = ai.schemas[1]["properties"]["skills"]["items"]
+    assert schema["enum"] == ["protest"]  # only the lesson's own skills
+
+
+def test_a_passage_that_suits_none_of_the_lessons_skills_is_passed_over() -> None:
+    course = empty_course()
+    ai = FakeAI({"sources": [suggest("A Letter")], "excerpt": [excerpt(skills=())]})
+
+    found, notes = find_sources(ai, course, lesson(course), FakeArchive(page()), want=1)
+
+    assert found == [] and any("skills" in note for note in notes)
+
+
+def test_the_picker_hears_which_skills_still_need_a_source() -> None:
+    course = two_lesson_course(sources=[SOURCE | {"lessons": ["1_2_war"], "skills": ["war"]}])
+    war = course.units[0].lessons[1]
+    war.skills = ["war", "protest"]
+    ai = FakeAI({"sources": [suggest("A Letter")], "excerpt": [excerpt(skills=("protest",))]})
+
+    find_sources(ai, course, war, FakeArchive(page()), want=1)
+
+    asked = next(user for role, user in ai.calls if role == "excerpt")
+    assert "No source yet for: a colonial protest" in asked
+
+
+def test_an_idea_claims_only_the_lesson_skills_its_source_suits() -> None:
+    from practice_engine.generate import brainstorm
+
+    course = two_lesson_course(sources=[SOURCE | {"lessons": ["1_2_war"], "skills": ["war"]}])
+    war = course.units[0].lessons[1]
+    war.skills = ["war", "protest"]
+    idea = {"setting": "s", "asks": "a", "difficulty": 1, "twist": "t", "source": "town_letter"}
+    ai = FakeAI(
+        {
+            "ideas": [
+                {
+                    "ideas": [
+                        idea | {"title": "Both", "skills": ["war", "protest"]},
+                        idea | {"title": "Only protest", "skills": ["protest"]},
+                    ]
+                }
+            ]
+        }
+    )
+
+    kept = brainstorm(ai, course, war)
+
+    assert [(i.title, i.skills) for i in kept] == [("Both", ["war"])]
+    assert "suits: the war" in ai.calls[0][1]
+
+
+def test_a_source_suiting_a_skill_the_course_lacks_is_a_fault() -> None:
+    course = empty_course(sources=[SOURCE | {"skills": ["flying"]}])
+    assert any("flying" in fault for fault in validate_course(course))
+
+
+# Telling the document asked for from other pages (real run 2026-12-15, Chartism: the
+# searches found a 1918 history, encyclopedia entries and biographies, and missed
+# Byron's "Song for the Luddites", which a search by its title finds).
+
+
+def test_a_later_work_with_another_title_is_not_a_later_edition() -> None:
+    course = empty_course()
+    history = page("The Chartist Movement/Chapter 4", year=1918, author="Mark Hovell")
+    ai = FakeAI({"sources": [suggest("The People's Charter", year=1838)], "excerpt": [excerpt()]})
+
+    archive = FakeArchive(history, results=[history.title])
+    found, notes = find_sources(ai, course, lesson(course), archive, want=1)
+
+    assert found == [] and any("later work" in note for note in notes)
+    assert [role for role, _ in ai.calls] == ["sources"]  # nothing spent on it
+
+
+def test_encyclopedias_and_biographies_are_passed_over_unread() -> None:
+    course = empty_course()
+    titles = [
+        "Dictionary of National Biography, 1885-1900/Doe, Jane",
+        "1911 Encyclopædia Britannica/Liberty",
+        "A Letter on Liberty/Index",
+    ]
+    ai = FakeAI({"sources": [suggest("A Letter on Liberty")], "excerpt": [excerpt()]})
+
+    archive = FakeArchive(*(page(t) for t in titles), results=titles)
+    found, notes = find_sources(ai, course, lesson(course), archive, want=1)
+
+    assert found == [] and sum("reference" in note for note in notes) == 3
+    assert [role for role, _ in ai.calls] == ["sources"]
+
+
+def test_a_page_by_another_author_is_another_document() -> None:
+    course = empty_course()
+    ai = FakeAI({"sources": [suggest("A Letter on Liberty")], "excerpt": [excerpt()]})
+
+    archive = FakeArchive(page(author="John Roe"))
+    found, notes = find_sources(ai, course, lesson(course), archive, want=1)
+
+    assert found == [] and any("John Roe" in note for note in notes)
+
+
+def test_a_search_by_title_and_author_finds_what_the_phrase_misses() -> None:
+    course = empty_course()
+    named = {"title": "A Letter on Liberty", "author": "Jane Doe", "year": 1791}
+    reply = {"documents": [named | {"search": "Liberty watchfulness citizen"}]}
+    ai = FakeAI({"sources": [reply], "excerpt": [excerpt()]})
+
+    archive = FakeArchive(page())  # "Liberty ..." finds nothing; "A Letter ..." finds it
+    found, _ = find_sources(ai, course, lesson(course), archive, want=1)
+
+    assert len(found) == 1
+    assert archive.searches == ["Liberty watchfulness citizen", "A Letter on Liberty Jane Doe"]
+
+
+def test_a_page_titled_like_the_document_is_read_first() -> None:
+    course = empty_course()
+    titles = ["Collected Essays/Preface", "A Letter on Liberty"]
+    ai = FakeAI({"sources": [suggest("A Letter on Liberty")], "excerpt": [excerpt()]})
+
+    archive = FakeArchive(*(page(t) for t in titles), results=titles)
+    found, _ = find_sources(ai, course, lesson(course), archive, want=1)
+
+    assert found[0].title == "A Letter on Liberty"
+    assert sum(role == "excerpt" for role, _ in ai.calls) == 1
+
+
+def test_a_numbered_chapter_keeps_its_books_name() -> None:
+    from practice_engine.find_sources import _short_title
+
+    assert _short_title("Big Book/Volume 4/Chapter 16") == "Big Book, Chapter 16"
+    assert _short_title("Big Book/7") == "Big Book, 7"
+    assert _short_title("Big Book/Canto XII") == "Big Book, Canto XII"
+    assert _short_title("Works/Poetry/Volume 1/The Waltz") == "The Waltz"
+
+
+# Found in review, 2026-12-15.
+
+
+def test_writing_for_a_skill_no_source_suits_costs_nothing() -> None:
+    from practice_engine.generate import brainstorm
+
+    course = two_lesson_course(sources=[SOURCE | {"lessons": ["1_2_war"], "skills": ["war"]}])
+    war = course.units[0].lessons[1]
+    war.skills = ["war", "protest"]
+    ai = FakeAI({})
+
+    assert brainstorm(ai, course, war, focus="protest") == []
+    assert ai.calls == []
+
+
+def test_a_general_skill_is_never_taken_off_an_idea() -> None:
+    from practice_engine.generate import brainstorm
+
+    course = two_lesson_course(sources=[SOURCE | {"lessons": ["1_2_war"], "skills": ["war"]}])
+    course.skills.append(course.skills[0].model_copy(update={"id": "evidence", "general": True}))
+    war = course.units[0].lessons[1]
+    war.skills = ["war", "evidence"]
+    idea = {"title": "T", "setting": "s", "asks": "a", "difficulty": 1, "twist": "t"}
+    reply = {"ideas": [idea | {"source": "town_letter", "skills": ["war", "evidence"]}]}
+
+    kept = brainstorm(FakeAI({"ideas": [reply]}), course, war)
+
+    assert kept[0].skills == ["war", "evidence"]
+
+
+def test_real_documents_are_not_taken_for_reference_pages() -> None:
+    from practice_engine.find_sources import _REFERENCE
+
+    for title in ("The Autobiography of Benjamin Franklin", "Biographia Literaria", "Cyclops"):
+        assert not _REFERENCE.search(title), title
+    assert _REFERENCE.search("Dictionary of National Biography, 1885-1900/Peel, Robert")
+
+
+def test_authors_match_across_accents_bodies_and_unsigned_works() -> None:
+    from practice_engine.find_sources import _why_not_page
+
+    def why(named: str, on_page: str) -> str:
+        document = {"title": "A Letter on Liberty", "author": named, "year": 1791}
+        return _why_not_page(page(author=on_page), document, set())
+
+    assert why("Simon Bolivar", "Simón Bolívar") == ""
+    assert why("Seneca Falls Convention", "Elizabeth Cady Stanton") == ""
+    assert why("Anonymous", "Thomas Paine") == ""
+    assert "John Roe" in why("Jane Doe", "John Roe")
+
+
+def test_a_letter_printed_later_in_its_authors_collected_works_is_kept() -> None:
+    from practice_engine.find_sources import _why_not_page
+
+    document = {
+        "title": "Letter to the Danbury Baptists",
+        "author": "Thomas Jefferson",
+        "year": 1802,
+    }
+    collected = page(
+        "Writings/To the Danbury Baptist Association", author="Thomas Jefferson", year=1896
+    )
+    assert _why_not_page(collected, document, set()) == ""
+    history = page("The Chartist Movement/Chapter 4", author="Mark Hovell", year=1918)
+    assert "later work" in _why_not_page(history, document, set())
+
+
+def test_a_word_that_looks_like_a_roman_numeral_is_a_title() -> None:
+    from practice_engine.find_sources import _short_title
+
+    assert _short_title("Essays/Civil") == "Civil"
+    assert _short_title("Big Book/VII") == "Big Book, VII"
+    assert _short_title("Big Book/chapter ix") == "Big Book, chapter ix"

@@ -180,6 +180,9 @@ class Source(CourseShape):
     url: str  # the archive page the text was copied from
     # The lessons it was found for (find_sources.py); empty: it may serve any lesson.
     lessons: list[str] = []
+    # The lesson skills its passage lets a student practice (find_sources.py); empty:
+    # not said. A problem built around it practices only these (decided 2026-12-15).
+    skills: list[str] = []
 
 
 class Problem(CourseShape):
@@ -448,6 +451,10 @@ def _check_sources(course: Course) -> list[str]:
                 complaints.append(
                     f"{where} is for lesson '{lesson_id}', which is not in the course."
                 )
+        skill_ids = {skill.id for skill in course.skills}
+        for skill_id in source.skills:
+            if skill_id not in skill_ids:
+                complaints.append(f"{where} suits skill '{skill_id}', which is not in the course.")
     for problem in course.problems:
         if problem.source is not None and problem.source not in seen:
             complaints.append(

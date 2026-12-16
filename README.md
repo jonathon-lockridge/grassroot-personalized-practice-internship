@@ -168,7 +168,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
   | AP Physics C (lessons 3.2 and 4.1) | 6 of 6 | $0.31 |
   | AP US History (lessons 3.3, 3.4, 3.7, 3.8–3.9, 3.10) | 9 of 33 | $2.31, plus $0.03 for the outline |
 
-  Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. That showed every lesson needs sources of its own, so the engine now finds them itself for any subject, from the free Wikisource library (T7h5).
+  Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. That showed every lesson needs sources of its own, so the engine now finds them itself for any subject, from the free Wikisource library (T7h5). On a subject it had never seen (the Industrial Revolution in Britain), it found its own sources and 4 of 4 problems passed, for $0.35.
 - T10, simulated students with different learning types (fast, slow, forgetful, guessing), each tested like T6.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 

@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import unicodedata
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -39,7 +40,7 @@ from practice_engine.ai import (
     read_env_file,
 )
 from practice_engine.archive import ArchivePage, ArchiveUnavailable, Wikisource
-from practice_engine.generate import _lesson_text, lesson_of
+from practice_engine.generate import _lesson_text, lesson_of, lesson_sources
 from practice_engine.models import Course, Lesson, Source, load_course, validate_course
 
 REPO = Path(__file__).resolve().parents[2]
@@ -123,18 +124,14 @@ def _search(
             break
         if not isinstance(document, dict):
             continue
-        query = str(document.get("search") or document.get("title") or "").strip()
-        if not query:
-            continue
-        try:
-            titles = archive.search(query, SEARCH_RESULTS)
-        except ArchiveUnavailable as error:
-            notes.append(str(error))
-            continue
+        titles = _candidates(archive, document, notes)
         for title in titles:
             if title in tried_titles or tries >= MAX_EXCERPT_TRIES:
                 continue
             tried_titles.add(title)
+            if _REFERENCE.search(title):
+                notes.append(f"'{title}': it is a reference page, not the document.")
+                continue
             try:
                 page = archive.read(title)
             except ArchiveUnavailable as error:
@@ -145,7 +142,9 @@ def _search(
                 notes.append(f"'{title}': {why_not}")
                 continue
             tries += 1
-            source, why = _excerpt(ai, course, lesson, page, document, taken_ids)
+            covered = {s for source in [*lesson_sources(course, lesson), *found]
+                       for s in source.skills}  # fmt: skip
+            source, why = _excerpt(ai, course, lesson, page, document, taken_ids, covered)
             if source is None:
                 notes.append(f"'{title}': {why}")
                 continue
@@ -153,6 +152,69 @@ def _search(
             taken_ids.add(source.id)
             used_urls.add(page.url)
             break  # one source per document named
+
+
+def _candidates(archive, document: dict, notes: list[str]) -> list[str]:
+    """The pages to read for a document named: found by its search phrase (which finds
+    the part with the passage) and by its title and author (which finds the document
+    itself), those titled like the document first."""
+    title = str(document.get("title") or "").strip()
+    queries = [
+        str(document.get("search") or "").strip(),
+        f"{title} {str(document.get('author') or '').strip()}".strip(),
+    ]
+    titles: list[str] = []
+    for query in dict.fromkeys(q for q in queries if q):
+        try:
+            titles += [t for t in archive.search(query, SEARCH_RESULTS) if t not in titles]
+        except ArchiveUnavailable as error:
+            notes.append(str(error))
+    return sorted(titles, key=lambda found: not _titled_like(found, title))
+
+
+# Words that say little about which document a title or name means.
+_COMMON = {"the", "and", "for", "with", "from", "that", "this", "its", "lord", "sir", "von"}
+# Pages about documents and people, not documents (found in a real run, 2026-12-15).
+# Not plain "biograph" or "cyclop": an autobiography or "Cyclops" is a document (review).
+_REFERENCE = re.compile(
+    r"encyclop|dictionary of|\bbiograph(y|ies|ical)\b|bibliograph|/index$|/contents$",
+    re.IGNORECASE,
+)
+# An author named this way cannot be checked against the page's author: unsigned or
+# pen-named works, and bodies, whose page names the person who wrote it.
+_UNCHECKED_AUTHOR_NAMES = {
+    "anonymous", "unknown", "various", "publius", "junius", "convention", "congress",
+    "assembly", "committee", "people", "association", "parliament", "society", "court",
+    "council", "government", "house", "senate", "union", "party", "league", "club",
+}  # fmt: skip
+
+
+def _words(text: str) -> set[str]:
+    """The telling words of a title or name: accents dropped (Bolívar = Bolivar), a
+    plural's "s" dropped (Baptists = Baptist), short and common words left out."""
+    plain = unicodedata.normalize("NFKD", text.lower())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    words = {
+        w[:-1] if len(w) > 3 and w.endswith("s") else w for w in re.findall(r"[a-z0-9]+", plain)
+    }
+    return {w for w in words if len(w) > 2} - _COMMON
+
+
+_UNCHECKED_AUTHOR = _words(" ".join(_UNCHECKED_AUTHOR_NAMES))
+
+
+def _other_author(named: str, on_page: str) -> bool:
+    """True when the page is surely by someone other than the author named."""
+    wanted = _words(named)
+    if not on_page or not wanted or wanted & _UNCHECKED_AUTHOR:
+        return False
+    return not wanted & _words(on_page)
+
+
+def _titled_like(page_title: str, named: str) -> bool:
+    """True if at least half the telling words of the title named are in the page's."""
+    wanted = _words(named)
+    return bool(wanted) and 2 * len(wanted & _words(page_title)) >= len(wanted)
 
 
 def _why_not_page(page: ArchivePage, document: dict, used_urls: set[str]) -> str:
@@ -164,6 +226,21 @@ def _why_not_page(page: ArchivePage, document: dict, used_urls: set[str]) -> str
     named = document.get("year")
     if isinstance(named, int) and page.year and page.year < named - YEAR_SLACK:
         return f"it is from {page.year}, before {named}, so it is another document."
+    title = str(document.get("title") or "")
+    author = str(document.get("author") or "")
+    # A later page may be the document in a later edition or collection: it is turned
+    # away only if it is neither titled like it nor (as far as the page says) by its
+    # author (review, 2026-12-15: a letter in an author's collected works).
+    if (
+        isinstance(named, int)
+        and page.year
+        and page.year > named + YEAR_SLACK
+        and not _titled_like(page.title, title)
+        and (not page.author or _other_author(author, page.author))
+    ):
+        return f"it is a later work ({page.year}), not titled like {title} ({named})."
+    if _other_author(author, page.author):
+        return f"it is by {page.author}, not {author}, so it is another document."
     if page.words < MIN_PAGE_WORDS:
         return "it is too short to be the document."
     return ""
@@ -181,10 +258,19 @@ def _shown(page: ArchivePage) -> list[str]:
 
 
 def _excerpt(
-    ai: AIClient, course: Course, lesson: Lesson, page: ArchivePage, document: dict, taken: set
+    ai: AIClient,
+    course: Course,
+    lesson: Lesson,
+    page: ArchivePage,
+    document: dict,
+    taken: set[str],
+    covered: set[str] = frozenset(),
 ) -> tuple[Source | None, str]:
     """Ask the AI for a passage of `page`, and build it from the page's own words.
-    Gives back the source, or None and why not."""
+    `covered` holds the lesson skills its sources already suit. Gives back the source,
+    or None and why not."""
+    names = {skill.id: skill.name for skill in course.skills}
+    uncovered = [names.get(s, s) for s in lesson.skills if s not in covered]
     paragraphs = _shown(page)
     author = page.author or str(document.get("author") or "").strip()
     numbered = "\n\n".join(f"[{n}] {text}" for n, text in enumerate(paragraphs, start=1))
@@ -194,11 +280,17 @@ def _excerpt(
         + f" ({document.get('year')})"
         + f"\nPage found: {page.title}, by {author or 'an unnamed author'}"
         + (f" ({page.year})" if page.year else "")
+        + (f"\nNo source yet for: {', '.join(uncovered)}" if uncovered else "")
         + f"\n\nIts paragraphs:\n\n{numbered}"
     )
-    reply = ai.ask("excerpt", prompts.EXCERPT_SYSTEM, user, prompts.excerpt_schema())
+    schema = prompts.excerpt_schema(list(lesson.skills))
+    reply = ai.ask("excerpt", prompts.EXCERPT_SYSTEM, user, schema)
     if not isinstance(reply, dict) or not reply.get("fits"):
         return None, "no passage on it fits the lesson."
+    suits = reply.get("skills") if isinstance(reply.get("skills"), list) else []
+    suits = [s for s in lesson.skills if s in suits]
+    if not suits:
+        return None, "its passage suits none of the lesson's own skills."
     first, last = reply.get("first"), reply.get("last")
     if not (isinstance(first, int) and isinstance(last, int) and 1 <= first <= last):
         return None, "the passage's paragraph numbers make no sense."
@@ -241,6 +333,7 @@ def _excerpt(
         credit=CREDIT,
         url=page.url,
         lessons=[lesson.id],
+        skills=suits,
     )
     return source, ""
 
@@ -258,11 +351,21 @@ def _sentence_end(paragraph: str, end: int) -> int | None:
     return end
 
 
+# A numbered part: "Chapter 1", "canto ix", "7" or "VII", but not a word such as
+# "Civil" (review, 2026-12-15).
+_NUMBERED = re.compile(
+    r"(?i:(chapter|book|part|canto|volume|vol\.|letter|section|act|scene|no\.?)\s*"
+    r"[0-9ivxlc]+)\.?|[0-9]+\.?|[IVXLC]+\.?"
+)
+
+
 def _short_title(title: str) -> str:
-    """A chapter's own name ("Works/Volume 1/The Waltz" -> "The Waltz"), or the whole
-    title when the last part is only a number."""
-    last = title.split("/")[-1].strip()
-    return last if re.search(r"[A-Za-z]", last) else title.replace("/", ", ")
+    """A chapter's own name ("Works/Volume 1/The Waltz" -> "The Waltz"), or, when it is
+    only numbered ("Book/Chapter 1"), the book's name with it ("Book, Chapter 1")."""
+    parts = [part.strip() for part in title.split("/")]
+    if _NUMBERED.fullmatch(parts[-1]) and len(parts) > 1:
+        return f"{parts[0]}, {parts[-1]}"
+    return parts[-1]
 
 
 def _free_id(title: str, taken: set[str]) -> str:

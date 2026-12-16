@@ -510,14 +510,19 @@ first words, copied from the page, at the start of a sentence; otherwise "". If 
 ends inside the last paragraph, "end_at" is its exact last words, copied from the page,
 ending a sentence; otherwise "". Never change, fix or add a word.
 
-Answer "fits": false, with first and last 0, if the page found is not the document
+"skills" lists the lesson's own skills (by id) a student practices by reasoning about
+this passage: only those the passage itself is about, not ones it merely touches. Where
+the lesson says some skills have no source yet, prefer a passage for one of them.
+
+Answer "fits": false, with first and last 0 and no skills, if the page found is not the document
 asked for (or a part of it), is not a primary source (an index, a table of contents, a
 translator's note, a later history), or has no passage that fits the lesson.
 """
 
 
-def excerpt_schema() -> dict:
-    """The chosen passage: whether one fits, its paragraphs, and where it starts and ends."""
+def excerpt_schema(skills: list[str]) -> dict:
+    """The chosen passage: whether one fits, its paragraphs, where it starts and ends,
+    and which of the lesson's own skills (`skills`) it suits."""
     return _strict_object(
         {
             "fits": {"type": "boolean"},
@@ -525,6 +530,7 @@ def excerpt_schema() -> dict:
             "last": {"type": "integer"},
             "start_at": {"type": "string"},
             "end_at": {"type": "string"},
+            "skills": {"type": "array", "items": {"type": "string", "enum": skills}},
         }
     )
 

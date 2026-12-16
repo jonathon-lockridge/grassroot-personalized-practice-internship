@@ -146,11 +146,14 @@ def lesson_sources(course: Course, lesson: Lesson) -> list[Source]:
     return [s for s in course.sources if not s.lessons or lesson.id in s.lessons]
 
 
-def _sources_text(sources: list[Source]) -> str:
-    """Sources for a brainstorm: id, who, when, and the words."""
+def _sources_text(course: Course, sources: list[Source]) -> str:
+    """Sources for a brainstorm: id, who, when, the lesson skills it suits, and the words."""
+    names = {skill.id: skill.name for skill in course.skills}
     lines = ["Sources to build problems around (id: author, title, date, then its text):"]
     for source in sources:
-        lines += [f"- {source.id}: {source.author}, {source.title} ({source.date})", source.text]
+        suits = ", ".join(names.get(s, s) for s in source.skills)
+        line = f"- {source.id}: {source.author}, {source.title} ({source.date})"
+        lines += [line + (f" (suits: {suits})" if suits else ""), source.text]
     return "\n".join(lines)
 
 
@@ -209,14 +212,21 @@ def brainstorm(
         user += "\nProblems that already exist (do not repeat their ideas):\n"
         user += "\n".join(f"- {title}" for title in avoid)
     sources = lesson_sources(course, lesson)
+    if focus is not None and focus in lesson.skills and focus not in general_skills(course):
+        # Only sources that suit the skill asked for (review, 2026-12-15: otherwise
+        # live writing paid again and again for ideas that could never practice it).
+        sources = [s for s in sources if not s.skills or focus in s.skills]
+        if course.source_based and not sources:
+            return []
     source_ids = [source.id for source in sources]
     if source_ids:
-        user += "\n\n" + _sources_text(sources)
+        user += "\n\n" + _sources_text(course, sources)
         if course.source_based:
             user += (
                 "\nEvery idea is built around one of these sources: name its id. Choose"
                 " one from this lesson's time and topic; use one from another lesson"
-                " only for an idea that compares it with this lesson's."
+                " only for an idea that compares it with this lesson's. An idea practices"
+                " only the lesson skills its source suits, where the source names them."
             )
     reply = ai.ask(
         "ideas",
@@ -231,6 +241,7 @@ def brainstorm(
             idea = Idea.model_validate(item)
         except ValidationError:
             continue
+        idea = _suited(course, lesson, idea)
         skills = set(idea.skills)
         if not skills or not skills <= taught or not skills & set(lesson.skills):
             continue
@@ -245,6 +256,16 @@ def brainstorm(
         seen.add(idea.title.casefold())
         kept.append(idea)
     return kept
+
+
+def _suited(course: Course, lesson: Lesson, idea: Idea) -> Idea:
+    """The idea without any of the lesson's own skills its source does not suit (real
+    run 2026-12-15: a passage on factory towns cannot practice women's factory work)."""
+    source = source_of(course, idea.source) if idea.source else None
+    if source is None or not source.skills:
+        return idea
+    unsuited = set(lesson.skills) - set(source.skills) - general_skills(course)
+    return idea.model_copy(update={"skills": [s for s in idea.skills if s not in unsuited]})
 
 
 def choose_ideas(
