@@ -46,7 +46,11 @@ ROLES = (
 )
 CHECK_ROLES = ("solve", "review")
 # Seconds to wait before each retry when the service is down or overloaded.
-RETRY_WAITS = (2, 4, 8)
+# Real runs on 2026-12-16 lost three runs to outages of a few seconds, so the waits
+# are longer than they were (2, 4, 8).
+RETRY_WAITS = (5, 20, 60)
+# What OpenAI calls an account with no credit left.
+NO_CREDIT_CODES = ("credit_balance_exhausted", "insufficient_quota")
 # The spending limit when GENERATE_BUDGET_USD is not set, in US dollars.
 DEFAULT_BUDGET_USD = 10.0
 # The kinds of picture the service can look at.
@@ -175,7 +179,17 @@ class OpenAIClient:
                     f"OpenAI has no model '{model}' for this key: check OPENAI_MODEL and "
                     "OPENAI_CHECK_MODEL in the .env file."
                 ) from error
-            except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError):
+            except openai.RateLimitError as error:
+                # "No credit left" comes with the same code as "too busy"; waiting
+                # will not help it (real run, 2026-12-16).
+                body = error.body if isinstance(error.body, dict) else {}
+                if body.get("code") in NO_CREDIT_CODES:
+                    raise AIUnavailable(
+                        "The OpenAI account has no credit left: add credit on OpenAI's "
+                        "billing page, then run again."
+                    ) from error
+                problem = "OpenAI could not be reached or was overloaded"
+            except (openai.APIConnectionError, openai.InternalServerError):
                 problem = "OpenAI could not be reached or was overloaded"
             except openai.APIStatusError as error:
                 refused = AIRefused if error.status_code == 400 else AIUnavailable

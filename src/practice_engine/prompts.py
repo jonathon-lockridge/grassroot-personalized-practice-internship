@@ -113,7 +113,9 @@ PICTURE_RUBRIC = {
     # (review and real run, 2026-12-16).
     "picture_alt": (
         "Could a student who cannot see the picture, and hears only its alt text and its "
-        "full description (what_it_shows), answer every step that uses the picture?"
+        "full description (what_it_shows), answer every step that uses the picture? If "
+        "not, name the step and what it asks that the description does not give: the "
+        "writer must change the step, not the description, which is fixed."
     ),
 }
 
@@ -620,7 +622,8 @@ sentence.
 
 "shows": what the picture shows, then every label, number and caption you can read on
 it, copied exactly as written, each in double quotes. On a numbered or lettered
-diagram, say what each number or letter points to. Write "No words on it." if there
+diagram, say what each number or letter points to. Say where each part is (left,
+middle, right, top, bottom) when there are several. Write "No words on it." if there
 are none. A student who cannot see the picture hears this as its full description.
 "alt": one or two plain sentences for a student who cannot see the picture: what it
 is, and the details a question could be about. Under 250 characters.

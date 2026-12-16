@@ -160,7 +160,23 @@ def test_service_errors_are_retried_then_reported_plainly() -> None:
         ai.ask("ideas", "sys", "user", {"type": "object"})
 
     assert len(stand_in.calls) == 4  # the first try and 3 retries
-    assert ai_waits == [2, 4, 8]
+    # Real runs on 2026-12-16 lost three runs to short outages, so it waits longer.
+    assert ai_waits == [5, 20, 60]
+
+
+@pytest.mark.parametrize("code", ["credit_balance_exhausted", "insufficient_quota"])
+def test_an_account_with_no_credit_stops_at_once_and_says_so(code: str) -> None:
+    # Real run, 2026-12-16: OpenAI answers "no credits remaining" with the same code
+    # as "too busy", and it was reported as an outage after 85 seconds of retries.
+    response = httpx.Response(429, request=REQUEST)
+    empty = openai.RateLimitError("No credit.", response=response, body={"code": code})
+    ai, stand_in = stood_in([empty, empty, empty, empty])
+
+    with pytest.raises(AIUnavailable, match="no credit left"):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+
+    assert len(stand_in.calls) == 1
+    assert ai_waits == []
 
 
 def test_a_service_error_that_clears_up_is_not_noticed() -> None:
@@ -168,7 +184,7 @@ def test_a_service_error_that_clears_up_is_not_noticed() -> None:
     ai, _ = stood_in([down, '{"ok": true}'])
 
     assert ai.ask("ideas", "sys", "user", {"type": "object"}) == {"ok": True}
-    assert ai_waits == [2]
+    assert ai_waits == [5]
 
 
 def test_an_unreadable_reply_is_paid_for_and_retried() -> None:

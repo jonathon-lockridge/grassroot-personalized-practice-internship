@@ -313,6 +313,11 @@ def test_a_student_who_cannot_see_the_picture_hears_its_full_description() -> No
     assert "full description" in PICTURE_RUBRIC["picture_alt"]
     assert "full description" in prompts.HOUSE_RULES
     assert "what each number or letter points to" in prompts.PICTURE_LOOK_SYSTEM
+    # Where each part sits (left, middle, right) is part of the description, and a
+    # step the description cannot answer is fixed in the problem, since the writer
+    # cannot change the description (real run, 2026-12-16: 3 tries lost to that).
+    assert "where each part is" in prompts.PICTURE_LOOK_SYSTEM
+    assert "change the step, not the description" in PICTURE_RUBRIC["picture_alt"]
 
 
 def test_the_student_view_has_the_pictures_title_but_not_its_alt_or_description() -> None:
