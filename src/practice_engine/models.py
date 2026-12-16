@@ -20,6 +20,8 @@ This file describes those shapes and offers these helpers:
 - load_course(path): read a course.json file into the shapes below. A file that is
   not valid JSON, or has a missing, misspelled or wrongly typed field, stops here
   with a plain message saying where.
+- save_course(folder, course, images): write a course found sources or pictures for
+  back to its folder (course.json, sources.json, pictures.json and the pictures).
 - validate_course(course): check a course that loaded against the rules every
   course must follow, and return a list of plain-English complaints. An empty
   list means the course is sound. A template is checked in every variant.
@@ -27,6 +29,8 @@ This file describes those shapes and offers these helpers:
   numbers change, and the problem with its numbers filled in for one variant (a
   whole number that picks the numbers; the same variant always gives the same ones).
 - general_skills(course): the ids of the skills the course marks as general.
+- picture_path(folder, picture) and read_picture(folder, picture): where a course's
+  saved picture is, and its bytes and kind (None when the file is missing).
 
 How to read this file: `name: str` means the field holds text, `int` a whole
 number, `float` a number with a decimal point, `list[str]` a list of texts,
@@ -44,6 +48,7 @@ import json
 import math
 import random
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -72,6 +77,18 @@ DIFFICULTIES = (1, 2, 3)  # 1 easy, 2 medium, 3 hard
 ID_PATTERN = re.compile(r"[a-z0-9]+(_[a-z0-9]+)*")
 # A course id matches its folder name, like ap-physics-c-energy-momentum, so it may use hyphens.
 COURSE_ID_PATTERN = re.compile(r"[a-z0-9]+([-_][a-z0-9]+)*")
+# The only licences a picture may have: free to use and change, for any purpose, with
+# credit. Commons' own code is turned into one of these names by commons.py, and the
+# course checker checks the saved name again (decided 2026-12-16). A name may end in
+# a place, like "CC BY-SA 3.0 DE", but never in words that take a freedom away, such as
+# NC (no selling) or ND (no changes) (review, 2026-12-16).
+ALLOWED_LICENCE = re.compile(
+    r"Public domain|CC0|CC BY(-SA)? \d+(\.\d+)?( (?!NC\b|ND\b|NON|NO\b|NO-)[A-Z]{2,12})*"
+)
+# A saved picture's file name: lowercase words joined by underscores and a picture
+# ending, so it can never reach outside the course's pictures folder (decided 2026-12-16).
+PICTURE_FILE = re.compile(r"[a-z0-9]+(_[a-z0-9]+)*\.(jpg|png|gif|webp)")
+PICTURE_MIMES = {"jpg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
 
 
 class CourseShape(BaseModel):
@@ -185,6 +202,41 @@ class Source(CourseShape):
     skills: list[str] = []
 
 
+class Picture(CourseShape):
+    """A real picture a problem is built around, such as a map, a diagram, a chart, a
+    painting, a political cartoon or a photo, shown above the problem with credit to
+    its maker and its licence (decided 2026-12-16). It comes from Wikimedia Commons:
+    code reads the title, author, date and licence from the file's page there, and
+    keeps a small copy in the course's pictures folder, so the page never loads it
+    from Commons. An AI looked at the picture and wrote `alt` and `shows`."""
+
+    id: str
+    title: str  # like "Join, or Die"
+    author: str  # who made it, as Commons credits them; "Unknown" when nobody is named
+    date: str  # as Commons gives it, like "1754-05-09"; "" when it gives none
+    licence: str  # one of the free licences, like "Public domain" or "CC BY-SA 4.0"
+    licence_url: str  # the licence's own page
+    url: str  # the file's page on Commons
+    file: str  # the saved copy's name in the course's pictures folder, like "join_or_die.jpg"
+    alt: str  # one or two plain sentences for a student who cannot see it
+    shows: str  # what an AI saw in it, with every readable label and number
+    width: int  # the saved copy's size, in pixels
+    height: int
+    credit: str = "Wikimedia Commons"
+    # The lessons it was found for (find_pictures.py); empty: it may serve any lesson.
+    lessons: list[str] = []
+    # The lesson skills a student practices by reading it; empty: not said.
+    skills: list[str] = []
+
+
+class PicturePlan(CourseShape):
+    """An AI's call on whether a picture would help a student learn one lesson, and
+    why, kept so a later run does not ask again (decided 2026-12-16)."""
+
+    wanted: bool
+    why: str
+
+
 class Problem(CourseShape):
     """A scenario, such as an equation, and the ordered steps that solve it."""
 
@@ -203,6 +255,8 @@ class Problem(CourseShape):
     graph: Graph | None = None
     # The id of the course source this problem is built around, if any.
     source: str | None = None
+    # The id of the course picture this problem is built around, if any (never both).
+    picture: str | None = None
     # True for a problem an AI wrote and the automatic checks passed (T7), so it can
     # be told apart from one written by hand (decided 2026-11-29).
     generated: bool = False
@@ -220,6 +274,8 @@ class Lesson(CourseShape):
     title: str
     skills: list[str]
     notes: list[str] = []
+    # Whether a picture would help this lesson (find_pictures.py); None: not asked yet.
+    picture_plan: PicturePlan | None = None
 
 
 class Unit(CourseShape):
@@ -248,6 +304,8 @@ class Course(CourseShape):
     source_based: bool = False
     # Real sources problems are built around (see Source).
     sources: list[Source] = []
+    # Real pictures problems are built around (see Picture).
+    pictures: list[Picture] = []
     # What of the subject this course leaves out because the engine cannot check it,
     # such as speaking in a language course; empty when nothing is (decided 2026-12-14).
     left_out: str = ""
@@ -277,6 +335,48 @@ def load_course(path: str | Path) -> Course:
     except ValidationError as error:
         faults = "\n".join(_describe_faults(error))
         raise ValueError(f"{path.name} does not match the course format:\n{faults}") from None
+
+
+def save_course(
+    folder: Path, course: Course, images: Sequence[tuple["Picture", bytes]] = ()
+) -> None:
+    """Write a course back to its folder: each new picture's bytes in the pictures
+    folder first (so a record never points at a missing file), then course.json, and
+    sources.json and pictures.json when the course has any. Every file is written in
+    full under a .tmp name and then swapped in, so a failure never leaves them telling
+    different stories. A course with no pictures is saved without the picture fields,
+    exactly as before pictures existed (decided 2026-12-16)."""
+    folder = Path(folder)
+    for picture, data in images:
+        path = picture_path(folder, picture)  # stops on an unsafe name, before writing
+        path.parent.mkdir(exist_ok=True)
+        path.with_name(path.name + ".tmp").write_bytes(data)
+        path.with_name(path.name + ".tmp").replace(path)
+    files: dict[str, object] = {"course.json": _course_data(course)}
+    if course.sources:
+        files["sources.json"] = [source.model_dump(mode="json") for source in course.sources]
+    if course.pictures:
+        files["pictures.json"] = [picture.model_dump(mode="json") for picture in course.pictures]
+    for name, data in files.items():
+        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        (folder / (name + ".tmp")).write_text(text, encoding="utf-8")
+    for name in files:
+        (folder / (name + ".tmp")).replace(folder / name)
+
+
+def _course_data(course: Course) -> dict:
+    """The course as JSON data, leaving out picture fields that are not set."""
+    data = course.model_dump(mode="json")
+    if not data["pictures"]:
+        del data["pictures"]
+    for unit in data["units"]:
+        for lesson in unit["lessons"]:
+            if lesson["picture_plan"] is None:
+                del lesson["picture_plan"]
+    for problem in data["problems"]:
+        if problem["picture"] is None:
+            del problem["picture"]
+    return data
 
 
 # Names pydantic adds to a location when it tried several sorts of value for one field.
@@ -389,6 +489,7 @@ def fill_problem(problem: Problem, variant: int | None) -> Problem:
         steps=steps,
         graph=graph,
         source=problem.source,
+        picture=problem.picture,
         generated=problem.generated,
     )
 
@@ -416,6 +517,7 @@ def validate_course(course: Course, growing: bool = False) -> list[str]:
     complaints += _check_units(course)
     complaints += _check_step_kinds(course)
     complaints += _check_sources(course)
+    complaints += _check_pictures(course)
     return complaints
 
 
@@ -427,7 +529,7 @@ def general_skills(course: Course) -> set[str]:
 def _check_sources(course: Course) -> list[str]:
     """Sources have well-formed, unique ids and every field filled in, with a web
     address for the archive; a problem's source is in the course; in a source-based
-    course every problem has one."""
+    course every problem has one, or a picture instead (decided 2026-12-16)."""
     complaints = []
     seen: set[str] = set()
     for source in course.sources:
@@ -461,10 +563,95 @@ def _check_sources(course: Course) -> list[str]:
                 f"Problem '{problem.id}' is built around source '{problem.source}', "
                 "which is not in the course."
             )
-        elif problem.source is None and course.source_based:
+        elif problem.source is None and problem.picture is None and course.source_based:
             complaints.append(
-                f"Problem '{problem.id}' has no source, but every problem in this course "
-                "is built around one."
+                f"Problem '{problem.id}' has no source or picture, but every problem in this "
+                "course is built around one."
+            )
+    return complaints
+
+
+def picture_path(folder: Path, picture: Picture) -> Path:
+    """Where a course's saved picture is: the pictures folder inside the course's
+    folder. Stops with a ValueError for a file name that is not safe (see PICTURE_FILE),
+    before anything on disk is touched."""
+    if not PICTURE_FILE.fullmatch(picture.file):
+        raise ValueError(f"Picture '{picture.id}' has an unsafe file name '{picture.file}'.")
+    return Path(folder) / "pictures" / picture.file
+
+
+def read_picture(folder: Path | None, picture: Picture) -> tuple[bytes, str] | None:
+    """A course's saved picture: its bytes and kind, like (b"...", "image/png"). None
+    when there is no course folder, the name is unsafe, or the file is missing."""
+    if folder is None:
+        return None
+    try:
+        path = picture_path(folder, picture)
+        data = path.read_bytes()
+    except (ValueError, OSError):
+        return None
+    return data, PICTURE_MIMES[path.suffix.lstrip(".")]
+
+
+def _check_pictures(course: Course) -> list[str]:
+    """Pictures have well-formed, unique ids and safe, unique file names, every field
+    filled in, a free licence and https links; a problem's picture is in the course,
+    and a problem is built around a source or a picture, never both."""
+    complaints = []
+    seen: set[str] = set()
+    files: set[str] = set()
+    lesson_ids = {lesson.id for unit in course.units for lesson in unit.lessons}
+    skill_ids = {skill.id for skill in course.skills}
+    for picture in course.pictures:
+        where = f"Picture '{picture.id}'"
+        if not ID_PATTERN.fullmatch(picture.id):
+            complaints.append(
+                f"Picture id '{picture.id}' must be lowercase words joined by underscores, "
+                "like 'join_or_die'."
+            )
+        if picture.id in seen:
+            complaints.append(f"Picture id '{picture.id}' is used more than once.")
+        seen.add(picture.id)
+        fields = ("title", "author", "licence", "licence_url", "url", "file", "alt", "shows")
+        for field in fields:
+            if not getattr(picture, field).strip():
+                complaints.append(f"{where} has an empty {field}.")
+        if picture.file.strip() and not PICTURE_FILE.fullmatch(picture.file):
+            complaints.append(
+                f"{where}: its file name '{picture.file}' must be lowercase words joined by "
+                "underscores, ending .jpg, .png, .gif or .webp."
+            )
+        if picture.file in files:
+            complaints.append(f"{where}: the file '{picture.file}' is used by another picture.")
+        files.add(picture.file)
+        if picture.licence.strip() and not ALLOWED_LICENCE.fullmatch(picture.licence):
+            complaints.append(
+                f"{where}: its licence '{picture.licence}' is not allowed; only public "
+                "domain, CC0, CC BY and CC BY-SA are."
+            )
+        for field in ("url", "licence_url"):
+            link = getattr(picture, field)
+            if link.strip() and not link.startswith("https://"):
+                complaints.append(f"{where}: its {field} must be a web address starting https://.")
+        if picture.width <= 0 or picture.height <= 0:
+            complaints.append(f"{where}: its size must be a real width and height.")
+        for lesson_id in picture.lessons:
+            if lesson_id not in lesson_ids:
+                complaints.append(
+                    f"{where} is for lesson '{lesson_id}', which is not in the course."
+                )
+        for skill_id in picture.skills:
+            if skill_id not in skill_ids:
+                complaints.append(f"{where} suits skill '{skill_id}', which is not in the course.")
+    for problem in course.problems:
+        if problem.picture is not None and problem.picture not in seen:
+            complaints.append(
+                f"Problem '{problem.id}' is built around picture '{problem.picture}', "
+                "which is not in the course."
+            )
+        if problem.picture is not None and problem.source is not None:
+            complaints.append(
+                f"Problem '{problem.id}' is built around both a source and a picture; give it one."
             )
     return complaints
 

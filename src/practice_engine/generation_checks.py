@@ -5,6 +5,9 @@ A problem is checked in four ways, cheapest first (decided 2026-11-29):
 (c) the house rules, checked by code here: rule_faults;
 (b) a blind re-solve by a second AI: resolve_faults (T7d);
 (d) a quality review by an AI against a written rubric: review_faults (T7e).
+A problem built around a source or a picture must also need it: source_needed_faults
+and picture_needed_faults solve it again without (T7h2, T7h6). The solver and the
+reviewer are sent the picture itself, as a student sees it.
 
 Each check gives back a list of faults, one plain sentence each, starting "step N: "
 or "problem: ". An empty list means the problem passed. The faults go back to the AI
@@ -21,7 +24,7 @@ import json
 import re
 
 from practice_engine import prompts
-from practice_engine.ai import AIClient
+from practice_engine.ai import AIClient, Image
 from practice_engine.checking import can_read, check_answer
 from practice_engine.formulas import (
     FormulaError,
@@ -34,6 +37,7 @@ from practice_engine.formulas import (
 from practice_engine.models import (
     TEMPLATE_VARIANTS,
     Lesson,
+    Picture,
     Problem,
     Source,
     Step,
@@ -78,10 +82,10 @@ CUE_WORDS = ("always", "never", "only", "alone", "regardless", "exactly")
 _WORD = re.compile(r"\w+(?:['’]\w+)*")
 
 
-def rule_faults(problem: Problem) -> list[str]:
+def rule_faults(problem: Problem, picture: Picture | None = None) -> list[str]:
     """The house rules a problem breaks, as plain sentences. A template's hints are
     checked in every variant a student can get (1 to TEMPLATE_VARIANTS); a fixed
-    problem's once."""
+    problem's once. `picture` is the problem's picture, if any (see _read_off)."""
     faults = []
     count = len(problem.steps)
     if not MIN_STEPS <= count <= MAX_STEPS:
@@ -97,7 +101,11 @@ def rule_faults(problem: Problem) -> list[str]:
                 f"step {position}: a choice step needs at least {MIN_OPTIONS} options; "
                 f"it has {len(step.options or [])}."
             )
-    if any(step.kind == "number" for step in problem.steps) and not _numbers_change(problem):
+    # A number read off a picture cannot change, since the picture does not (decided
+    # 2026-12-16): a problem built on a picture may stay fixed, but only when its text
+    # gives no number of its own (review, 2026-12-16).
+    numbered = any(step.kind == "number" for step in problem.steps)
+    if numbered and not _read_off(problem, picture) and not _numbers_change(problem):
         faults.append(
             "problem: it has number steps but its numbers never change, so a student who "
             'meets it again can remember the answers. Make it a template with "numbers".'
@@ -109,6 +117,23 @@ def rule_faults(problem: Problem) -> list[str]:
         + giveaway_faults(problem)
         + _repeat_faults(problem)
     )
+
+
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def _read_off(problem: Problem, picture: Picture | None) -> bool:
+    """Whether a problem's number steps are read off its picture: it is built on that
+    picture, and neither its prompt nor any number step's prompt gives a number the
+    picture does not show. A number given in the text could change, so the template
+    rule holds for it. Without the picture's record, no number in the text counts as
+    shown."""
+    if problem.picture is None or (picture is not None and problem.picture != picture.id):
+        return False
+    texts = [problem.prompt, *(step.prompt for step in problem.steps if step.kind == "number")]
+    given = {n for text in texts for n in _NUMBER.findall(text)}
+    seen = " ".join((picture.shows, picture.title, picture.date)) if picture else ""
+    return given <= set(_NUMBER.findall(seen))
 
 
 def _numbers_change(problem: Problem, tries: int = 5) -> bool:
@@ -414,6 +439,24 @@ def _plain(text: str) -> str:
     return " ".join(word.casefold() for word in _WORD.findall(text.replace("’", "'")))
 
 
+# A quotation this many words or longer of the words written on a picture shows the
+# step was answered from the picture (decided 2026-12-16). Shorter ones, like a single
+# label, are left to the solve without the picture.
+PICTURE_QUOTE_WORDS = 3
+
+
+def _cites_picture(step: Step, picture: Picture) -> bool:
+    """Whether a step's explanation quotes the words written on the picture (its
+    labels, captions and speech bubbles, which the AI that looked at it copied in
+    quotes into `shows`), never the AI's own description of it."""
+    written = [f" {_plain(words)} " for words in _QUOTED.findall(picture.shows)]
+    return any(
+        len(_WORD.findall(quoted)) >= PICTURE_QUOTE_WORDS
+        and any(_quoted_in(quoted, padded) for padded in written)
+        for quoted in _QUOTED.findall(step.explanation or "")
+    )
+
+
 def source_needed_faults(ai: AIClient, problem: Problem, source: Source | None) -> list[str]:
     """Check b for sources: more than half the steps must need the source, or the
     problem practices recall, not reading it. A step needs it when the blind solver,
@@ -427,23 +470,12 @@ def source_needed_faults(ai: AIClient, problem: Problem, source: Source | None) 
     cites = [_cites_source(step, source) for step in problem.steps]
     if sum(cites) * 2 > len(problem.steps):
         return []  # enough steps are answered from the text: no need to ask
-    template = is_template(problem)
-    right_every_time = [True] * len(problem.steps)
-    for variant in SOLVE_VARIANTS[:NO_SOURCE_TRIES]:
-        filled = fill_problem(problem, variant if template else None)
-        user = (
-            "Solve this problem. It is given as JSON, the way a student sees it. Its "
-            "source is not shown: answer from what you know.\n\n"
-            "Problem:\n" + json.dumps(student_view(filled), ensure_ascii=False, indent=1)
-        )
-        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema())
-        given = reply.get("steps") if isinstance(reply, dict) else None
-        given = given if isinstance(given, list) else []
-        for index, step in enumerate(filled.steps):
-            entry = given[index] if index < len(given) else None
-            answer = entry.get("answer") if isinstance(entry, dict) else None
-            if answer is None or not (can_read(step, answer) and check_answer(step, answer)):
-                right_every_time[index] = False
+    right_every_time = _right_every_time(
+        ai,
+        problem,
+        "Solve this problem. It is given as JSON, the way a student sees it. Its source "
+        "is not shown: answer from what you know.",
+    )
     needless = [
         n
         for n, (right, cited) in enumerate(zip(right_every_time, cites, strict=True), start=1)
@@ -461,6 +493,70 @@ def source_needed_faults(ai: AIClient, problem: Problem, source: Source | None) 
     ]
 
 
+def picture_needed_faults(ai: AIClient, problem: Problem, picture: Picture | None) -> list[str]:
+    """Check b for pictures, like source_needed_faults: the blind solver tries the
+    problem NO_SOURCE_TRIES times with the picture taken away (no image, alt text or
+    what was seen in it), but with the caption a student reads under it (its title,
+    maker and date), so a step answered from the caption alone counts as not needing
+    the picture (review, 2026-12-16). A step it gets right every time does not need
+    the picture. More than half the steps must need it, or the text gives away what
+    the picture shows (decided 2026-12-16). As with sources, a step whose explanation
+    quotes the words written on the picture needs it too: the solver knows famous
+    cartoons by heart (real run, 2026-12-16)."""
+    if picture is None:
+        return []
+    cites = [_cites_picture(step, picture) for step in problem.steps]
+    if sum(cites) * 2 > len(problem.steps):
+        return []  # enough steps are answered from the picture: no need to ask
+    right_every_time = _right_every_time(
+        ai,
+        problem,
+        "Solve this problem. It is given as JSON, the way a student sees it. Its picture "
+        "is not shown: answer from the text, the picture's caption and what you know.",
+        picture,
+    )
+    needless = [
+        n
+        for n, (right, cited) in enumerate(zip(right_every_time, cites, strict=True), start=1)
+        if right and not cited
+    ]
+    if len(needless) * 2 <= len(problem.steps):
+        return []
+    listed = ", ".join(map(str, needless))
+    return [
+        f"problem: a solver who never saw the picture still got steps {listed} right, so "
+        "they do not need the picture. Ask about what the picture shows (its labels, "
+        "numbers, places, shapes or details), and do not give those in the text or in "
+        "anything the picture's title says. Where the picture has words on it, quote "
+        "the ones that show the answer in the step's explanation."
+    ]
+
+
+def _right_every_time(
+    ai: AIClient, problem: Problem, ask: str, picture: Picture | None = None
+) -> list[bool]:
+    """For each step, whether the solver got it right on every one of NO_SOURCE_TRIES
+    tries, seeing the problem with no source, and with only the caption of `picture`
+    (never the picture itself). `ask` opens the request."""
+    template = is_template(problem)
+    right_every_time = [True] * len(problem.steps)
+    for variant in SOLVE_VARIANTS[:NO_SOURCE_TRIES]:
+        filled = fill_problem(problem, variant if template else None)
+        view = student_view(filled)
+        if picture is not None:
+            view["picture"] = picture_view(picture) | {"note": "The picture itself is not shown."}
+        user = ask + "\n\nProblem:\n" + json.dumps(view, ensure_ascii=False, indent=1)
+        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema())
+        given = reply.get("steps") if isinstance(reply, dict) else None
+        given = given if isinstance(given, list) else []
+        for index, step in enumerate(filled.steps):
+            entry = given[index] if index < len(given) else None
+            answer = entry.get("answer") if isinstance(entry, dict) else None
+            if answer is None or not (can_read(step, answer) and check_answer(step, answer)):
+                right_every_time[index] = False
+    return right_every_time
+
+
 def source_view(source: Source | None) -> dict | None:
     """A source as the student sees it: who made it, when, and its words."""
     if source is None:
@@ -473,9 +569,25 @@ def source_view(source: Source | None) -> dict | None:
     }
 
 
-def student_view(problem: Problem, source: Source | None = None) -> dict:
+def picture_view(picture: Picture | None) -> dict | None:
+    """A picture as the student sees it beside the problem: its title and credit. Never
+    its alt text or what an AI saw in it, so a solver must look at the picture itself."""
+    if picture is None:
+        return None
+    return {
+        "title": picture.title,
+        "author": picture.author,
+        "date": picture.date,
+        "note": "The picture is shown with the problem.",
+    }
+
+
+def student_view(
+    problem: Problem, source: Source | None = None, picture: Picture | None = None
+) -> dict:
     """What a student sees of an already filled-in problem, and nothing more: no
-    answer, hint, explanation or feedback. `source` is the problem's source, if any.
+    answer, hint, explanation or feedback. `source` is the problem's source, if any,
+    and `picture` its picture (whose image goes to the AI beside this view).
     Options and order items are sorted, so their order gives nothing away; order items
     that sort into the right order are moved round by one, since the page never shows
     them in the right order."""
@@ -499,25 +611,36 @@ def student_view(problem: Problem, source: Source | None = None) -> dict:
     view = {"title": problem.title, "prompt": problem.prompt, "graph": graph, "steps": steps}
     if source is not None:
         view["source"] = source_view(source)
+    if picture is not None:
+        view["picture"] = picture_view(picture)
     return view
 
 
-def resolve_faults(ai: AIClient, problem: Problem, source: Source | None = None) -> list[str]:
-    """Check b: a second AI solves the problem seeing only what a student sees, once
+def resolve_faults(
+    ai: AIClient,
+    problem: Problem,
+    source: Source | None = None,
+    picture: Picture | None = None,
+    image: Image | None = None,
+) -> list[str]:
+    """Check b: a second AI solves the problem seeing only what a student sees (with
+    the picture's `image`, when the problem is built on one), once
     for each of SOLVE_VARIANTS, and must reach the stored answer of every step. Every
     disagreement is a fault: either the stored answer is wrong, or the question does
     not say enough to reach it. The solver's answers are read by the same rules as a
     student's (checking.py), so an answer in an odd form is a fault, not a crash."""
     template = is_template(problem)
+    images = [image] if picture is not None and image is not None else []
     faults = []
     for number, variant in enumerate(SOLVE_VARIANTS, start=1):
         filled = fill_problem(problem, variant if template else None)
         where = f"variant {variant}" if template else f"try {number}"
+        view = student_view(filled, source, picture if images else None)
         user = (
             "Solve this problem. It is given as JSON, the way a student sees it.\n\n"
-            "Problem:\n" + json.dumps(student_view(filled, source), ensure_ascii=False, indent=1)
+            "Problem:\n" + json.dumps(view, ensure_ascii=False, indent=1)
         )
-        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema())
+        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema(), images=images)
         given = reply.get("steps") if isinstance(reply, dict) else None
         given = given if isinstance(given, list) else []
         for position, step in enumerate(filled.steps, start=1):
@@ -576,16 +699,33 @@ def review_faults(
     siblings: list[Problem],
     course_title: str = "",
     source: Source | None = None,
+    picture: Picture | None = None,
+    image: Image | None = None,
 ) -> list[str]:
     """Check d: one AI call grades the whole problem (answers, hints and explanations
     included) against the rubric in prompts.py, knowing the course, the lesson, and
     the lesson's other problems (`siblings`), so it can judge the level and whether
-    this problem is a new idea. A fault for every item under PASS_SCORE, with the
-    reviewer's note; an item it did not score counts as 1."""
+    this problem is a new idea. A problem built on a picture is sent with the picture's
+    `image` and record, and is also scored on prompts.PICTURE_RUBRIC. A fault for every
+    item under PASS_SCORE, with the reviewer's note; an item it did not score counts as 1."""
     filled = fill_problem(problem, 1)
     shown: dict = {"problem": filled.model_dump(exclude_none=True, exclude={"id", "generated"})}
     if source is not None:
         shown["source"] = source_view(source) | {"credit": source.credit}
+    items = dict(prompts.RUBRIC)
+    images = []
+    if picture is not None and image is not None:
+        shown["picture"] = {
+            "title": picture.title,
+            "author": picture.author,
+            "date": picture.date,
+            "licence": picture.licence,
+            "what_it_shows": picture.shows,
+            "alt": picture.alt,
+            "note": "The picture itself is attached. Judge by what you see in it.",
+        }
+        items |= prompts.PICTURE_RUBRIC
+        images = [image]
     if is_template(problem):
         shown["versions"] = {
             "numbers": {name: span.model_dump() for name, span in problem.numbers.items()},
@@ -609,7 +749,7 @@ def review_faults(
     others = [
         {"title": fill_problem(p, 1).title, "prompt": fill_problem(p, 1).prompt} for p in siblings
     ]
-    rubric = "\n".join(f"- {item}: {question}" for item, question in prompts.RUBRIC.items())
+    rubric = "\n".join(f"- {item}: {question}" for item, question in items.items())
     user = (
         f"Course: {course_title or 'not given'}\n"
         f"Lesson: {lesson.title}\n"
@@ -621,13 +761,15 @@ def review_faults(
         + "\n\nThe problem to review:\n"
         + json.dumps(shown, ensure_ascii=False, indent=1)
     )
-    reply = ai.ask("review", prompts.REVIEW_SYSTEM, user, prompts.review_schema())
+    reply = ai.ask(
+        "review", prompts.REVIEW_SYSTEM, user, prompts.review_schema(items), images=images
+    )
     scores = reply.get("scores") if isinstance(reply, dict) else None
     notes = reply.get("notes") if isinstance(reply, dict) else None
     scores = scores if isinstance(scores, dict) else {}
     notes = notes if isinstance(notes, dict) else {}
     faults = []
-    for item in prompts.RUBRIC:
+    for item in items:
         score = scores.get(item)
         if not isinstance(score, int) or isinstance(score, bool) or not 1 <= score <= 5:
             faults.append(f"review, {item} (1/5): the reviewer gave no score.")

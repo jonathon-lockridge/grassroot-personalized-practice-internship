@@ -23,7 +23,6 @@ and saves them in the course's course.json and sources.json.
 """
 
 import argparse
-import json
 import os
 import re
 import unicodedata
@@ -41,7 +40,14 @@ from practice_engine.ai import (
 )
 from practice_engine.archive import ArchivePage, ArchiveUnavailable, Wikisource
 from practice_engine.generate import _lesson_text, lesson_of, lesson_sources
-from practice_engine.models import Course, Lesson, Source, load_course, validate_course
+from practice_engine.models import (
+    Course,
+    Lesson,
+    Source,
+    load_course,
+    save_course,
+    validate_course,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 CREDIT = "Wikisource"
@@ -368,26 +374,15 @@ def _short_title(title: str) -> str:
     return parts[-1]
 
 
-def _free_id(title: str, taken: set[str]) -> str:
-    """An id made from the title (its first six words), not already taken."""
-    words = re.findall(r"[a-z0-9]+", title.lower())[:6] or ["source"]
+def _free_id(title: str, taken: set[str], fallback: str = "source") -> str:
+    """An id made from the title (its first six words, or `fallback` when it has
+    none), not already taken."""
+    words = re.findall(r"[a-z0-9]+", title.lower())[:6] or [fallback]
     base = "_".join(words)
     candidate, number = base, 2
     while candidate in taken:
         candidate, number = f"{base}_{number}", number + 1
     return candidate
-
-
-def _save(folder: Path, course: Course) -> None:
-    """Write course.json and sources.json: both new versions are written in full first,
-    then both swapped in, so a failure never leaves the two telling different stories."""
-    sources = [source.model_dump(mode="json") for source in course.sources]
-    files = {"course.json": course.model_dump(mode="json"), "sources.json": sources}
-    for name, data in files.items():
-        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-        (folder / (name + ".tmp")).write_text(text, encoding="utf-8")
-    for name in files:
-        (folder / (name + ".tmp")).replace(folder / name)
 
 
 def main(
@@ -452,7 +447,7 @@ def main(
             if faults:  # never save a course that fails its own check
                 print("Not saved, the sources have faults:\n" + "\n".join(faults))
                 return 2
-            _save(folder, course)
+            save_course(folder, course)
         plural = "" if len(found) == 1 else "s"
         print(f"{lesson.id}: {len(found)} source{plural}")
         for source in found:

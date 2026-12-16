@@ -99,6 +99,7 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | Asks "which principle applies?" where choosing it is the hard part | Chi, M. T. H., Feltovich, P. J., & Glaser, R. (1981). Categorization and representation of physics problems by experts and novices. *Cognitive Science, 5*(2), 121-152. |
 | Aims solid picks at 70 to 85% right (a result about how machines learn, used here as a rule of thumb, to be checked with real students) | Wilson, R. C., Shenhav, A., Straccia, M., & Cohen, J. D. (2019). The Eighty Five Percent Rule for optimal learning. *Nature Communications, 10*, 4646. |
 | Gives stretch picks that are harder but still at least half right | Bjork, R. A. (1994). Memory and metamemory considerations in the training of human beings. In J. Metcalfe & A. Shimamura (Eds.), *Metacognition: Knowing about knowing* (pp. 185-205). MIT Press. |
+| Shows a real picture beside a problem when reading it is part of the lesson | Mayer, R. E. (2009). *Multimedia learning* (2nd ed.). Cambridge University Press. |
 | Gives every wrong option a message saying why it is wrong | Shute, V. J. (2008). Focus on formative feedback. *Review of Educational Research, 78*(1), 153-189. |
 
 ## Project layout
@@ -117,6 +118,9 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | `src/practice_engine/outline.py` | The AI drafts a minimal outline for a new subject, or says plainly that it needs an answer type the engine lacks (T7h) |
 | `src/practice_engine/find_sources.py` | Finds real public-domain sources for each lesson of a subject built around sources (T7h5) |
 | `src/practice_engine/archive.py` | Reads documents from Wikisource, with their author, year and licence |
+| `src/practice_engine/find_pictures.py` | Finds a real picture (map, diagram, chart, painting, cartoon or photo) for each lesson where one helps (T7h6) |
+| `src/practice_engine/commons.py` | Searches Wikimedia Commons and saves small copies of pictures, keeping only free licences |
+| `src/practice_engine/polite.py` | Slow, polite requests to the free archives, with retries when they are busy |
 | `src/practice_engine/generate.py` | The AI brainstorms, writes and rewrites problems for a lesson; also a command for one lesson (T7) |
 | `src/practice_engine/generation_checks.py` | The automatic checks an AI-written problem must pass before a student sees it (T7) |
 | `src/practice_engine/live.py` | Writes the next problem one ahead while a student practices (T7g) |
@@ -151,6 +155,7 @@ With an OpenAI key in a `.env` file (copy `.env.example`), the page also writes 
 ```bash
 python -m practice_engine.outline "AP US History, Period 3" --folder ap-us-history-period-3
 python -m practice_engine.find_sources ap-us-history-period-3 --budget 0.25
+python -m practice_engine.find_pictures ap-us-history-period-3 --budget 0.10
 python -m practice_engine.generate ap-us-history-period-3 --lesson <lesson id> --count 3 --budget 1
 PRACTICE_COURSE=data/ap-us-history-period-3/course.json uvicorn practice_engine.api:app
 ```
@@ -168,7 +173,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
   | AP Physics C (lessons 3.2 and 4.1) | 6 of 6 | $0.31 |
   | AP US History (lessons 3.3, 3.4, 3.7, 3.8–3.9, 3.10) | 9 of 33 | $2.31, plus $0.03 for the outline |
 
-  Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. That showed every lesson needs sources of its own, so the engine now finds them itself for any subject, from the free Wikisource library (T7h5). On a subject it had never seen (the Industrial Revolution in Britain), it found its own sources and 4 of 4 problems passed, for $0.35.
+  Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. That showed every lesson needs sources of its own, so the engine now finds them itself for any subject, from the free Wikisource library (T7h5). On a subject it had never seen (the Industrial Revolution in Britain), it found its own sources and 4 of 4 problems passed, for $0.35. Pictures work the same way (T7h6): for a lesson where a picture helps, the engine finds a real one on Wikimedia Commons with a free licence, the AI looks at it before it is kept, and the page shows it with its credit. First runs found pictures for 4 of 8 lessons on two new subjects; problems built on them have not passed yet.
 - T10, simulated students with different learning types (fast, slow, forgetful, guessing), each tested like T6.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 
@@ -178,4 +183,4 @@ Every decision, with the strongest argument against it, is in [PRD.md](PRD.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The physics problems were written for this project; topics and formulas follow the College Board's AP Physics C: Mechanics course (see [SOURCES.md](data/ap-physics-c-energy-momentum/SOURCES.md)). The math answer box is MathLive (MIT licence), kept in `src/practice_engine/page/vendor/mathlive/` with its licence.
+MIT, see [LICENSE](LICENSE). The physics problems were written for this project; topics and formulas follow the College Board's AP Physics C: Mechanics course (see [SOURCES.md](data/ap-physics-c-energy-momentum/SOURCES.md)). The math answer box is MathLive (MIT licence), kept in `src/practice_engine/page/vendor/mathlive/` with its licence. Pictures found on Wikimedia Commons keep their own licence, which the page shows with the author's name and a link wherever the picture appears.

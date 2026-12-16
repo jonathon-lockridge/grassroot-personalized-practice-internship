@@ -211,3 +211,72 @@ def test_a_budget_or_price_that_is_not_a_real_amount_is_refused(value) -> None:
     for name in ("GENERATE_BUDGET_USD", "OPENAI_PRICE_IN_PER_M", "OPENAI_PRICE_OUT_PER_M"):
         with pytest.raises(AIConfigError, match=name):
             client_from_env(SETTINGS | {name: value})
+
+
+# Pictures sent with a request (T7h6): the AI looks at the picture itself.
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+
+
+def test_the_fake_ai_records_the_images_it_was_sent() -> None:
+    ai = FakeAI({"picture_look": [{"fits": True}], "ideas": [{"ideas": []}]})
+
+    ai.ask("picture_look", "sys", "look", {}, images=[(PNG, "image/png")])
+    ai.ask("ideas", "sys", "lesson", {})
+
+    assert ai.images == [[(PNG, "image/png")], []]
+    assert ai.calls == [("picture_look", "look"), ("ideas", "lesson")]
+
+
+def test_a_picture_is_sent_as_an_image_with_the_text() -> None:
+    ai, stand_in = stood_in(['{"fits": true}'])
+
+    ai.ask("picture_look", "sys", "Does it fit?", {"type": "object"}, images=[(PNG, "image/png")])
+
+    (message,) = stand_in.calls[0]["input"]
+    assert message["role"] == "user"
+    text, image = message["content"]
+    assert text == {"type": "input_text", "text": "Does it fit?"}
+    assert image["type"] == "input_image"
+    assert image["image_url"].startswith("data:image/png;base64,")
+    assert image["detail"] == "high"
+
+
+def test_without_pictures_the_input_stays_plain_text() -> None:
+    ai, stand_in = stood_in(['{"ok": true}'])
+
+    ai.ask("solve", "sys", "Lesson 3.2", {"type": "object"}, images=[])
+
+    assert stand_in.calls[0]["input"] == "Lesson 3.2"
+
+
+def test_an_image_of_an_unknown_kind_is_refused() -> None:
+    ai, stand_in = stood_in(['{"ok": true}'])
+
+    with pytest.raises(ValueError, match="picture"):
+        ai.ask(
+            "picture_look", "sys", "look", {"type": "object"}, images=[(b"%PDF", "application/pdf")]
+        )
+    assert stand_in.calls == []
+
+
+def test_the_picture_roles_are_known() -> None:
+    ai, _ = stood_in(['{"ok": true}', '{"ok": true}'])
+
+    for role in ("picture_plan", "picture_look"):
+        assert ai.ask(role, "sys", "user", {"type": "object"}) == {"ok": True}
+
+
+def test_a_refused_request_is_its_own_kind_of_unavailable() -> None:
+    # Found in review (2026-12-16): the service refuses some pictures (a moving GIF),
+    # and the caller may pass over that one picture and go on.
+    from practice_engine.ai import AIRefused
+
+    refused = openai.BadRequestError(
+        "Invalid image", response=httpx.Response(400, request=REQUEST), body=None
+    )
+    ai, stand_in = stood_in([refused])
+
+    with pytest.raises(AIRefused, match="400"):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+    assert issubclass(AIRefused, AIUnavailable) and len(stand_in.calls) == 1

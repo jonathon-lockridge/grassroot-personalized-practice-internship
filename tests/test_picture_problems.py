@@ -1,0 +1,685 @@
+"""Checks for problems built on a real picture (T7h6): the brainstorm offers the
+lesson's pictures, the writer, the blind solver and the reviewer are sent the picture
+itself, and a problem a solver can answer without the picture fails. The AI is
+scripted and the picture is a stand-in, so nothing here touches the network."""
+
+import json
+from pathlib import Path
+
+import pytest
+from ai_fakes import real_course, right_answers, view_in, work_lesson
+from test_pictures import PICTURE, PNG, SOURCE
+
+from practice_engine import prompts
+from practice_engine.ai import FakeAI
+from practice_engine.generate import (
+    GenerationFault,
+    Idea,
+    brainstorm,
+    check_problem,
+    choose_ideas,
+    make_problem,
+    problem_from_reply,
+    problem_to_reply,
+    write_problem,
+)
+from practice_engine.generation_checks import (
+    NO_SOURCE_TRIES,
+    SOLVE_VARIANTS,
+    picture_needed_faults,
+    rule_faults,
+    student_view,
+)
+from practice_engine.models import Course, Problem, save_course, validate_course
+from practice_engine.prompts import PICTURE_RUBRIC, RUBRIC
+
+IMAGE = (PNG, "image/png")
+
+
+def choice(prompt: str, options: list[str], answer: str, hint: str) -> dict:
+    return {
+        "prompt": prompt,
+        "kind": "choice",
+        "options": options,
+        "answer": answer,
+        "feedback": {o: f"The diagram does not label {o} there." for o in options if o != answer},
+        "hint": hint,
+        "skill": "leaf_parts",
+        "explanation": f"The label there reads {answer}.",
+    }
+
+
+def leaf_problem(**changes) -> dict:
+    problem = {
+        "id": "read_the_leaf",
+        "title": "Read the leaf",
+        "prompt": "Look at the diagram of a leaf cut open. Your goal: name its labelled layers.",
+        "difficulty": 1,
+        "picture": "leaf_diagram",
+        "steps": [
+            choice(
+                "Which layer is labelled at the top of the diagram?",
+                ["Upper skin", "Stoma", "Spongy layer"],
+                "Upper skin",
+                "Read the label nearest the top edge.",
+            ),
+            choice(
+                "Which part is labelled on the underside of the leaf?",
+                ["Stoma", "Upper skin", "Palisade cells"],
+                "Stoma",
+                "Look along the bottom edge.",
+            ),
+            choice(
+                "Which layer is labelled just below the top layer?",
+                ["Palisade cells", "Stoma", "Upper skin"],
+                "Palisade cells",
+                "Follow the second label down.",
+            ),
+        ],
+    }
+    return problem | changes
+
+
+RIGHT = [{"work": "", "answer": a} for a in ("Upper skin", "Stoma", "Palisade cells")]
+WRONG = [{"work": "", "answer": a} for a in ("Stoma", "Upper skin", "Stoma")]
+
+
+def leaf_course(**changes) -> Course:
+    data = {
+        "id": "test-biology",
+        "title": "Test biology",
+        "skills": [{"id": "leaf_parts", "name": "the parts of a leaf"}],
+        "units": [
+            {
+                "title": "Unit 1",
+                "lessons": [
+                    {
+                        "id": "1_1_leaves",
+                        "title": "1.1 Leaves",
+                        "skills": ["leaf_parts"],
+                        "notes": ["Leaves make food.", "A leaf has layers."],
+                    }
+                ],
+            }
+        ],
+        "pictures": [PICTURE],
+        "problems": [],
+    }
+    return Course.model_validate(data | changes)
+
+
+def lesson(course: Course):
+    return course.units[0].lessons[0]
+
+
+def with_file(folder: Path) -> Path:
+    """The course folder with the picture's saved copy in it."""
+    (folder / "pictures").mkdir(exist_ok=True)
+    (folder / "pictures" / PICTURE["file"]).write_bytes(PNG)
+    return folder
+
+
+def idea_reply(title: str = "Name the layers", picture: str = "leaf_diagram", **changes) -> dict:
+    return {
+        "title": title,
+        "setting": "a diagram of a leaf",
+        "asks": "the names of the labelled layers",
+        "skills": ["leaf_parts"],
+        "difficulty": 1,
+        "twist": "a diagram to read",
+        "picture": picture,
+    } | changes
+
+
+def picture_problem(**changes) -> Problem:
+    problem = Problem.model_validate(leaf_problem(**changes))
+    problem.generated = True
+    return problem
+
+
+def good_review(items=RUBRIC | PICTURE_RUBRIC) -> dict:
+    return {"scores": dict.fromkeys(items, 5), "notes": dict.fromkeys(items, "")}
+
+
+def sees_picture(user: str) -> bool:
+    """Whether the solver was shown the picture: a solve without it still has the
+    caption a student reads, with a note that the picture is not shown."""
+    view = view_in(user)
+    return "picture" in view and "not shown" not in view["picture"]["note"]
+
+
+# The brainstorm.
+
+
+def test_the_brainstorm_sees_the_lessons_pictures_and_may_name_one(tmp_path) -> None:
+    course = leaf_course()
+    replies = [
+        idea_reply(),
+        idea_reply("No picture", picture=""),
+        idea_reply("Made up", picture="made_up"),
+    ]
+    ai = FakeAI({"ideas": [{"ideas": replies}]})
+
+    kept = brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
+
+    assert [(i.title, i.picture) for i in kept] == [
+        ("Name the layers", "leaf_diagram"),
+        ("No picture", ""),
+    ]
+    user = ai.calls[0][1]
+    assert "leaf_diagram: Parts of a leaf" in user and "palisade cells" in user
+    assert "the parts of a leaf" in user  # the skill the picture suits
+    enum = ai.schemas[0]["properties"]["ideas"]["items"]["properties"]["picture"]["enum"]
+    assert enum == ["", "leaf_diagram"]
+    assert ai.images == [[]]  # the brainstorm reads the record; only later calls look
+
+
+def test_the_brainstorm_asks_for_some_ideas_on_the_lessons_pictures(tmp_path) -> None:
+    # A lesson whose picture was found because it helps learning should get problems
+    # on it: in a real run (2026-12-16) the AI built none of its ideas on the picture.
+    course = leaf_course()
+    ai = FakeAI({"ideas": [{"ideas": [idea_reply()]}]})
+
+    brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
+
+    assert "at least a third of the ideas" in ai.calls[0][1]
+
+
+def test_the_chosen_set_keeps_an_idea_on_a_picture_when_there_is_one() -> None:
+    course = leaf_course()
+    pool = [
+        Idea.model_validate(idea_reply(title, picture="", difficulty=level))
+        for title, level in (("A", 1), ("B", 2), ("C", 3))
+    ] + [Idea.model_validate(idea_reply("On the picture", difficulty=2))]
+    ai = FakeAI({"choose": [{"titles": ["A", "B", "C"]}]})
+
+    chosen = choose_ideas(ai, course, lesson(course), pool, keep=3)
+
+    assert len(chosen) == 3
+    assert [i.title for i in chosen if i.picture] == ["On the picture"]
+    assert {1, 3} <= {i.difficulty for i in chosen}  # easy and hard kept
+
+
+def test_without_a_course_folder_no_picture_is_offered(tmp_path) -> None:
+    course = leaf_course()
+    for folder in (None, tmp_path):  # no folder, or a folder without the file
+        ai = FakeAI({"ideas": [{"ideas": [idea_reply()]}]})
+        assert brainstorm(ai, course, lesson(course), folder=folder) == []
+        assert "leaf_diagram" not in ai.calls[0][1]
+        assert "picture" not in ai.schemas[0]["properties"]["ideas"]["items"]["properties"]
+
+
+def test_an_idea_naming_both_a_source_and_a_picture_is_dropped(tmp_path) -> None:
+    course = leaf_course(sources=[SOURCE])
+    replies = [
+        idea_reply("Both", source="town_letter"),
+        idea_reply("Source only", picture="", source="town_letter"),
+        idea_reply("Picture only", source=""),
+    ]
+    ai = FakeAI({"ideas": [{"ideas": replies}]})
+
+    kept = brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
+
+    assert [i.title for i in kept] == ["Source only", "Picture only"]
+
+
+def test_a_source_based_lesson_may_build_on_a_picture_instead(tmp_path) -> None:
+    course = leaf_course(source_based=True)
+    replies = [idea_reply(), idea_reply("Neither", picture="")]
+    ai = FakeAI({"ideas": [{"ideas": replies}]})
+
+    kept = brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
+
+    assert [i.title for i in kept] == ["Name the layers"]
+    assert "one source or one picture" in ai.calls[0][1]
+    # With nothing to build on, nothing is asked.
+    nothing = FakeAI({})
+    assert brainstorm(nothing, course, lesson(course), folder=None) == []
+    assert nothing.calls == []
+
+
+def test_a_focus_offers_only_the_pictures_that_suit_it(tmp_path) -> None:
+    course = leaf_course(
+        skills=[
+            {"id": "leaf_parts", "name": "the parts of a leaf"},
+            {"id": "leaf_food", "name": "how a leaf makes food"},
+        ]
+    )
+    lesson(course).skills = ["leaf_parts", "leaf_food"]
+    ai = FakeAI({"ideas": [{"ideas": []}]})
+
+    brainstorm(ai, course, lesson(course), focus="leaf_food", folder=with_file(tmp_path))
+
+    assert "picture" not in ai.schemas[0]["properties"]["ideas"]["items"]["properties"]
+
+
+def test_an_idea_on_a_picture_keeps_only_the_skills_the_picture_suits(tmp_path) -> None:
+    course = leaf_course(
+        skills=[
+            {"id": "leaf_parts", "name": "the parts of a leaf"},
+            {"id": "leaf_food", "name": "how a leaf makes food"},
+        ]
+    )
+    lesson(course).skills = ["leaf_parts", "leaf_food"]
+    reply = idea_reply(skills=["leaf_parts", "leaf_food"])
+    ai = FakeAI({"ideas": [{"ideas": [reply]}]})
+
+    kept = brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
+
+    assert kept[0].skills == ["leaf_parts"]
+
+
+# The writer.
+
+
+def test_the_writer_sees_the_picture_and_code_sets_it_on_the_problem(tmp_path) -> None:
+    course = leaf_course()
+    reply = problem_to_reply(picture_problem())
+    ai = FakeAI({"write": [reply]})
+    idea = Idea.model_validate(idea_reply())
+
+    problem = write_problem(ai, course, lesson(course), idea, set(), folder=with_file(tmp_path))
+
+    assert problem.picture == "leaf_diagram" and problem.source is None
+    assert ai.images == [[IMAGE]]
+    user = ai.calls[0][1]
+    assert "Never say in words what the picture shows" in user
+    assert PICTURE["shows"] in user and PICTURE["alt"] in user
+    assert PICTURE["url"] not in user and PICTURE["file"] not in user
+
+
+def test_a_picture_whose_file_is_missing_stops_the_writer_before_any_call(tmp_path) -> None:
+    course = leaf_course()
+    ai = FakeAI({})
+    idea = Idea.model_validate(idea_reply())
+
+    with pytest.raises(GenerationFault) as stopped:
+        write_problem(ai, course, lesson(course), idea, set(), folder=tmp_path)
+
+    assert "picture's file is missing" in stopped.value.faults[0]
+    assert ai.calls == []
+
+
+def test_the_house_rules_cover_pictures() -> None:
+    assert "11. A problem built around a picture" in prompts.HOUSE_RULES
+
+
+# The checks.
+
+
+def test_a_student_who_cannot_see_the_picture_hears_its_full_description() -> None:
+    # Short alt text cannot carry a labelled diagram (real run, 2026-12-16: the writer
+    # refused, since the alt text did not say what each number points to).
+    assert "full description" in PICTURE_RUBRIC["picture_alt"]
+    assert "full description" in prompts.HOUSE_RULES
+    assert "what each number or letter points to" in prompts.PICTURE_LOOK_SYSTEM
+
+
+def test_the_student_view_has_the_pictures_title_but_not_its_alt_or_description() -> None:
+    course = leaf_course()
+    view = student_view(picture_problem(), picture=course.pictures[0])
+
+    assert view["picture"]["title"] == "Parts of a leaf"
+    assert view["picture"]["author"] == "A test author"
+    text = json.dumps(view)
+    assert PICTURE["alt"] not in text and PICTURE["shows"] not in text
+    assert PICTURE["url"] not in text and PICTURE["file"] not in text
+    assert "picture" not in student_view(picture_problem())  # no picture given: none shown
+
+
+def test_the_solver_and_reviewer_are_sent_the_picture(tmp_path) -> None:
+    course = leaf_course()
+    problem = picture_problem()
+
+    def solve(user: str) -> dict:
+        return {"steps": RIGHT if sees_picture(user) else WRONG}
+
+    def review(user: str) -> dict:
+        assert PICTURE["shows"] in user and PICTURE["alt"] in user
+        return good_review()
+
+    ai = FakeAI({"solve": solve, "review": review})
+    faults = check_problem(ai, course, lesson(course), problem, [], folder=with_file(tmp_path))
+
+    assert faults == []
+    for (role, user), images in zip(ai.calls, ai.images, strict=True):
+        shown = role == "review" or sees_picture(user)
+        assert images == ([IMAGE] if shown else [])
+    roles = [role for role, _ in ai.calls]
+    assert roles == ["solve"] * (len(SOLVE_VARIANTS) + NO_SOURCE_TRIES) + ["review"]
+    review_schema = ai.schemas[-1]
+    assert "picture_needed" in review_schema["properties"]["scores"]["properties"]
+
+
+def test_a_reviewer_who_finds_the_picture_not_needed_is_a_fault(tmp_path) -> None:
+    course = leaf_course()
+    problem = picture_problem()
+    review = good_review()
+    review["scores"]["picture_needed"] = 2
+    review["notes"]["picture_needed"] = "Step 1 gives the label away."
+    ai = FakeAI(
+        {
+            "solve": lambda user: {"steps": RIGHT if sees_picture(user) else WRONG},
+            "review": [review],
+        }
+    )
+
+    faults = check_problem(ai, course, lesson(course), problem, [], folder=with_file(tmp_path))
+
+    assert faults == ["review, picture_needed (2/5): Step 1 gives the label away."]
+
+
+def test_a_problem_answerable_without_its_picture_is_a_fault() -> None:
+    course = leaf_course()
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})
+
+    faults = picture_needed_faults(ai, picture_problem(), course.pictures[0])
+
+    assert len(faults) == 1 and "never saw the picture" in faults[0]
+    assert "steps 1, 2, 3" in faults[0]
+    assert len(ai.calls) == NO_SOURCE_TRIES
+    assert ai.images == [[]] * NO_SOURCE_TRIES
+    for _, user in ai.calls:
+        assert "picture is not shown" in user and not sees_picture(user)
+        for text in (PICTURE["alt"], PICTURE["shows"]):
+            assert text not in user
+
+
+def explained(problem: Problem, explanation: str) -> Problem:
+    steps = [step.model_copy(update={"explanation": explanation}) for step in problem.steps]
+    return problem.model_copy(update={"steps": steps})
+
+
+def test_a_step_that_quotes_words_written_on_the_picture_needs_it() -> None:
+    # The solver knows famous cartoons by heart, as it knows famous documents (real
+    # run, 2026-12-16), so quoting the words written on the picture counts, as it
+    # does for sources.
+    course = leaf_course()
+    picture = course.pictures[0].model_copy(
+        update={"shows": "A cartoon. Speech bubble: “IF YOU STRIKE MY FRIEND I'LL—”."}
+    )
+    problem = explained(picture_problem(), 'The bubble reads "if you strike my friend".')
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})
+
+    assert picture_needed_faults(ai, problem, picture) == []
+    assert ai.calls == []  # every step quotes the picture: no solve needed
+
+
+def test_quoting_the_description_of_the_picture_is_not_quoting_the_picture() -> None:
+    course = leaf_course()
+    problem = explained(picture_problem(), 'It is "a leaf in cross-section with labels".')
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})
+
+    faults = picture_needed_faults(ai, problem, course.pictures[0])
+
+    assert len(faults) == 1 and "never saw the picture" in faults[0]
+
+
+def test_a_problem_where_most_steps_need_the_picture_passes() -> None:
+    course = leaf_course()
+    most = [RIGHT[0], WRONG[1], WRONG[2]]
+    ai = FakeAI({"solve": lambda user: {"steps": most}})
+
+    assert picture_needed_faults(ai, picture_problem(), course.pictures[0]) == []
+    assert picture_needed_faults(FakeAI({}), picture_problem(), None) == []
+
+
+def test_a_missing_picture_file_is_a_fault_before_any_ai_call(tmp_path) -> None:
+    course = leaf_course()
+    for folder in (None, tmp_path):
+        ai = FakeAI({})
+        faults = check_problem(ai, course, lesson(course), picture_problem(), [], folder=folder)
+        assert faults == ["problem: its picture's file is missing from the course folder."]
+        assert ai.calls == []
+
+
+def number_step() -> dict:
+    return {
+        "prompt": "The leaf is drawn {s} times its real size. How many times its real size "
+        "would it be if drawn twice as big? Answer as a number.",
+        "kind": "number",
+        "answer": "2*s",
+        "hint": "Doubling a drawing doubles how much it is enlarged.",
+        "skill": "leaf_parts",
+        "explanation": "Twice as big means twice the enlargement.",
+    }
+
+
+def test_a_picture_template_passes_every_variant(tmp_path) -> None:
+    course = leaf_course()
+    data = leaf_problem(numbers={"s": {"start": 2, "stop": 20, "step": 1}})
+    data["prompt"] = "The diagram shows a leaf drawn {s} times its real size. " + data["prompt"]
+    data["steps"] = [*data["steps"][:2], number_step()]
+    problem = Problem.model_validate(data)
+    problem.generated = True
+    assert rule_faults(problem) == []
+
+    def solve(user: str) -> dict:
+        answers = right_answers(problem, user)
+        if not sees_picture(user):
+            answers[:2] = WRONG[:2]
+        return {"steps": answers}
+
+    ai = FakeAI({"solve": solve, "review": [good_review()]})
+    faults = check_problem(ai, course, lesson(course), problem, [], folder=with_file(tmp_path))
+
+    assert faults == []
+    seen = [view_in(user)["prompt"] for role, user in ai.calls[: len(SOLVE_VARIANTS)]]
+    assert len(set(seen)) == len(SOLVE_VARIANTS)  # three different versions, each solved
+
+
+def test_a_number_read_off_the_picture_may_stay_fixed() -> None:
+    step = number_step() | {
+        "prompt": "How many labels does the diagram show? Answer as a number.",
+        "answer": 3,
+        "hint": "Count the labels.",
+    }
+    data = leaf_problem()
+    data["steps"] = [*data["steps"][:2], step]
+    problem = Problem.model_validate(data)
+    assert rule_faults(problem) == []
+    # Without a picture, a number that never changes can be remembered.
+    data["picture"] = None
+    assert any("never change" in f for f in rule_faults(Problem.model_validate(data)))
+
+
+# Writing for a lesson, live, and saved.
+
+
+def picture_ai() -> FakeAI:
+    problem = picture_problem()
+    return FakeAI(
+        {
+            "ideas": [{"ideas": [idea_reply()]}],
+            "write": [problem_to_reply(problem)],
+            "solve": lambda user: {"steps": RIGHT if sees_picture(user) else WRONG},
+            "review": [good_review()],
+        }
+    )
+
+
+def test_make_problem_writes_and_checks_a_picture_problem(tmp_path) -> None:
+    course = leaf_course()
+    ai = picture_ai()
+    idea = Idea.model_validate(idea_reply())
+
+    problem, report = make_problem(
+        ai, course, lesson(course), idea, set(), [], folder=with_file(tmp_path)
+    )
+
+    assert report.status == "passed" and problem is not None
+    assert problem.picture == "leaf_diagram"
+
+
+def test_live_writing_passes_the_course_folder_on(tmp_path) -> None:
+    from practice_engine.live import LiveWriter
+    from practice_engine.mastery import new_mastery_state
+
+    course = leaf_course()
+    ai = picture_ai()
+    live = LiveWriter(
+        course,
+        ai,
+        tmp_path / "generated" / "problems.json",
+        run=lambda job: job(),
+        folder=with_file(tmp_path),
+    )
+
+    assert live.after_pick(lesson(course), new_mastery_state(course, "kiwi"), seen=set())
+
+    assert live.status()["written"] == 1, live.status()
+    assert course.problems[-1].picture == "leaf_diagram"
+    assert ai.images[[role for role, _ in ai.calls].index("write")] == [IMAGE]
+
+
+def test_a_source_based_lesson_with_only_a_picture_gets_problems(tmp_path) -> None:
+    from practice_engine.live import LiveWriter
+    from practice_engine.mastery import new_mastery_state
+
+    course = leaf_course(source_based=True)
+    ai = picture_ai()
+    live = LiveWriter(
+        course, ai, tmp_path / "p.json", run=lambda job: job(), folder=with_file(tmp_path)
+    )
+
+    assert live.after_pick(lesson(course), new_mastery_state(course, "kiwi"), seen=set())
+    assert live.status()["written"] == 1, live.status()
+
+
+def test_the_generate_command_offers_the_courses_pictures(tmp_path, capsys) -> None:
+    from practice_engine.generate import main
+
+    folder = tmp_path / "test-biology"
+    folder.mkdir()
+    course = leaf_course(source_based=True)
+    save_course(folder, course, [(course.pictures[0], PNG)])
+    ai = FakeAI({"ideas": [{"ideas": []}]})
+
+    assert main(["test-biology", "--lesson", "1_1_leaves"], ai, tmp_path) == 0
+
+    enum = ai.schemas[0]["properties"]["ideas"]["items"]["properties"]["picture"]["enum"]
+    assert enum == ["", "leaf_diagram"]
+
+
+def test_saved_problems_keep_their_picture(tmp_path) -> None:
+    from practice_engine.live import load_generated, save_problems
+
+    course = leaf_course()
+    path = tmp_path / "generated" / "problems.json"
+    save_problems(path, [picture_problem()])
+
+    loaded, skipped = load_generated(course, path, folder=with_file(tmp_path))
+    assert skipped == [] and loaded[0].picture == "leaf_diagram"
+    assert validate_course(course.model_copy(update={"problems": loaded})) == []
+
+    (tmp_path / "pictures" / PICTURE["file"]).unlink()
+    loaded, skipped = load_generated(course, path, folder=tmp_path)
+    assert loaded == [] and "picture's file is missing" in skipped[0]
+
+
+# Problems without pictures are untouched.
+
+
+def test_problems_without_pictures_ask_exactly_what_they_asked_before() -> None:
+    course = real_course()
+    work = work_lesson()
+    ai = FakeAI({"ideas": [{"ideas": []}]})
+    brainstorm(ai, course, work, folder=Path("no-such-folder"))
+    assert ai.schemas[0] == prompts.ideas_schema(
+        ai.schemas[0]["properties"]["ideas"]["items"]["properties"]["skills"]["items"]["enum"]
+    )
+
+    from test_generate import cart_reply, solver_for, the_idea
+
+    writer = FakeAI(
+        {
+            "write": [cart_reply()],
+            "solve": solver_for("shoving_a_cart"),
+            "review": [good_review(RUBRIC)],
+        }
+    )
+    problem, report = make_problem(writer, course, work, the_idea(), set(), [])
+    assert report.status == "passed" and problem.picture is None
+    assert all(images == [] for images in writer.images)
+    assert all('"picture"' not in user for _, user in writer.calls)
+    assert writer.schemas[-1] == prompts.review_schema()
+    assert set(prompts.review_schema()["properties"]["scores"]["properties"]) == set(RUBRIC)
+    assert "picture" not in student_view(problem)
+    assert problem_from_reply(cart_reply(), "x").picture is None
+
+
+# Found in review (2026-12-16).
+
+
+def test_a_step_answered_from_the_caption_does_not_need_the_picture() -> None:
+    # The page shows the picture's title under it, so the solve without the picture
+    # sees the title too: a step answered from the title alone does not need the picture.
+    course = leaf_course()
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT if PICTURE["title"] in user else WRONG}})
+
+    faults = picture_needed_faults(ai, picture_problem(), course.pictures[0])
+
+    assert len(faults) == 1 and "never saw the picture" in faults[0]
+    shown = view_in(ai.calls[0][1])["picture"]
+    assert shown["title"] == PICTURE["title"] and shown["author"] == PICTURE["author"]
+    assert "not shown" in shown["note"]
+
+
+def leaf_number_step(prompt: str, answer: int) -> dict:
+    return number_step() | {"prompt": prompt, "answer": answer, "hint": "Multiply."}
+
+
+def test_a_fixed_number_given_in_the_text_must_still_change() -> None:
+    course = leaf_course()
+    data = leaf_problem()
+    step = leaf_number_step("A leaf loses 12 g of water a day. How many grams in 3 days?", 36)
+    data["steps"] = [*data["steps"], step]
+    problem = Problem.model_validate(data)
+
+    assert any("never change" in f for f in rule_faults(problem, course.pictures[0]))
+    assert any("never change" in f for f in rule_faults(problem))
+
+
+def test_a_number_the_picture_shows_may_be_named_in_the_text() -> None:
+    picture = (
+        leaf_course()
+        .pictures[0]
+        .model_copy(update={"shows": "A leaf drawn 200 times real size, with 3 labels."})
+    )
+    data = leaf_problem()
+    step = leaf_number_step("The leaf is drawn 200 times real size. How many labels?", 3)
+    data["steps"] = [*data["steps"], step]
+    problem = Problem.model_validate(data)
+
+    assert not any("never change" in f for f in rule_faults(problem, picture))
+    # Without the picture's record, a number in the text cannot be told from one read off it.
+    assert any("never change" in f for f in rule_faults(problem))
+
+
+def test_alt_text_is_reviewed_against_the_steps_and_the_writer_is_told() -> None:
+    assert "alt" in " ".join(PICTURE_RUBRIC.values()).lower()
+    assert "picture_alt" in PICTURE_RUBRIC
+    assert "alt text" in prompts.HOUSE_RULES and "caption" in prompts.HOUSE_RULES
+
+
+def test_the_writer_hears_that_the_caption_and_alt_are_read_too(tmp_path) -> None:
+    course = leaf_course()
+    ai = FakeAI({"write": [problem_to_reply(picture_problem())]})
+    idea = Idea.model_validate(idea_reply())
+
+    write_problem(ai, course, lesson(course), idea, set(), folder=with_file(tmp_path))
+
+    user = ai.calls[0][1]
+    assert "title is shown under it" in user and "alt text" in user
+
+
+def test_a_source_based_lesson_with_pictures_keeps_its_source_rules(tmp_path) -> None:
+    course = leaf_course(source_based=True, sources=[SOURCE | {"lessons": ["1_1_leaves"]}])
+    ai = FakeAI({"ideas": [{"ideas": [idea_reply()]}]})
+
+    brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
+
+    user = ai.calls[0][1]
+    assert "use one from another lesson only for an idea that compares it" in user
+    assert "practices only the lesson skills its source suits" in user
+    assert "one source or one picture" in user

@@ -20,6 +20,10 @@ Running out of budget, or the service being down, is not a fault of the problem:
 stops the work (BudgetExceeded, AIUnavailable from ai.py) and the caller decides what
 to keep. Writing problems live, while a student practices, is step T7g.
 
+A problem may be built around one of the course's sources (T7h2) or pictures (T7h6),
+never both. A picture's saved copy is read from the course's folder (`folder`) and
+sent to the writer, the solver and the reviewer; with no folder, no picture is offered.
+
 Run it for one lesson with:
     python -m practice_engine.generate ap-us-history-period-3 --lesson <id> --count 3
 It writes up to --count problems within --budget dollars, keeps those that pass in
@@ -46,11 +50,13 @@ from practice_engine.ai import (
     AIConfigError,
     AIUnavailable,
     BudgetExceeded,
+    Image,
     client_from_env,
     read_env_file,
 )
 from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import (
+    picture_needed_faults,
     quote_faults,
     resolve_faults,
     review_faults,
@@ -62,11 +68,14 @@ from practice_engine.models import (
     TEMPLATE_TOLERANCE,
     Course,
     Lesson,
+    Picture,
     Problem,
     Source,
     general_skills,
     is_template,
     load_course,
+    picture_path,
+    read_picture,
     validate_course,
 )
 
@@ -79,6 +88,8 @@ MAX_REWRITES = 2
 # The longest problem id made from a title, in characters.
 _MAX_ID = 40
 REPO = Path(__file__).resolve().parents[2]
+# The fault for a problem on a picture whose saved copy is not in the course's folder.
+MISSING_PICTURE = "problem: its picture's file is missing from the course folder."
 
 
 class GenerationFault(Exception):
@@ -100,6 +111,7 @@ class Idea(BaseModel):
     difficulty: int  # 1 easy, 2 medium, 3 hard
     twist: str  # what makes it different: "a graph to read", "find the mistake", ...
     source: str = ""  # the id of the course source it is built around, if any
+    picture: str = ""  # the id of the course picture it is built around, if any
 
 
 class ProblemReport(BaseModel):
@@ -144,6 +156,51 @@ def lesson_sources(course: Course, lesson: Lesson) -> list[Source]:
     """The sources a lesson's problems may be built around: those found for it
     (find_sources.py) and those tagged for no lesson, which may serve any."""
     return [s for s in course.sources if not s.lessons or lesson.id in s.lessons]
+
+
+def picture_of(course: Course, picture_id: str | None) -> Picture | None:
+    """The course's picture with this id, or None."""
+    return next((p for p in course.pictures if picture_id and p.id == picture_id), None)
+
+
+def lesson_pictures(
+    course: Course, lesson: Lesson, folder: Path | None = None, *, saved_only: bool = False
+) -> list[Picture]:
+    """The pictures a lesson's problems may be built around: those found for it
+    (find_pictures.py) and those tagged for no lesson. With `saved_only`, only those
+    whose saved copy is in the course `folder`, since a problem on a picture nobody can
+    see cannot be checked or shown."""
+    pictures = [p for p in course.pictures if not p.lessons or lesson.id in p.lessons]
+    if saved_only:
+        pictures = [p for p in pictures if picture_saved(folder, p)]
+    return pictures
+
+
+def picture_saved(folder: str | Path | None, picture: Picture) -> bool:
+    """Whether the picture's saved copy is in the course folder."""
+    if folder is None:
+        return False
+    try:
+        return picture_path(Path(folder), picture).is_file()
+    except ValueError:
+        return False
+
+
+def _pictures_text(course: Course, pictures: list[Picture]) -> str:
+    """Pictures for a brainstorm: id, title, maker, what it shows, the skills it suits."""
+    names = {skill.id: skill.name for skill in course.skills}
+    lines = ["Pictures to build problems around (id: title, maker, date, then what it shows):"]
+    for picture in pictures:
+        suits = ", ".join(names.get(s, s) for s in picture.skills)
+        line = f"- {picture.id}: {picture.title}, {picture.author}"
+        line += f" ({picture.date})" if picture.date else ""
+        lines += [line + (f" (suits: {suits})" if suits else ""), picture.shows]
+    return "\n".join(lines)
+
+
+def _idea_data(idea: Idea) -> dict:
+    """An idea as JSON data for a prompt; an idea with no picture reads as before."""
+    return idea.model_dump(exclude=set() if idea.picture else {"picture"})
 
 
 def _sources_text(course: Course, sources: list[Source]) -> str:
@@ -195,12 +252,16 @@ def brainstorm(
     focus: str | None = None,
     difficulty: int | None = None,
     avoid: Sequence[str] = (),
+    *,
+    folder: Path | None = None,
 ) -> list[Idea]:
     """One AI call lists `count` different ideas for the lesson. Ideas that use a skill
     not taught yet, that practice none of the lesson's own skills, or that repeat an
     earlier idea's title are thrown away. With `focus` (a skill id), every idea must
     practice that skill (others are thrown away), and `difficulty` (1 to 3) asks for
-    ideas that hard. `avoid` lists titles of problems that already exist."""
+    ideas that hard. `avoid` lists titles of problems that already exist. The lesson's
+    pictures saved in the course `folder` are offered too; an idea names a source or a
+    picture, never both."""
     taught = taught_skills(course, lesson)
     user = (
         _lesson_text(course, lesson) + f"\n\nList {count} different problem ideas for this lesson."
@@ -212,27 +273,55 @@ def brainstorm(
         user += "\nProblems that already exist (do not repeat their ideas):\n"
         user += "\n".join(f"- {title}" for title in avoid)
     sources = lesson_sources(course, lesson)
+    pictures = lesson_pictures(course, lesson, folder, saved_only=True)
     if focus is not None and focus in lesson.skills and focus not in general_skills(course):
-        # Only sources that suit the skill asked for (review, 2026-12-15: otherwise
-        # live writing paid again and again for ideas that could never practice it).
+        # Only sources and pictures that suit the skill asked for (review, 2026-12-15:
+        # otherwise live writing paid again and again for ideas that could never
+        # practice it).
         sources = [s for s in sources if not s.skills or focus in s.skills]
-        if course.source_based and not sources:
-            return []
+        pictures = [p for p in pictures if not p.skills or focus in p.skills]
+    if course.source_based and not sources and not pictures:
+        return []
     source_ids = [source.id for source in sources]
+    picture_ids = [picture.id for picture in pictures]
     if source_ids:
         user += "\n\n" + _sources_text(course, sources)
-        if course.source_based:
+        if course.source_based and not picture_ids:
             user += (
                 "\nEvery idea is built around one of these sources: name its id. Choose"
                 " one from this lesson's time and topic; use one from another lesson"
                 " only for an idea that compares it with this lesson's. An idea practices"
                 " only the lesson skills its source suits, where the source names them."
             )
+        elif course.source_based:
+            # The source rules hold whether or not the lesson has pictures too
+            # (review, 2026-12-16).
+            user += (
+                "\nAn idea built around a source names its id. Choose a source from this"
+                " lesson's time and topic; use one from another lesson only for an idea"
+                " that compares it with this lesson's. An idea practices only the lesson"
+                " skills its source suits, where the source names them."
+            )
+    if picture_ids:
+        user += "\n\n" + _pictures_text(course, pictures)
+        user += (
+            "\nThese pictures were found for this lesson because reading them helps a"
+            " student learn it. Build at least a third of the ideas around one of them:"
+            ' name its id in "picture". Its steps then ask what can be read only from'
+            " the picture (its labels, numbers, places, shapes or message). An idea"
+            " names a source or a picture, never both, and practices only the lesson"
+            " skills its picture suits, where the picture names them."
+        )
+        if course.source_based:
+            user += (
+                "\nEvery idea is built around one source or one picture: name its id."
+                " Choose one from this lesson's time and topic."
+            )
     reply = ai.ask(
         "ideas",
         prompts.IDEAS_SYSTEM,
         user,
-        prompts.ideas_schema(_ordered_skills(course, taught), source_ids),
+        prompts.ideas_schema(_ordered_skills(course, taught), source_ids, picture_ids),
     )
     kept: list[Idea] = []
     seen: set[str] = set()
@@ -251,7 +340,9 @@ def brainstorm(
             continue
         if idea.source and source_of(course, idea.source) is None:
             continue
-        if course.source_based and not idea.source:
+        if idea.picture and (idea.picture not in picture_ids or idea.source):
+            continue
+        if course.source_based and not idea.source and not idea.picture:
             continue
         seen.add(idea.title.casefold())
         kept.append(idea)
@@ -259,12 +350,13 @@ def brainstorm(
 
 
 def _suited(course: Course, lesson: Lesson, idea: Idea) -> Idea:
-    """The idea without any of the lesson's own skills its source does not suit (real
-    run 2026-12-15: a passage on factory towns cannot practice women's factory work)."""
-    source = source_of(course, idea.source) if idea.source else None
-    if source is None or not source.skills:
+    """The idea without any of the lesson's own skills its source or picture does not
+    suit (real run 2026-12-15: a passage on factory towns cannot practice women's
+    factory work)."""
+    used = source_of(course, idea.source) or picture_of(course, idea.picture)
+    if used is None or not used.skills:
         return idea
-    unsuited = set(lesson.skills) - set(source.skills) - general_skills(course)
+    unsuited = set(lesson.skills) - set(used.skills) - general_skills(course)
     return idea.model_copy(update={"skills": [s for s in idea.skills if s not in unsuited]})
 
 
@@ -281,7 +373,7 @@ def choose_ideas(
     all there when the ideas allow. Never more than `keep`. The repair swaps one idea
     at a time, so in rare cases where only swapping two would cover a skill, that
     skill stays uncovered (the lesson's report shows it)."""
-    listed = [idea.model_dump() for idea in ideas]
+    listed = [_idea_data(idea) for idea in ideas]
     user = (
         _lesson_text(course, lesson)
         + f"\n\nChoose the best {keep} of these ideas:\n"
@@ -313,6 +405,13 @@ def choose_ideas(
                     keeps = _skills_of(chosen) & set(lesson.skills)
                     if _put_in(chosen, idea, keep, keeps, spare_levels=True):
                         break
+    # At least one idea on a picture, when there is one: the lesson's picture was
+    # found because it helps learning (real run 2026-12-16: none was chosen).
+    if not any(idea.picture for idea in chosen):
+        keeps = _skills_of(chosen) & set(lesson.skills)
+        for idea in ideas:
+            if idea.picture and _swap_in(chosen, idea, keep, keeps):
+                break
     # Top up a short list with the ideas not chosen, in the brainstorm's order.
     for idea in ideas:
         if len(chosen) >= keep:
@@ -352,6 +451,17 @@ def _put_in(
     return False
 
 
+def _swap_in(chosen: list[Idea], new: Idea, keep: int, keeps: set[str]) -> bool:
+    """Like _put_in, but first tries to take the place of an idea of the same
+    difficulty, so the spread of easy, medium and hard is kept."""
+    for index in range(len(chosen) - 1, -1, -1):
+        same_level = chosen[index].difficulty == new.difficulty
+        if same_level and keeps <= _skills_of(chosen[:index] + chosen[index + 1 :] + [new]):
+            chosen[index] = new
+            return True
+    return _put_in(chosen, new, keep, keeps)
+
+
 def _free_id(title: str, taken_ids: set[str]) -> str:
     """The title as lowercase words joined by "_", with _2, _3, ... added until it is
     not already taken."""
@@ -387,18 +497,29 @@ def write_problem(
     notes: Sequence[str] = (),
     previous: Problem | None = None,
     earlier: Sequence[str] = (),
+    *,
+    folder: Path | None = None,
 ) -> Problem:
     """One AI call writes `idea` as a problem. `notes` are the faults of a failed try
     and `previous` that try, so the writer fixes them; `earlier` are the faults of
     tries before it, so a fix does not bring one back. The problem is marked as
     generated and gets an id made from the idea's title that is not in `taken_ids`.
-    A reply that cannot be made into a problem raises GenerationFault."""
+    An idea built on a picture sends the writer the picture itself, read from the
+    course `folder`. A reply that cannot be made into a problem, or a picture whose
+    saved copy is missing, raises GenerationFault."""
     taught = taught_skills(course, lesson)
+    picture = picture_of(course, idea.picture)
+    images: list[Image] = []
+    if picture is not None:
+        image = read_picture(folder, picture)
+        if image is None:
+            raise GenerationFault([MISSING_PICTURE])
+        images.append(image)
     parts = [
         _lesson_text(course, lesson),
         "",
         "The idea to write:",
-        json.dumps(idea.model_dump(), ensure_ascii=False, indent=1),
+        json.dumps(_idea_data(idea), ensure_ascii=False, indent=1),
     ]
     source = source_of(course, idea.source)
     if source is not None:
@@ -408,6 +529,27 @@ def write_problem(
             "with its credit, exactly as given here: never rewrite it, add to it, or put "
             "words in its author's mouth. Quote it only word for word.",
             json.dumps(source.model_dump(exclude={"url"}), ensure_ascii=False, indent=1),
+        ]
+    if picture is not None:
+        parts += [
+            "",
+            "The picture this problem is built around is attached. The page shows it above "
+            "the problem, and its title is shown under it with its credit, so no step may be "
+            "answerable from the title alone. Every step that uses it must need the picture to "
+            "answer: ask what it shows. Never say in words what the picture shows (its "
+            "labels, numbers, shapes or message). A student who cannot see the picture hears "
+            "its alt text and full description (shows) instead, so ask only about details "
+            "those give. Any "
+            "number a student reads off the picture is fixed: never make it a changing "
+            "number, and never state a number that differs from the picture. Where the "
+            "picture has words on it, each step's explanation quotes the ones that show "
+            "the answer. Its record, "
+            "with what was seen in it:",
+            json.dumps(
+                picture.model_dump(exclude={"file", "url", "licence_url", "lessons"}),
+                ensure_ascii=False,
+                indent=1,
+            ),
         ]
     example = _example(course, lesson)
     if example is not None:
@@ -435,10 +577,12 @@ def write_problem(
         prompts.WRITER_SYSTEM,
         "\n".join(parts),
         prompts.writer_schema(_ordered_skills(course, taught), course.step_kinds or STEP_KINDS),
+        images=images,
     )
     problem = problem_from_reply(reply, _free_id(idea.title, taken_ids))
     problem.generated = True
     problem.source = source.id if source is not None else None
+    problem.picture = picture.id if picture is not None else None
     _fair_tolerances(problem)
     return problem
 
@@ -644,26 +788,43 @@ def check_problem(
     problem: Problem,
     siblings: list[Problem],
     focus: str | None = None,
+    *,
+    folder: Path | None = None,
 ) -> list[str]:
     """The four checks, cheapest first, stopping at the first that finds faults:
     (a) the course checker and lesson rules, (c) the house rules and, with a source,
     quotations word for word from it, all in code; then (b) the blind re-solve (and,
-    with a source, a solve without it, which must fail on most steps) and (d) the
-    quality review, which ask the AI. An empty list means it passed every check."""
+    with a source or a picture, a solve without it, which must fail on most steps) and
+    (d) the quality review, which ask the AI. A problem built on a picture is checked
+    with the picture itself, read from the course `folder`; if its saved copy is
+    missing, that is a fault before any AI call. An empty list means it passed every check."""
     faults = lesson_faults(course, lesson, problem, focus)
     if faults:
         return faults
     source = source_of(course, problem.source)
-    faults = rule_faults(problem) + quote_faults(problem, source)
+    picture = picture_of(course, problem.picture)
+    faults = rule_faults(problem, picture) + quote_faults(problem, source)
     if faults:
         return faults
-    faults = resolve_faults(ai, problem, source)
+    image = read_picture(folder, picture) if picture is not None else None
+    if picture is not None and image is None:
+        return [MISSING_PICTURE]
+    faults = resolve_faults(ai, problem, source, picture, image)
     if faults:
         return faults
-    faults = source_needed_faults(ai, problem, source)
+    faults = source_needed_faults(ai, problem, source) + picture_needed_faults(ai, problem, picture)
     if faults:
         return faults
-    return review_faults(ai, problem, lesson, siblings, course_title=course.title, source=source)
+    return review_faults(
+        ai,
+        problem,
+        lesson,
+        siblings,
+        course_title=course.title,
+        source=source,
+        picture=picture,
+        image=image,
+    )
 
 
 def make_problem(
@@ -674,13 +835,16 @@ def make_problem(
     taken_ids: set[str],
     siblings: list[Problem],
     focus: str | None = None,
+    *,
+    folder: Path | None = None,
 ) -> tuple[Problem | None, ProblemReport]:
     """Write `idea` as a problem and check it; on faults, rewrite it with the faults
     as notes, up to MAX_REWRITES times. Gives back the problem that passed, or None
     if it was dropped, and a report of every try. With `focus`, a problem with no
     step on that skill fails the checks. A reply in the wrong shape counts
-    as a failed try. BudgetExceeded and AIUnavailable are not caught: they stop the
-    work, and the caller keeps what already passed."""
+    as a failed try. `folder` is the course's folder, where its pictures are saved.
+    BudgetExceeded and AIUnavailable are not caught: they stop the work, and the
+    caller keeps what already passed."""
     tries: list[list[str]] = []
     notes: list[str] = []
     checked: list[str] = []  # the faults of `previous`
@@ -690,7 +854,7 @@ def make_problem(
         try:
             earlier = list(dict.fromkeys(f for t in tries[:-1] for f in t if f not in notes))
             problem = write_problem(
-                ai, course, lesson, idea, taken_ids, notes, previous, earlier=earlier
+                ai, course, lesson, idea, taken_ids, notes, previous, earlier=earlier, folder=folder
             )
         except GenerationFault as fault:
             tries.append(fault.faults)
@@ -698,7 +862,7 @@ def make_problem(
             notes = fault.faults + (checked if previous is not None else [])
             continue
         problem_id = problem.id
-        faults = check_problem(ai, course, lesson, problem, siblings, focus)
+        faults = check_problem(ai, course, lesson, problem, siblings, focus, folder=folder)
         tries.append(faults)
         if not faults:
             return problem, ProblemReport(id=problem.id, idea=idea, status="passed", tries=tries)
@@ -724,7 +888,8 @@ def main(
     parser.add_argument("--budget", type=float, default=1.0, help="the most to spend, in dollars")
     args = parser.parse_args(argv)
     data = data or REPO / "data"
-    path = data / args.course / "course.json"
+    folder = data / args.course
+    path = folder / "course.json"
     try:
         course = load_course(path)
     except (OSError, ValueError) as error:
@@ -740,7 +905,8 @@ def main(
         ids = [each.id for unit in course.units for each in unit.lessons]
         print(f"{error} Its lessons are: {', '.join(ids)}.")
         return 2
-    if course.source_based and not lesson_sources(course, lesson):
+    pictures = lesson_pictures(course, lesson, folder, saved_only=True)
+    if course.source_based and not lesson_sources(course, lesson) and not pictures:
         print(
             f"Lesson {lesson.id} has no source yet, and every problem in this course is "
             "built around one. Find some first: python -m practice_engine.find_sources "
@@ -748,7 +914,7 @@ def main(
         )
         return 2
     save_to = data / "generated" / args.course / "problems.json"
-    written, skipped = load_generated(course, save_to)
+    written, skipped = load_generated(course, save_to, folder=folder)
     course.problems = [*course.problems, *written]
     for line in skipped:
         print(f"Written earlier: {line}")
@@ -765,11 +931,11 @@ def main(
     reports: list[ProblemReport] = []
     stopped = ""
     try:
-        ideas = brainstorm(ai, course, lesson, avoid=[p.title for p in siblings])
+        ideas = brainstorm(ai, course, lesson, avoid=[p.title for p in siblings], folder=folder)
         chosen = choose_ideas(ai, course, lesson, ideas, keep=args.count) if ideas else []
         for idea in chosen:
             taken = {p.id for p in course.problems} | saved_ids(save_to)
-            problem, report = make_problem(ai, course, lesson, idea, taken, siblings)
+            problem, report = make_problem(ai, course, lesson, idea, taken, siblings, folder=folder)
             reports.append(report)
             print(_report_line(report))
             if problem is not None:

@@ -750,6 +750,7 @@ async function startProblem(pick, visit) {
   $("problem-size").textContent = `${count} step${count === 1 ? "" : "s"}`;
   $("problem-prompt").textContent = state.problem.prompt;
   renderSource(state.problem.source);
+  renderPicture(state.problem.picture);
   renderGraph(state.problem.graph);
   resetReport();
   $("why-tag").textContent = ruleLabel(pick);
@@ -788,6 +789,35 @@ function renderSource(source) {
     el("span", { class: "source-who", text: `${source.author}, ${source.title} (${source.date})` }),
     document.createTextNode(" · Source: "),
     link,
+  );
+}
+
+// A real picture the problem is built around, from the copy saved with the course, with
+// who made it, when, its licence and a link to its page on Wikimedia Commons. The old
+// picture goes first, so the last problem's picture never shows while this one loads.
+function renderPicture(picture) {
+  const box = $("problem-picture");
+  const img = $("picture-img");
+  img.removeAttribute("src");
+  $("picture-credit").replaceChildren();
+  box.hidden = !picture;
+  if (!picture) return;
+  // The width and height hold its place, so the problem does not jump once it loads.
+  img.width = picture.width;
+  img.height = picture.height;
+  img.alt = picture.alt;
+  $("picture-description").textContent = picture.description || "";
+  img.src = picture.src;
+  $("picture-open").href = picture.src;
+  const who = picture.date ? `${picture.author} (${picture.date})` : picture.author;
+  const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer", text });
+  const dot = "\u00a0· "; // the dot stays on the line before it, never alone on a line
+  $("picture-credit").replaceChildren(
+    el("span", { class: "picture-title", text: picture.title }),
+    document.createTextNode(`${dot}${who}${dot}`),
+    link(picture.licence_url, picture.licence),
+    document.createTextNode(dot),
+    link(picture.url, picture.credit),
   );
 }
 

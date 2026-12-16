@@ -16,30 +16,29 @@ copyright status, and only a page filed as public domain ("PD-...") counts. A ch
 year and author if it names none. The year and author come from the page's header,
 never from the AI.
 
-Requests send a plain client name and nothing about the user.
+Requests are paced and retried the polite way, shared with Wikimedia Commons
+(polite.py), and send a plain client name and nothing about the user.
 """
 
-import json
 import re
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from html import unescape
 from html.parser import HTMLParser
-from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+
+# Kept importable from here too: they now live in polite.py, shared with Commons.
+from practice_engine.polite import (  # noqa: F401
+    LONGEST_WAIT,
+    PAUSE_SECONDS,
+    SLOW_DOWN_WAITS,
+    TIMEOUT_SECONDS,
+    USER_AGENT,
+    Polite,
+)
 
 API = "https://en.wikisource.org/w/api.php"
 PAGE_URL = "https://en.wikisource.org/wiki/"
-USER_AGENT = "practice-engine/0.1 (educational project)"
-TIMEOUT_SECONDS = 20
-# The archive asks programs to go slowly (real run, 2026-12-15: "Too Many Requests"
-# after a quick burst). Wait this long between requests, and when told to slow down,
-# wait as asked (or these many seconds) and try again.
-PAUSE_SECONDS = 1.0
-SLOW_DOWN_WAITS = (5, 15, 30)
-LONGEST_WAIT = 60  # a longer wait asked for is cut to this
 
 # Parts of a page that are not the document's own words: the header (title, author,
 # notes), edit links, page numbers, footnotes and their marks, section headings, the
@@ -159,12 +158,6 @@ def page_from_parse(reply: dict) -> ArchivePage:
     )
 
 
-def _web_fetch(url: str) -> bytes:
-    request = Request(url, headers={"User-Agent": USER_AGENT})
-    with urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310 (a fixed https address)
-        return response.read()
-
-
 class Wikisource:
     """The English Wikisource library, read through its public web API."""
 
@@ -173,33 +166,12 @@ class Wikisource:
         fetch: Callable[[str], bytes] | None = None,
         wait: Callable[[float], None] | None = None,
     ) -> None:
-        self.fetch = fetch or _web_fetch
-        self.wait = wait or time.sleep
-        # Only the real web is paced; a test's fetch answers at once.
-        self.pause = PAUSE_SECONDS if fetch is None else 0.0
-        self._last = 0.0
+        # Paced, and retried when the archive is busy (polite.py).
+        self.web = Polite("Wikisource", ArchiveUnavailable, fetch, wait)
 
     def _ask(self, **params: str) -> dict:
         url = API + "?" + urlencode({**params, "format": "json", "formatversion": "2"})
-        for slow_down in (*SLOW_DOWN_WAITS, None):
-            gap = self.pause - (time.monotonic() - self._last)
-            if gap > 0:
-                self.wait(gap)
-            self._last = time.monotonic()
-            try:
-                return json.loads(self.fetch(url))
-            except HTTPError as error:
-                if error.code not in (429, 503):
-                    raise ArchiveUnavailable(f"Wikisource did not answer: {error}") from error
-                if slow_down is None:
-                    raise ArchiveUnavailable(
-                        "Wikisource asked us to slow down; try again in a few minutes."
-                    ) from error
-                asked = str((error.headers or {}).get("Retry-After") or "")
-                self.wait(min(float(asked), LONGEST_WAIT) if asked.isdigit() else slow_down)
-            except (OSError, ValueError) as error:
-                raise ArchiveUnavailable(f"Wikisource did not answer: {error}") from error
-        raise AssertionError("unreachable")
+        return self.web.get_json(url)
 
     def search(self, query: str, limit: int = 3) -> list[str]:
         """The titles of the pages that best match `query`, best first."""

@@ -220,6 +220,13 @@ math-field::part(menu-toggle) { display: none; }
 .source-credit { margin-top: 0.4rem; font-size: 0.85rem; color: var(--muted); }
 .source-who { font-weight: 600; color: var(--ink); }
 .source-credit a { color: inherit; }
+/* A picture fits the card's width and most of a phone's screen, whole (decided 2026-12-16). */
+.picture { margin: 1rem 0; }
+.picture > a { display: block; }
+.picture img { display: block; width: 100%; max-width: 100%; height: auto; max-height: 60vh; object-fit: contain; background: var(--soft, #f6f4ee); border-radius: 6px; }
+.picture-credit { margin-top: 0.4rem; font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.picture-title { font-weight: 600; color: var(--ink); }
+.picture-credit a { color: inherit; white-space: nowrap; }
 .graph-svg { width: 100%; max-width: 30rem; height: auto; display: block; }
 .graph-svg .grid { stroke: var(--line); stroke-dasharray: 3 3; }
 .graph-svg .axis { stroke: var(--ink); stroke-width: 1.5; }

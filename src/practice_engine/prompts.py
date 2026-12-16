@@ -12,7 +12,7 @@ shape exactly, so the code never has to guess at a half-formed reply.
 How to read this file: see models.py.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from practice_engine.models import STEP_KINDS
 
@@ -31,7 +31,8 @@ How to answer each kind of step:
 
 For each step, put a line or two of working in "work" first, then the answer. Answer
 every step, even one you are unsure of. If a step cannot be answered from what is
-given, say so in "work" and give your best answer anyway.
+given, say so in "work" and give your best answer anyway. A problem with a picture
+has it shown with it: look at the picture to answer.
 """
 
 
@@ -100,6 +101,21 @@ RUBRIC = {
         "not only recall a fact or plug in numbers?"
     ),
 }
+# Asked as well about a problem built on a picture (decided 2026-12-16): the reviewer
+# sees the picture too, and what was read on it.
+PICTURE_RUBRIC = {
+    "picture_needed": (
+        "Does every step that uses the picture need it to answer, and does the text agree "
+        "with what the picture shows in every version: no number, label or detail that "
+        "differs from it, and nothing the picture shows given away in words or in its title?"
+    ),
+    # A student who cannot see the picture hears its alt text and its full description
+    # (review and real run, 2026-12-16).
+    "picture_alt": (
+        "Could a student who cannot see the picture, and hears only its alt text and its "
+        "full description (what_it_shows), answer every step that uses the picture?"
+    ),
+}
 
 REVIEW_SYSTEM = """You are a strict, experienced teacher reviewing one practice problem before any
 student sees it. The problem is made of steps; for each you see the question, the
@@ -118,17 +134,19 @@ Score the problem on each rubric question from 1 to 5:
 Be strict: a wrong answer, a second defensible answer, or a hint that gives the answer
 away is a 1 or 2. For every score under 4, write a note that says exactly what to
 change, naming the step. Leave a note empty when the score is 4 or 5.
+A problem built on a picture comes with the picture itself: look at it, and judge the
+problem against what it really shows.
 """
 
 
-def review_schema() -> dict:
-    """The reviewer's reply: a note, then a score, for each rubric item. The notes
-    come first, so the reviewer thinks before it scores."""
+def review_schema(items: Mapping[str, str] = RUBRIC) -> dict:
+    """The reviewer's reply: a note, then a score, for each rubric item (`items`, the
+    rubric by default). The notes come first, so the reviewer thinks before it scores."""
     return _strict_object(
         {
-            "notes": _strict_object({item: {"type": "string"} for item in RUBRIC}),
+            "notes": _strict_object({item: {"type": "string"} for item in items}),
             "scores": _strict_object(
-                {item: {"type": "integer", "enum": [1, 2, 3, 4, 5]} for item in RUBRIC}
+                {item: {"type": "integer", "enum": [1, 2, 3, 4, 5]} for item in items}
             ),
         }
     )
@@ -156,9 +174,12 @@ order, or typing a formula: an idea must work with those.
 """
 
 
-def ideas_schema(skills: list[str], sources: Sequence[str] = ()) -> dict:
+def ideas_schema(
+    skills: list[str], sources: Sequence[str] = (), pictures: Sequence[str] = ()
+) -> dict:
     """The brainstorm's reply: a list of ideas, each naming skills from `skills`, and,
-    when the course has sources, the id of the one it is built around ("" for none)."""
+    when the course has sources or pictures, the id of the one it is built around ("" for
+    none)."""
     idea = {
         "title": {"type": "string"},
         "setting": {"type": "string"},
@@ -169,6 +190,8 @@ def ideas_schema(skills: list[str], sources: Sequence[str] = ()) -> dict:
     }
     if sources:
         idea["source"] = {"type": "string", "enum": ["", *sources]}
+    if pictures:
+        idea["picture"] = {"type": "string", "enum": ["", *pictures]}
     return _strict_object({"ideas": {"type": "array", "items": _strict_object(idea)}})
 
 
@@ -229,6 +252,16 @@ House rules for every problem:
    for word, in double quotation marks. Each explanation quotes, word for word, the
    words the answer rests on. An order step orders causes and effects or stages of a
    change, not dates to remember.
+11. A problem built around a picture (a map, diagram, chart, painting, cartoon or
+   photo): the page shows it above the problem. Most steps can be answered only by
+   looking at it (its labels, numbers, places, shapes or message), so a solver who
+   never sees it must get most of them wrong. Never say in words what the picture
+   shows, and ask nothing its title (shown in the caption under it) answers. A student
+   who cannot see it hears its alt text and its full description, so ask only about
+   details those give. A number read off the picture stays as it is: it never changes between
+   versions, and no text states a number that differs from the picture. Such a number
+   step need not be part of a template, since the picture cannot change; a number the
+   text gives still changes, as in any problem.
 """
 
 FORMAT_GUIDE = """\
@@ -530,6 +563,83 @@ def excerpt_schema(skills: list[str]) -> dict:
             "last": {"type": "integer"},
             "start_at": {"type": "string"},
             "end_at": {"type": "string"},
+            "skills": {"type": "array", "items": {"type": "string", "enum": skills}},
+        }
+    )
+
+
+# Finding real pictures for a lesson (find_pictures.py, decided 2026-12-16). The AI says
+# whether a picture helps and what to search for, then looks at each picture found; the
+# title, author and licence always come from Wikimedia Commons.
+PICTURE_KINDS = ("map", "diagram", "chart", "painting", "cartoon", "photo", "none")
+
+PICTURE_PLAN_SYSTEM = """\
+You decide whether a real picture would help a student learn one lesson of a course:
+a map, a diagram, a chart, a painting, a political cartoon or a photo, shown beside a
+practice problem, so the student learns from the words and the picture together.
+
+Say yes only when reading the picture is part of the lesson's skills: finding places
+and borders on a map, naming the parts of a diagram, reading a trend on a chart,
+explaining a cartoon's message, or describing what a painting or photo of the time
+shows. Say no when a picture would only decorate the problem, or when the lesson is
+about working with words, numbers or symbols alone. Give your reason in one sentence.
+
+If yes: say the one main thing the picture must show ("needs"), in a few words and
+not a list of every detail, since a picture that shows part of the lesson well is
+still useful; its kind; and 2 or 3 short search phrases for Wikimedia Commons, the
+free picture library. Use plain words a file's name or description would use, such
+as "Join or Die cartoon 1754" or "leaf cross section diagram", with no search codes.
+If no: kind "none", needs "" and no searches.
+If the course already has pictures, find different ones.
+"""
+
+
+def picture_plan_schema() -> dict:
+    """Whether a picture helps the lesson and why, and if so its kind, what it must
+    show and what to search for."""
+    return _strict_object(
+        {
+            "helps": {"type": "boolean"},
+            "why": {"type": "string"},
+            "kind": {"type": "string", "enum": list(PICTURE_KINDS)},
+            "needs": {"type": "string"},
+            "searches": {"type": "array", "items": {"type": "string"}},
+        }
+    )
+
+
+PICTURE_LOOK_SYSTEM = """\
+You look at one picture found for a lesson's practice problems. Its file name and
+description come from the picture library and can be wrong: judge only what you see.
+
+"fits" is true if the picture clearly shows something a student practices in this
+lesson, so questions about it would teach the lesson, and it is clear enough to read
+on a phone screen (labels and numbers big enough, not a blur). It need not show every
+detail named: "skills" says which parts of the lesson it serves. Say why in one
+sentence.
+
+"shows": what the picture shows, then every label, number and caption you can read on
+it, copied exactly as written, each in double quotes. On a numbered or lettered
+diagram, say what each number or letter points to. Write "No words on it." if there
+are none. A student who cannot see the picture hears this as its full description.
+"alt": one or two plain sentences for a student who cannot see the picture: what it
+is, and the details a question could be about. Under 250 characters.
+"skills": the lesson's own skills (by id) a student practices by reading this picture.
+Where the lesson says some skills have no picture yet, say whether this one suits them.
+
+Answer "fits": false, with empty "shows" and "alt" and no skills, if it does not fit.
+"""
+
+
+def picture_look_schema(skills: list[str]) -> dict:
+    """What the AI saw in one picture: whether it fits and why, what it shows, its alt
+    text, and which of the lesson's own skills (`skills`) it suits."""
+    return _strict_object(
+        {
+            "fits": {"type": "boolean"},
+            "why": {"type": "string"},
+            "shows": {"type": "string"},
+            "alt": {"type": "string"},
             "skills": {"type": "array", "items": {"type": "string", "enum": skills}},
         }
     )

@@ -18,7 +18,12 @@ The requests:
   with a new variant each time it is opened, and `variant` says which; the page sends
   it back too, so each answer is checked against the numbers the student saw. An
   expression step lists the symbols the student may use, and a problem may carry a
-  graph for the page to draw.
+  graph for the page to draw. A problem built on a picture gives the picture's credit,
+  licence and alt text, and `src`, where the page loads the saved copy (never what an
+  AI saw in it, which could give answers away).
+- GET /api/pictures/{name}: a picture saved with the course, from the pictures folder
+  next to the course file (T7h6). Only a safe name that one of the course's pictures
+  uses is served, so no other file can be reached this way.
 - POST /api/start {nickname}: the student's mastery. (No problems are picked here: a
   pick is saved only when it is shown, so the record of picks stays true.)
 - POST /api/answer: check one try at one step, save it, and say what the page shows
@@ -67,15 +72,20 @@ from practice_engine import __version__
 from practice_engine.ai import AIClient, AIConfigError, client_from_env, read_env_file
 from practice_engine.checking import can_read, check_answer, why_unreadable
 from practice_engine.formulas import pretty, show_number, to_latex
+from practice_engine.generate import picture_saved
 from practice_engine.live import LiveWriter, load_generated
 from practice_engine.mastery import is_mastered
 from practice_engine.models import (
+    PICTURE_FILE,
+    PICTURE_MIMES,
     TEMPLATE_VARIANTS,
+    Picture,
     Step,
     StepAnswer,
     fill_problem,
     is_template,
     load_course,
+    picture_path,
     validate_course,
 )
 from practice_engine.selection import READY_MASTERY, Pick, next_problem, next_problems
@@ -160,18 +170,32 @@ def create_app(
     Stops with a ValueError if the course file has faults.
     """
     course = load_course(course_path)
+    # The course's folder: its saved pictures are in folder/pictures (decided 2026-12-16).
+    folder = Path(course_path).parent
     # Problems may still be on their way: written lesson by lesson, or live.
     faults = validate_course(course, growing=True)
     if faults:
         raise ValueError("The course file has faults:\n" + "\n".join(faults))
+    # A course problem on a picture whose saved copy is missing cannot be answered, so
+    # it is left out, as load_generated does for written ones (review, 2026-12-16).
+    kept = []
+    for problem in course.problems:
+        picture = next((p for p in course.pictures if p.id == problem.picture), None)
+        if picture is not None and not picture_saved(folder, picture):
+            print(f"Problem '{problem.id}' was left out: its picture's file is missing.")
+        else:
+            kept.append(problem)
+    course.problems = kept
     if generated_path is not None:
-        written, skipped = load_generated(course, generated_path)
+        written, skipped = load_generated(course, generated_path, folder)
         for line in skipped:
             print(f"Written problems: {line}")
         course.problems = [*course.problems, *written]
     now = clock or (lambda: datetime.now(UTC))
     skill_names = {skill.id: skill.name for skill in course.skills}
     sources = {source.id: source for source in course.sources}
+    pictures = {picture.id: picture for picture in course.pictures}
+    picture_files = {picture.file: picture for picture in course.pictures}
     problems = {problem.id: problem for problem in course.problems}
     live = None
     if ai is not None:
@@ -182,7 +206,7 @@ def create_app(
             ai,
             generated_path,
             on_new=lambda problem: problems.__setitem__(problem.id, problem),
-            **(live_options or {}),
+            **({"folder": folder} | (live_options or {})),
         )
     lessons = {lesson.id: lesson for unit in course.units for lesson in unit.lessons}
     # Lesson id -> the skills taught up to and including it, in curriculum order.
@@ -358,6 +382,7 @@ def create_app(
                 "points": problem.graph.points,
             }
         source = sources.get(problem.source) if problem.source else None
+        picture = pictures.get(problem.picture) if problem.picture else None
         return {
             "id": problem.id,
             "title": problem.title,
@@ -366,10 +391,28 @@ def create_app(
             "steps": steps,
             "graph": graph,
             "source": source.model_dump() if source is not None else None,
+            "picture": _picture_view(picture) if picture is not None else None,
             "variant": variant,
             "generated": problem.generated,
             "started_at": now().isoformat(),
         }
+
+    @app.get("/api/pictures/{name}")
+    def picture_file(name: str) -> FileResponse:
+        # The name is checked before anything on disk is touched, and the path is
+        # built from the course's own record, never from the request.
+        picture = picture_files.get(name) if PICTURE_FILE.fullmatch(name) else None
+        if picture is None:
+            raise HTTPException(404, "No such picture.")
+        path = picture_path(folder, picture)
+        if not path.is_file():
+            raise HTTPException(404, "No such picture.")
+        return FileResponse(
+            path,
+            media_type=PICTURE_MIMES[path.suffix.lstrip(".")],
+            # A saved picture never changes, so the browser may keep it for a day.
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     @app.post("/api/start")
     def start(request: StartRequest) -> dict:
@@ -511,6 +554,27 @@ def create_app(
         }
 
     return app
+
+
+def _picture_view(picture: Picture) -> dict:
+    """A picture for the page: what to show, its alt text, its full description (what
+    the AI that looked at it saw, every label and what each number points to), read out
+    only by screen readers, and its credit. Short alt text cannot carry a labelled
+    diagram, so a student who cannot see it needs the description (decided 2026-12-16)."""
+    return {
+        "title": picture.title,
+        "author": picture.author,
+        "date": picture.date,
+        "licence": picture.licence,
+        "licence_url": picture.licence_url,
+        "url": picture.url,
+        "credit": picture.credit,
+        "alt": picture.alt,
+        "description": picture.shows,
+        "width": picture.width,
+        "height": picture.height,
+        "src": f"/api/pictures/{picture.file}",
+    }
 
 
 def _shuffled(items: list[str]) -> list[str]:

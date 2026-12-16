@@ -35,10 +35,14 @@ from pathlib import Path
 
 from practice_engine.ai import AIClient, AIConfigError, AIUnavailable, BudgetExceeded
 from practice_engine.generate import (
+    MISSING_PICTURE,
     brainstorm,
     lesson_faults,
+    lesson_pictures,
     lesson_sources,
     make_problem,
+    picture_of,
+    picture_saved,
     source_of,
     taught_skills,
 )
@@ -68,10 +72,14 @@ def target_for(lesson: Lesson, state: MasteryState) -> tuple[str, int]:
     return skill, difficulty
 
 
-def load_generated(course: Course, path: str | Path) -> tuple[list[Problem], list[str]]:
+def load_generated(
+    course: Course, path: str | Path, folder: str | Path | None = None
+) -> tuple[list[Problem], list[str]]:
     """The problems written earlier and saved at `path`, each checked again against
-    the course and the house rules (the checks that need no AI call). Gives back the
-    sound ones, and one plain line per problem skipped. A missing file means none yet."""
+    the course and the house rules (the checks that need no AI call). With the course's
+    `folder`, a problem whose picture's saved copy is not there is skipped too. Gives
+    back the sound ones, and one plain line per problem skipped. A missing file means
+    none yet."""
     path = Path(path)
     if not path.is_file():
         return [], []
@@ -96,8 +104,11 @@ def load_generated(course: Course, path: str | Path) -> tuple[list[Problem], lis
             skipped.append(f"Saved problem '{problem.id}' fits no lesson of the course.")
             continue
         others = course.model_copy(update={"problems": course.problems + kept})
-        faults = lesson_faults(others, lesson, problem) + rule_faults(problem)
+        picture = picture_of(course, problem.picture)
+        faults = lesson_faults(others, lesson, problem) + rule_faults(problem, picture)
         faults += quote_faults(problem, source_of(course, problem.source))
+        if folder is not None and picture is not None and not picture_saved(folder, picture):
+            faults.append(MISSING_PICTURE)
         if faults:
             skipped.append(f"Saved problem '{problem.id}' was skipped: {faults[0]}")
             continue
@@ -169,7 +180,8 @@ class LiveWriter:
     is the file the written problems are kept in; the report goes next to it as
     report.jsonl. `run` starts a job (by default on one background thread, so problems
     are written one at a time; tests run each job right away). `on_new` is told about
-    each problem added, so the web server can serve it.
+    each problem added, so the web server can serve it. `folder` is the course's folder,
+    where its pictures are saved; without it, no problem is built on a picture.
     """
 
     def __init__(
@@ -180,8 +192,10 @@ class LiveWriter:
         run: Callable[[Callable[[], None]], object] | None = None,
         fresh_enough: int = FRESH_ENOUGH,
         on_new: Callable[[Problem], None] | None = None,
+        folder: str | Path | None = None,
     ) -> None:
         self.course = course
+        self.folder = Path(folder) if folder is not None else None
         self.ai = ai
         self.save_to = Path(save_to)
         self.report_to = self.save_to.with_name("report.jsonl")
@@ -217,8 +231,13 @@ class LiveWriter:
         student's mastery and the ids of the problems they have seen. Starts writing
         one problem ahead if the student is running low on fresh problems. Gives back
         whether a problem for them is being written now (started now, or already).
-        A lesson of a source-based course with no source yet gets nothing written."""
-        if self.course.source_based and not lesson_sources(self.course, lesson):
+        A lesson of a source-based course with no source or saved picture yet gets
+        nothing written."""
+        if (
+            self.course.source_based
+            and not lesson_sources(self.course, lesson)
+            and not lesson_pictures(self.course, lesson, self.folder, saved_only=True)
+        ):
             return False
         skill, difficulty = target_for(lesson, state)
         fresh = [
@@ -253,6 +272,7 @@ class LiveWriter:
                 focus=skill,
                 difficulty=difficulty,
                 avoid=[p.title for p in siblings],
+                folder=self.folder,
             )
             if not ideas:
                 self._note("The brainstorm gave no usable idea.")
@@ -261,7 +281,7 @@ class LiveWriter:
             idea = next((i for i in ideas if i.difficulty == difficulty), ideas[0])
             taken = {p.id for p in course.problems} | self._saved_ids()
             problem, report = make_problem(
-                self.ai, course, lesson, idea, taken, siblings, focus=skill
+                self.ai, course, lesson, idea, taken, siblings, focus=skill, folder=self.folder
             )
             self._append_report(lesson.id, skill, report.model_dump())
             if problem is None:

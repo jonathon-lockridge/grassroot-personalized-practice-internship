@@ -4,6 +4,8 @@ Every AI call in the project goes through `ask(role, system, user, schema)`: `sy
 says what the AI is for, `user` is the request, and `schema` describes the shape of
 JSON the reply must have. The reply comes back as that JSON. Keeping it this small
 means the rest of the code never knows which service is behind it (decided 2026-11-29).
+A call may also send pictures (`images=[(bytes, mime)]`), so the AI looks at the
+picture itself instead of trusting its file name (decided 2026-12-16).
 
 Two things answer `ask`:
 
@@ -19,22 +21,39 @@ How to read this file: see models.py. `Protocol` describes what a thing must be 
 to do, without saying how; anything with a matching `ask` and `spent_usd` will do.
 """
 
+import base64
 import json
 import math
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
 # What each AI call is for. The checks ("solve", "review") may use a different model
 # from the writing, so a second model checks the first one's work.
-ROLES = ("outline", "ideas", "choose", "write", "solve", "review", "sources", "excerpt")
+ROLES = (
+    "outline",
+    "ideas",
+    "choose",
+    "write",
+    "solve",
+    "review",
+    "sources",
+    "excerpt",
+    "picture_plan",  # does a picture help this lesson, and what to search for
+    "picture_look",  # sees one picture: does it fit, and what does it show
+)
 CHECK_ROLES = ("solve", "review")
 # Seconds to wait before each retry when the service is down or overloaded.
 RETRY_WAITS = (2, 4, 8)
 # The spending limit when GENERATE_BUDGET_USD is not set, in US dollars.
 DEFAULT_BUDGET_USD = 10.0
+# The kinds of picture the service can look at.
+IMAGE_MIMES = ("image/jpeg", "image/png", "image/gif", "image/webp")
+
+# A picture sent with a request: its bytes and its kind, like (b"...", "image/png").
+Image = tuple[bytes, str]
 
 
 class AIConfigError(RuntimeError):
@@ -49,29 +68,41 @@ class AIUnavailable(RuntimeError):
     """The AI service could not be reached or gave no usable reply, even after retries."""
 
 
+class AIRefused(AIUnavailable):
+    """The AI service refused this one request as it was sent (web error 400), such as
+    a picture it cannot read. Another request may still work (review, 2026-12-16)."""
+
+
 class AIClient(Protocol):
     """Anything that answers AI calls: OpenAIClient, or FakeAI in tests."""
 
     spent_usd: float
 
-    def ask(self, role: str, system: str, user: str, schema: dict) -> dict: ...
+    def ask(
+        self, role: str, system: str, user: str, schema: dict, *, images: Sequence[Image] = ()
+    ) -> dict: ...
 
 
 class FakeAI:
     """A scripted AI for tests. `replies` gives, for each role, either a list of
     replies (used up one per call) or a function that works out the reply from the
-    `user` text. `calls` records each (role, user) asked, in order, and `schemas`
-    the shape each call asked for."""
+    `user` text. `calls` records each (role, user) asked, in order, `schemas` the
+    shape each call asked for, and `images` the pictures each call sent (an empty list
+    when none)."""
 
     def __init__(self, replies: dict[str, list[dict] | Callable[[str], dict]]) -> None:
         self.replies = {role: r if callable(r) else list(r) for role, r in replies.items()}
         self.calls: list[tuple[str, str]] = []
         self.schemas: list[dict] = []
+        self.images: list[list[Image]] = []
         self.spent_usd = 0.0
 
-    def ask(self, role: str, system: str, user: str, schema: dict) -> dict:
+    def ask(
+        self, role: str, system: str, user: str, schema: dict, *, images: Sequence[Image] = ()
+    ) -> dict:
         self.calls.append((role, user))
         self.schemas.append(schema)
+        self.images.append(list(images))
         script = self.replies.get(role)
         if callable(script):
             return script(user)
@@ -104,9 +135,12 @@ class OpenAIClient:
         self._client: Any = None  # the library's own client, made on the first call
         self._sleep: Callable[[float], None] = time.sleep  # tests replace this
 
-    def ask(self, role: str, system: str, user: str, schema: dict) -> dict:
+    def ask(
+        self, role: str, system: str, user: str, schema: dict, *, images: Sequence[Image] = ()
+    ) -> dict:
         if role not in ROLES:
             raise ValueError(f"Unknown AI role '{role}'; the roles are {', '.join(ROLES)}.")
+        request = _with_images(user, images)
         if self.spent_usd >= self.budget_usd:
             raise BudgetExceeded(self._budget_sentence())
         import openai  # here, not at the top, so nothing needs the library until a real call
@@ -121,7 +155,7 @@ class OpenAIClient:
                 response = self._client.responses.create(
                     model=model,
                     instructions=system,
-                    input=user,
+                    input=request,
                     text={
                         "format": {
                             "type": "json_schema",
@@ -144,7 +178,8 @@ class OpenAIClient:
             except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError):
                 problem = "OpenAI could not be reached or was overloaded"
             except openai.APIStatusError as error:
-                raise AIUnavailable(
+                refused = AIRefused if error.status_code == 400 else AIUnavailable
+                raise refused(
                     f"OpenAI refused the request ({error.status_code}): {error.message}"
                 ) from error
             else:
@@ -174,6 +209,26 @@ class OpenAIClient:
             f"The spending budget of ${self.budget_usd:.2f} is used up "
             f"(${self.spent_usd:.2f} spent); raise GENERATE_BUDGET_USD to go on."
         )
+
+
+def _with_images(user: str, images: Sequence[Image]) -> str | list[dict]:
+    """What the service is sent: the text alone, or, with pictures, one message
+    holding the text and then each picture (as a data address, looked at in full
+    detail). A picture of a kind the service cannot read stops here, before anything
+    is spent."""
+    if not images:
+        return user
+    parts: list[dict] = [{"type": "input_text", "text": user}]
+    for data, mime in images:
+        if mime not in IMAGE_MIMES:
+            raise ValueError(
+                f"A picture of kind '{mime}' cannot be sent; send JPEG, PNG, GIF or WebP."
+            )
+        encoded = base64.b64encode(data).decode("ascii")
+        parts.append(
+            {"type": "input_image", "image_url": f"data:{mime};base64,{encoded}", "detail": "high"}
+        )
+    return [{"role": "user", "content": parts}]
 
 
 def client_from_env(env: Mapping[str, str] = os.environ) -> OpenAIClient:
