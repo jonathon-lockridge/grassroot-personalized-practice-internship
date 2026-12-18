@@ -185,6 +185,19 @@ def test_the_brainstorm_asks_for_some_ideas_on_the_lessons_pictures(tmp_path) ->
     assert "at least a third of the ideas" in ai.calls[0][1]
 
 
+def test_picture_steps_ask_for_reasoning_not_only_reading_a_label(tmp_path) -> None:
+    # In a real run (2026-12-17) a biology problem on an artery diagram was dropped:
+    # its steps only asked to read the labels, which the reviewer found too easy.
+    course = leaf_course()
+    ai = FakeAI({"ideas": [{"ideas": [idea_reply()]}]})
+
+    brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
+
+    assert "Reading is not finding a label" in ai.calls[0][1]
+    assert "Reading is not finding a label" in prompts.HOUSE_RULES
+    assert "only finding a label" in prompts.PICTURE_RUBRIC["picture_needed"]
+
+
 def test_the_chosen_set_keeps_an_idea_on_a_picture_when_there_is_one() -> None:
     course = leaf_course()
     pool = [

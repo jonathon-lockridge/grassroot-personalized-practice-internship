@@ -107,7 +107,9 @@ PICTURE_RUBRIC = {
     "picture_needed": (
         "Does every step that uses the picture need it to answer, and does the text agree "
         "with what the picture shows in every version: no number, label or detail that "
-        "differs from it, and nothing the picture shows given away in words or in its title?"
+        "differs from it, and nothing the picture shows given away in words or in its title? "
+        "Does each such step ask the student to reason from what the picture shows, not "
+        "only finding a label?"
     ),
     # A student who cannot see the picture hears its alt text and its full description
     # (review and real run, 2026-12-16).
@@ -257,7 +259,10 @@ House rules for every problem:
 11. A problem built around a picture (a map, diagram, chart, painting, cartoon or
    photo): the page shows it above the problem. Most steps can be answered only by
    looking at it (its labels, numbers, places, shapes or message), so a solver who
-   never sees it must get most of them wrong. Never say in words what the picture
+   never sees it must get most of them wrong. Reading is not finding a label: a step
+   asks what the picture shows or implies (a cause, an effect, a comparison, what would
+   happen in a new case), so the student reasons from it, and its wrong options are
+   readings a student could really make. Never say in words what the picture
    shows, and ask nothing its title (shown in the caption under it) answers. A student
    who cannot see it hears its alt text and its full description, so ask only about
    details those give. A number read off the picture stays as it is: it never changes between

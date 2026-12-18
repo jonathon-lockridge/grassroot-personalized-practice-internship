@@ -308,7 +308,10 @@ def brainstorm(
             "\nThese pictures were found for this lesson because reading them helps a"
             " student learn it. Build at least a third of the ideas around one of them:"
             ' name its id in "picture". Its steps then ask what can be read only from'
-            " the picture (its labels, numbers, places, shapes or message). An idea"
+            " the picture (its labels, numbers, places, shapes or message). Reading is"
+            " not finding a label: a step asks what the picture shows or implies (a cause,"
+            " an effect, a comparison, what would happen in a new case), so the student"
+            " reasons from it. An idea"
             " names a source or a picture, never both, and practices only the lesson"
             " skills its picture suits, where the picture names them."
         )
