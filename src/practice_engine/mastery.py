@@ -14,7 +14,7 @@ about what the student knew. A right first try made after reading a hint counts 
 half a right answer (decided 2026-11-20): the student did some of the work, but not
 alone. A wrong first try after a hint is an ordinary wrong answer.
 
-Five main helpers:
+Six main helpers:
 
 - new_mastery_state(course, nickname, starts): a new student's state, every skill at
   the starting value, or at its head start if `starts` gives one.
@@ -29,7 +29,7 @@ Five main helpers:
   and the same fixed numbers as skills (decided 2026-12-21).
 - head_start_for(course, nickname, other_answered, history): each skill's raised
   starting number in this course, from the student's abilities in other courses
-  (T11f). Off unless the server's HEAD_START setting is on.
+  (T11f). The server uses it only when its HEAD_START setting is on.
 
 And small shared ones, also used by selection.py and storage.py so the engine has
 one version of each:
@@ -44,7 +44,8 @@ one version of each:
 - step_table(course): a look-up table (problem id, step position) -> step, built once
   so a long history does not search the whole course for every answer.
 - skill_abilities(course) and head_start(course, abilities): the abilities each
-  skill's steps name, and the head start a set of ability numbers gives.
+  skill's steps name, and the head start a set of ability numbers gives (also used
+  by simulate.py's transfer test).
 
 Nothing here knows about algebra or physics, or which courses there are, and nothing
 here touches the web server or stored data.
