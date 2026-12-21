@@ -16,8 +16,8 @@ alone. A wrong first try after a hint is an ordinary wrong answer.
 
 Five main helpers:
 
-- new_mastery_state(course, nickname): a new student's state, every skill at the
-  starting value.
+- new_mastery_state(course, nickname, starts): a new student's state, every skill at
+  the starting value, or at its head start if `starts` gives one.
 - update_mastery(state, answer, course): the state after one step answer. It gives
   back a new state and leaves the one passed in as it was.
 - is_mastered(state, history, skill_id, course): True when a skill counts as
@@ -27,6 +27,9 @@ Five main helpers:
 - ability_mastery(nickname, answered): the student's number for each ability (PRD
   decision 19), from their answers in every course. Abilities use the same method
   and the same fixed numbers as skills (decided 2026-12-21).
+- head_start_for(course, nickname, other_answered, history): each skill's raised
+  starting number in this course, from the student's abilities in other courses
+  (T11f). Off unless the server's HEAD_START setting is on.
 
 And small shared ones, also used by selection.py and storage.py so the engine has
 one version of each:
@@ -40,13 +43,17 @@ one version of each:
 - find_step(course, problem_id, step_position): one step, or a plain ValueError.
 - step_table(course): a look-up table (problem id, step position) -> step, built once
   so a long history does not search the whole course for every answer.
+- skill_abilities(course) and head_start(course, abilities): the abilities each
+  skill's steps name, and the head start a set of ability numbers gives.
 
 Nothing here knows about algebra or physics, or which courses there are, and nothing
 here touches the web server or stored data.
 """
 
 import math
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Mapping
+from datetime import datetime
 from typing import NamedTuple
 
 from practice_engine.models import Course, MasteryState, Step, StepAnswer
@@ -99,13 +106,39 @@ MASTERED = 0.95
 # after a hint is left out of the streak: it neither adds to it nor breaks it.
 MASTERY_STREAK = 3
 
+# Head start (T11f, PRD decision 19). In a new course, a skill the student has not
+# tried yet may start a little above START_MASTERY when the abilities its steps name
+# are strong in the student's OTHER courses. Kept small on purpose: studies find that
+# skills carry over between subjects much less than people expect, because doing
+# them well depends on knowing the subject (near versus far transfer).
+# The share of how far the abilities are above START_MASTERY that is added to the
+# start: abilities at 0.9 give 0.1 + 0.15 x 0.8 = 0.22, which the cap below lowers.
+HEAD_START_SHARE = 0.15
+# The highest a head start can go. From 0.2, one right first try gives at most 0.54,
+# still under the 0.6 at which the page says "Almost there" (page.js, ALMOST), so a
+# student is never told they are almost there after a single step in a new course.
+# (0.3 would give 0.66.) From 0.2, a skill reaches MASTERED after 3 right number steps
+# instead of 4: about one step saved per skill. "Mastered" still needs the streak of
+# MASTERY_STREAK right first tries in this course. (decided 2026-12-21)
+HEAD_START_MAX = 0.2
 
-def new_mastery_state(course: Course, nickname: str) -> MasteryState:
-    """A new student's state: one entry per skill of the course, at START_MASTERY."""
+
+def new_mastery_state(
+    course: Course, nickname: str, starts: Mapping[str, float] | None = None
+) -> MasteryState:
+    """A new student's state: one entry per skill of the course, at START_MASTERY.
+
+    `starts` (head start, T11f) is skill id -> a raised starting number, for some
+    skills; those begin there instead, and the state keeps `starts` so a replay of
+    the answers (selection.py) begins from the same numbers. None or empty gives
+    exactly the usual state.
+    """
+    starts = dict(starts or {})
     return MasteryState(
         nickname=nickname,
         course_id=course.id,
-        mastery={skill.id: START_MASTERY for skill in course.skills},
+        mastery={skill.id: starts.get(skill.id, START_MASTERY) for skill in course.skills},
+        starts=starts,
     )
 
 
@@ -147,7 +180,12 @@ def update_mastery(state: MasteryState, answer: StepAnswer, course: Course) -> M
     # Copy the table, then change only this skill, so the state passed in stays as it was.
     mastery = dict(state.mastery)
     mastery[step.skill] = updated_number(before, step, answer)
-    return MasteryState(nickname=state.nickname, course_id=state.course_id, mastery=mastery)
+    return MasteryState(
+        nickname=state.nickname,
+        course_id=state.course_id,
+        mastery=mastery,
+        starts=dict(state.starts),  # the head start, if any, goes along unchanged
+    )
 
 
 def updated_number(before: float, step: Step, answer: StepAnswer) -> float:
@@ -263,6 +301,82 @@ def ability_mastery(
             updated_number(mastery, step, answer), first_tries + 1, courses
         )
     return numbers
+
+
+def skill_abilities(course: Course) -> dict[str, Counter]:
+    """Skill id -> how many of its steps name each ability (ability id -> count).
+
+    A skill whose steps name no ability gets an empty count. A template problem's
+    steps are counted unfilled: their ability is the same in every variant.
+    """
+    counts: dict[str, Counter] = {skill.id: Counter() for skill in course.skills}
+    for problem in course.problems:
+        for step in problem.steps:
+            if step.ability is not None and step.skill in counts:
+                counts[step.skill][step.ability] += 1
+    return counts
+
+
+def head_start(course: Course, abilities: Mapping[str, float]) -> dict[str, float]:
+    """Skill id -> its raised starting number, from the student's ability numbers.
+
+    `abilities` is ability id -> number (0 to 1), from other courses only. For each
+    skill: the average of its steps' ability numbers, each step counted once (an
+    ability not in `abilities` counts as START_MASTERY), then
+    start = START_MASTERY + HEAD_START_SHARE x (average - START_MASTERY), never above
+    HEAD_START_MAX. Only skills that rise are given back: weak abilities never lower
+    a start, and a skill whose steps name no ability gets none. (decided 2026-12-21)
+    """
+    starts = {}
+    for skill_id, counts in skill_abilities(course).items():
+        steps = sum(counts.values())
+        if steps == 0:
+            continue
+        # The average distance above START_MASTERY, so an unpracticed ability adds
+        # exactly 0 (no rounding left over from adding up many 0.1s).
+        above = sum(
+            n * (abilities.get(a, START_MASTERY) - START_MASTERY) for a, n in counts.items()
+        )
+        rise = HEAD_START_SHARE * max(0.0, above / steps)
+        if rise > 0:
+            starts[skill_id] = min(HEAD_START_MAX, START_MASTERY + rise)
+    return starts
+
+
+def head_start_for(
+    course: Course,
+    nickname: str,
+    other_answered: list[tuple[StepAnswer, Step, str]],
+    history: list[StepAnswer],
+) -> dict[str, float]:
+    """Skill id -> its raised starting number in `course`, for this student.
+
+    `other_answered` is their answers in the other courses, as (answer, step, course
+    id), the shape ability_mastery takes; anything from `course` itself is left out
+    here too, so practice in this course never raises its own starts. `history` is
+    their answers in this course. A skill they have not tried here uses every answer
+    from the other courses. A skill they have tried uses only the answers from before
+    their first try on it here: from then on, ordinary BKT moves it from the start it
+    had, and later practice elsewhere does not quietly change it. (decided 2026-12-21)
+    """
+    elsewhere = [item for item in other_answered if item[2] != course.id]
+    steps = step_table(course)
+    first_tried: dict[str, datetime] = {}  # skill id -> when it was first tried here
+    for answer in _oldest_first(history, lambda answer: answer.answered_at):
+        skill_id = _skill_in(steps, answer)
+        if answer.nickname == nickname and answer.attempt == 1 and skill_id is not None:
+            first_tried.setdefault(skill_id, answer.answered_at)
+    # Skills that share a cut-off time share one replay of the abilities.
+    by_cutoff: dict[datetime | None, list[str]] = {}
+    for skill in course.skills:
+        by_cutoff.setdefault(first_tried.get(skill.id), []).append(skill.id)
+    starts = {}
+    for cutoff, skill_ids in by_cutoff.items():
+        used = [item for item in elsewhere if cutoff is None or item[0].answered_at < cutoff]
+        numbers = ability_mastery(nickname, used)
+        raised = head_start(course, {a: n.mastery for a, n in numbers.items()})
+        starts.update({s: raised[s] for s in skill_ids if s in raised})
+    return starts
 
 
 def has_mastery_streak(first_tries: list[StepAnswer]) -> bool:

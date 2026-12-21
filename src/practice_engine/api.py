@@ -55,6 +55,11 @@ The requests:
   (`python -m practice_engine.reports`). It can still be opened, so a page already
   showing it keeps working, and answers already given to it still count.
 
+Head start (T11f): with HEAD_START=on in the settings, a skill the student has not
+tried in this course starts a little higher when the abilities its steps name are
+strong in their other courses. It is off unless turned on. The page still shows such
+a skill at the usual starting number until the student tries it here.
+
 Students go by nickname only. There is no sign-in: this is a local demo, so someone
 writing their own requests could reopen a problem to get fresh first tries. Plugging
 into Grassroot would add sign-in and server-side sessions (see PRD.md).
@@ -82,7 +87,7 @@ from practice_engine.courses import DATA, generated_file, load_every_course
 from practice_engine.formulas import pretty, show_number, to_latex
 from practice_engine.generate import picture_saved
 from practice_engine.live import LiveWriter, load_generated
-from practice_engine.mastery import ability_mastery, is_mastered
+from practice_engine.mastery import START_MASTERY, ability_mastery, head_start_for, is_mastered
 from practice_engine.models import (
     PICTURE_FILE,
     PICTURE_MIMES,
@@ -171,6 +176,7 @@ def create_app(
     live_options: dict | None = None,
     live_off_because: str = "No AI is set up (see .env.example).",
     data_folder: str | Path = DATA,
+    head_start: bool = False,
 ) -> FastAPI:
     """Build the web app for one course file and one saved file.
 
@@ -179,7 +185,8 @@ def create_app(
     again and added to the course. With `ai` too, new problems are written one ahead
     while students practice, and kept in that file (`live_options` go to LiveWriter).
     `data_folder` holds every course (data/<folder>/course.json), so the student's
-    abilities count their answers in the other courses too.
+    abilities count their answers in the other courses too. `head_start` turns on the
+    head start from those abilities (T11f); off, mastery is exactly as without it.
     Stops with a ValueError if the course file has faults.
     """
     course = load_course(course_path)
@@ -267,8 +274,18 @@ def create_app(
             problem = fill_problem(problem, variant)
         return problem.steps[position - 1]
 
+    def student_state(db, fixed: Course, nickname: str):
+        """The student's mastery in `fixed`. With head start on, skills begin from
+        the raised numbers their abilities in the other courses give (T11f)."""
+        if not head_start:
+            return load_mastery(db, fixed, nickname)
+        history = load_history(db, fixed, nickname)
+        answered = load_every_answer(db, others, nickname)
+        starts = head_start_for(fixed, nickname, answered, history)
+        return load_mastery(db, fixed, nickname, starts)
+
     def mastery_view(db, nickname: str) -> list[dict]:
-        state = load_mastery(db, course, nickname)
+        state = student_state(db, course, nickname)
         history = load_history(db, course, nickname)
         # Skills with at least one first try, so the page can tell "not started" apart.
         tried = {
@@ -282,7 +299,11 @@ def create_app(
             {
                 "id": skill.id,
                 "name": skill.name,
-                "mastery": round(state.mastery[skill.id], 4),
+                # A skill not tried here shows the usual start, head start or not:
+                # the page never claims what the student has not shown in this course.
+                "mastery": round(
+                    state.mastery[skill.id] if skill.id in tried else START_MASTERY, 4
+                ),
                 "mastered": is_mastered(state, history, skill.id, course),
                 "tried": skill.id in tried,
                 # Every skill it builds on is known well enough to start it now.
@@ -333,7 +354,7 @@ def create_app(
     def next_batch(db, nickname: str) -> list[dict]:
         moment = now()
         fixed = snapshot()
-        state = load_mastery(db, fixed, nickname)
+        state = student_state(db, fixed, nickname)
         history = load_history(db, fixed, nickname)
         held = reported_problems(db, fixed)
         picks = next_problems(fixed, state, history, moment, count=BATCH_SIZE, held=held)
@@ -463,7 +484,7 @@ def create_app(
         moment = now()
         fixed = snapshot()
         with closing(open_storage(db_path)) as db:
-            state = load_mastery(db, fixed, request.nickname)
+            state = student_state(db, fixed, request.nickname)
             history = load_history(db, fixed, request.nickname)
             held = reported_problems(db, fixed)
             pick = next_problem(fixed, state, history, moment, focus, taught, held)
@@ -694,11 +715,22 @@ def live_off_reason(settings: Mapping[str, str]) -> str | None:
     return None
 
 
+def head_start_on(settings: Mapping[str, str]) -> bool:
+    """Whether the head start (T11f) is on with these settings: only HEAD_START=on
+    turns it on. Off when missing or "off"; anything else is said in one line, and
+    it stays off, the safer choice. (decided 2026-12-21)"""
+    value = settings.get("HEAD_START", "off")
+    if value not in ("on", "off"):
+        print(f"HEAD_START is '{value}', not on or off, so the head start stays off.")
+    return value == "on"
+
+
 def _app_from_settings() -> FastAPI:
     """The app `uvicorn practice_engine.api:app` serves. Problems written earlier are
     kept in data/generated/<course folder>/problems.json. Live writing is on when the
     .env file has an OpenAI key (see .env.example) and LIVE_WRITING is not "off"; a
-    wrong setting is said in one sentence, and practice runs without it."""
+    wrong setting is said in one sentence, and practice runs without it. The head
+    start is on only with HEAD_START=on."""
     # The .env file's settings, with the shell's winning; os.environ is left as it is.
     settings = {**read_env_file(REPO / ".env"), **os.environ}
     course_path = Path(settings.get("PRACTICE_COURSE") or DEFAULT_COURSE)
@@ -717,6 +749,7 @@ def _app_from_settings() -> FastAPI:
         ai,
         generated,
         live_off_because=off_because or "",
+        head_start=head_start_on(settings),
     )
 
 
