@@ -10,7 +10,7 @@ I'm Jonathon Lockridge, a high-school student and product design intern at [Gras
 
 Result so far: on 50 simulated students, the engine got 38 to 43 to learn every skill within 600 steps, against 6 to 8 for a teacher's usual order. No real students have used it yet.
 
-Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. The page now has a course home, navigation that always works, and practice that is easy to follow (step T9). Now an AI writes the practice problems for the other lessons and for other subjects, behind automatic checks (step T7, three of its steps done).
+Status: the engine, saved student records, the simulated-student test and a practice page all work. On the page, a student reads a short lesson, then practices it one problem at a time. Lesson 3.2 Work is rewritten to AP level: each problem changes its numbers and setting every time, some steps ask me to derive a formula, and one has a graph to read. I tried it and fixed what I found: formulas are typed in a math box like Desmos, every step explains why its answer is right, and each problem states its assumptions and goal. The page now has a course home, navigation that always works, and practice that is easy to follow (step T9). An AI writes the practice problems for the other lessons and for other subjects, behind automatic checks (step T7). After my mentor said my skills felt like topics, not abilities (17 Dec, [his advice](docs/leeland-advice-2026-12-17.md)), every step also names an ability that carries across courses, like "read a graph" or "make an inference from a text", and the course home shows a student's abilities from every course (step T11).
 
 ## The idea
 
@@ -25,6 +25,10 @@ The engine knows nothing about physics. A course is a data file of skills, probl
 - **Practice follows the lesson.** After a lesson, practice is mostly on that lesson's skills, one problem at a time, with a follow-up first after a miss and a review from an earlier lesson about 1 problem in 4. Lessons follow the College Board's units and topics.
 - **AP-level problems, never the same one twice.** Problems are templates whose numbers and setting change each time, with "derive an expression" steps and graphs like AP questions. I'm piloting this on 3.2 Work.
 - **The engine is real, the rest is a mock that grows.** On my mentor's suggestion, the practice page sits inside a minimal mock of Grassroot, close to what students learn in class. After my 2026-12-03 meeting, the mock is being built out so a student can find their way without help.
+
+## Skills and abilities
+
+Each step practices two things. Its skill is what the student needs to know in this course, like "work by a constant force". Its ability is what the student is doing, like "pick the idea that fits", "read a graph" or "make an inference from a text". Every course shares one list of 13 abilities ([data/abilities.json](data/abilities.json)), grouped like the College Board's practices that run across its courses. So an ability a student builds in physics follows them to history or biology. Studies find that skills carry over between subjects less than people expect, so abilities sit beside the course skills and don't replace them.
 
 ## An example
 
@@ -109,7 +113,9 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | `src/practice_engine/models.py` | What a course looks like, and a checker that lists every fault in a course file in plain English |
 | `src/practice_engine/checking.py` | Right or wrong for one step |
 | `src/practice_engine/formulas.py` | Reads and compares formulas safely (no code is ever run from text) |
-| `src/practice_engine/mastery.py` | The mastery estimate (Bayesian Knowledge Tracing) |
+| `src/practice_engine/mastery.py` | The mastery estimate (Bayesian Knowledge Tracing), for skills and for abilities |
+| `src/practice_engine/abilities.py` | The shared list of abilities that carry across courses (T11) |
+| `src/practice_engine/courses.py` | Reads every course in `data/`, so a student's abilities count answers from all of them (T11d) |
 | `src/practice_engine/selection.py` | The next-problem rules and their reasons |
 | `src/practice_engine/storage.py` | Saved students, answers, picks and reported problems (SQLite) |
 | `src/practice_engine/reports.py` | Lists students' reports of a problem, and puts a checked problem back (T7i) |
@@ -126,6 +132,7 @@ A second test uses simpler, BKT-like students: each one follows the same kind of
 | `src/practice_engine/live.py` | Writes the next problem one ahead while a student practices (T7g) |
 | `src/practice_engine/api.py` | A small web server (FastAPI) that connects the practice page to the engine |
 | `src/practice_engine/page/` | The practice page, inside a minimal mock of Grassroot |
+| `data/abilities.json` | The abilities every course shares (draft, 13) |
 | `data/ap-physics-c-energy-momentum/` | The physics course and its sources |
 | `data/ap-us-history-period-3/` | Nine real primary sources for AP US History, 1754 to 1800, copied word for word from the Avalon Project |
 | `tests/` | The automated tests, one file per part |
@@ -146,6 +153,7 @@ source .venv/bin/activate                     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 pytest -q                                     # run the tests
 python -m practice_engine.simulate --seed 1   # the simulated-student comparison, about 7 seconds
+python -m practice_engine.simulate --seed 1 --types all   # every kind of student (T10), about 40 seconds
 uvicorn practice_engine.api:app --reload      # the practice page; open http://127.0.0.1:8000
 python -m practice_engine.reports             # problems students reported; --clear ID puts one back
 ```
@@ -164,7 +172,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
 
 ## Roadmap
 
-- T7, AI-written practice problems (now, eight of eleven steps done, and most of T7h): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. For a new subject it drafts a minimal outline first; history problems are built around real sources. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
+- T7, AI-written practice problems (paused for T11, eight of eleven steps done, and most of T7h): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. For a new subject it drafts a minimal outline first; history problems are built around real sources. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
 
   Real runs so far (each problem gets up to 3 tries before it is dropped):
 
@@ -174,7 +182,8 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
   | AP US History (lessons 3.3, 3.4, 3.7, 3.8–3.9, 3.10) | 9 of 33 | $2.31, plus $0.03 for the outline |
 
   Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. That showed every lesson needs sources of its own, so the engine now finds them itself for any subject, from the free Wikisource library (T7h5). On a subject it had never seen (the Industrial Revolution in Britain), it found its own sources and 4 of 4 problems passed, for $0.35. Pictures work the same way (T7h6): for a lesson where a picture helps, the engine finds a real one on Wikimedia Commons with a free licence, the AI looks at it before it is kept, and the page shows it with its credit. First runs found pictures for 9 of 17 lessons on two new subjects (biology and the First World War), and the first problem built on a picture passed, on a 1912 political cartoon.
-- T10, simulated students with different learning types (fast, slow, forgetful, guessing), each tested like T6.
+- T11, abilities that carry across courses (now): every step names one, a student's abilities count answers from every course, and next the simulation tests whether a small head start from another course helps.
+- T10 is done: with realistic students, the engine gets at least as many students to learn every skill as the other orders for fast, slow, forgetful, guessing and impatient students, and keeps the most impatient ones from quitting. It knows less early on for fast learners and guessers, and T13 tests fixes for those.
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 
 ## Design decisions
