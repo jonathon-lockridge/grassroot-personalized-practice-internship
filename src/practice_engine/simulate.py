@@ -1,4 +1,4 @@
-"""Does the engine's order help students learn faster? (step T6)
+"""Does the engine's order help students learn faster? (steps T6 and T10)
 
 Simulated students, run by the computer, practice a real course. Each one has a
 hidden true knowledge of every skill. The engine never sees it. It sees only the
@@ -19,6 +19,14 @@ own model would flatter it (research report, change 8):
 - Learning-curve: a different model. The chance of a right answer grows a little
   with each step practiced, more slowly when a prerequisite is not known, and fades
   a little every day the skill is left alone.
+
+Step T10 adds kinds of student on top of these two (my mentor, 2026-12-03 and
+2026-12-17): fast learners, slow learners, quick forgetters, guessers, and
+impatient students who quit for good after a run of wrong first tries. Each kind is
+the usual student with a few numbers changed (a "profile"), on both models. They
+are printed only when asked for:
+
+    python -m practice_engine.simulate --types all
 
 For each order the report says how many steps it took until every skill was truly
 known, when each skill was first known, how much students truly knew after 100,
@@ -45,6 +53,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -72,6 +81,10 @@ STEP_SECONDS = 60
 TRULY_KNOWN = 0.9
 # The number of first problems in which "new skills started" is counted.
 NEW_SKILL_WINDOW = 30
+# For impatient students: a quit within this many steps counts as quitting early.
+EARLY_QUIT_STEPS = 20
+# The most students of each kind, so the usual two kinds' seeds stay apart (see _seeds).
+MAX_STUDENTS = 10_000
 # Added to a student's seed to seed the random order, so the problems it draws are
 # not tied to the student's hidden numbers or answers.
 RANDOM_ORDER_SEED_OFFSET = 1_000_000
@@ -102,6 +115,59 @@ CURVE_FORGET_PER_DAY = 0.1
 CURVE_PREREQUISITE_PENALTY = 1.0
 
 
+@dataclass(frozen=True)
+class StudentProfile:
+    """The numbers that make one kind of student, as ranges each student draws from.
+    The usual student uses the numbers above. (decided 2026-12-21)"""
+
+    bkt_learn: tuple[float, float] = BKT_LEARN
+    curve_learn: tuple[float, float] = CURVE_LEARN
+    guess: tuple[float, float] = GUESS
+    slip: tuple[float, float] = SLIP
+    curve_forget_per_day: float = CURVE_FORGET_PER_DAY
+    # The chance, per day, that a BKT-like student forgets each skill they know. The
+    # usual BKT-like student never forgets (the engine's own model has no forgetting).
+    bkt_forget_per_day: float = 0.0
+    # Wrong first tries in a row, in one day, after which the student quits for good.
+    # None: the student never quits.
+    patience: int | None = None
+
+    def __post_init__(self):
+        # A right answer's chance is guess + (1 - guess - slip) * knowledge, which only
+        # makes sense while guess and slip add up to less than 1.
+        if self.guess[1] + self.slip[1] >= 1:
+            raise ValueError("guess and slip must add up to less than 1")
+        if self.patience is not None and self.patience < 1:
+            raise ValueError("patience must be at least 1 wrong answer")
+
+
+# The usual student, as in step T6.
+DEFAULT_PROFILE = StudentProfile()
+
+# The kinds of student for step T10. Each number was set once, before the first run,
+# and was not changed afterwards to help the engine win. (decided 2026-12-21)
+
+# Twice the usual learning per step.
+FAST_LEARNERS = StudentProfile(bkt_learn=(0.2, 0.6), curve_learn=(1.0, 2.0))
+# Half the usual learning per step.
+SLOW_LEARNERS = StudentProfile(bkt_learn=(0.05, 0.15), curve_learn=(0.25, 0.5))
+# Three times the usual fading for a learning-curve student: a skill at knowledge
+# 0.95 drops below 0.9 after about 3 days alone, instead of about 8. A BKT-like
+# student forgets each known skill with a chance of about 1 in 10 a day.
+QUICK_FORGETTERS = StudentProfile(curve_forget_per_day=0.3, bkt_forget_per_day=0.1)
+# Right without knowing far more often, and wrong while knowing more often. The
+# engine assumes a guess of 0.2 to 0.3 and a slip of 0.15 (mastery.py), so these
+# students can look "mastered" by luck. That mismatch is the point of this kind.
+GUESSERS = StudentProfile(guess=(0.3, 0.5), slip=(0.15, 0.3))
+# Usual learning, but they quit for good after 6 wrong first tries in a row in one
+# day. A physics problem has about 5 steps (3 to 8), so 6 misses in a row is a whole
+# problem wrong and then some. The run of misses starts again at a right answer and
+# at each new day: frustration builds within one sitting. They quit for good, not
+# for the day, because my mentor's worry is students who stop using the product; and
+# the report counts steps, not days, so a student back tomorrow would barely show.
+IMPATIENT = StudentProfile(patience=6)
+
+
 # The students. Each kind has the same four methods:
 # answer(step, now) -> right or wrong (and learns from the step), knowledge_at(now)
 # -> skill id -> hidden knowledge, knowledge() -> the same at the latest time seen,
@@ -111,7 +177,8 @@ CURVE_PREREQUISITE_PENALTY = 1.0
 class _Student:
     """What every simulated student shares."""
 
-    def __init__(self, course: Course):
+    def __init__(self, course: Course, patience: int | None = None):
+        self.patience = patience  # misses in a row before quitting; None: never quits
         self._skills = [skill.id for skill in course.skills]
         self._prerequisites = {skill.id: skill.prerequisites for skill in course.skills}
         self._clock: datetime | None = None  # the latest time the student answered
@@ -129,15 +196,22 @@ class _Student:
 class BktStudent(_Student):
     """Knows each skill or does not, and may learn it on each step practiced."""
 
-    def __init__(self, course: Course, rng: np.random.Generator):
-        super().__init__(course)
+    def __init__(
+        self, course: Course, rng: np.random.Generator, profile: StudentProfile = DEFAULT_PROFILE
+    ):
+        super().__init__(course, profile.patience)
         self._rng = rng
-        self._learn = rng.uniform(*BKT_LEARN)  # `*` passes the two ends of the range
-        self._guess = rng.uniform(*GUESS)
-        self._slip = rng.uniform(*SLIP)
+        self._forget = profile.bkt_forget_per_day
+        # The same draws in the same order for every profile, so the usual student
+        # draws exactly the numbers they drew before step T10.
+        self._learn = rng.uniform(*profile.bkt_learn)  # `*` passes the two ends of the range
+        self._guess = rng.uniform(*profile.guess)
+        self._slip = rng.uniform(*profile.slip)
         self._known = {skill_id: rng.random() < BKT_START_KNOWN for skill_id in self._skills}
+        self._forgot_until: datetime | None = None  # forgetting is worked out up to here
 
     def answer(self, step: Step, now: datetime) -> bool:
+        self._catch_up(now)
         self._clock = now
         knows = self._known[step.skill]
         right = self._rng.random() < (1 - self._slip if knows else self._guess)
@@ -147,18 +221,45 @@ class BktStudent(_Student):
         return right
 
     def knowledge_at(self, now: datetime | None) -> dict[str, float]:
+        # A student who forgets first forgets whatever they would have by `now`, so
+        # asking before the day's first answer already sees last night's forgetting.
+        self._catch_up(now)
         return {skill_id: 1.0 if known else 0.0 for skill_id, known in self._known.items()}
+
+    def _catch_up(self, now: datetime | None) -> None:
+        """Each known skill may have been forgotten since the time forgetting was last
+        worked out: with a chance of 1 - (1 - f) ** days, where f is the chance for one
+        day. What is forgotten is drawn once and kept, so time only moves forward.
+        Only for a student who forgets, so the usual student draws no extra numbers.
+        (decided 2026-12-21)"""
+        if self._forget == 0 or now is None:
+            return
+        if self._forgot_until is None:  # the first time: nothing to forget yet
+            self._forgot_until = now
+            return
+        if now <= self._forgot_until:
+            return
+        days = (now - self._forgot_until) / timedelta(days=1)
+        chance = 1 - (1 - self._forget) ** days
+        draws = self._rng.random(len(self._skills))  # one number per skill
+        for skill_id, draw in zip(self._skills, draws, strict=True):
+            if self._known[skill_id] and draw < chance:
+                self._known[skill_id] = False
+        self._forgot_until = now
 
 
 class CurveStudent(_Student):
     """Gets a little better with each step, slower without the basics, and forgets."""
 
-    def __init__(self, course: Course, rng: np.random.Generator):
-        super().__init__(course)
+    def __init__(
+        self, course: Course, rng: np.random.Generator, profile: StudentProfile = DEFAULT_PROFILE
+    ):
+        super().__init__(course, profile.patience)
         self._rng = rng
-        self._learn = rng.uniform(*CURVE_LEARN)
-        self._guess = rng.uniform(*GUESS)
-        self._slip = rng.uniform(*SLIP)
+        self._forget = profile.curve_forget_per_day
+        self._learn = rng.uniform(*profile.curve_learn)
+        self._guess = rng.uniform(*profile.guess)
+        self._slip = rng.uniform(*profile.slip)
         self._strength = {skill_id: CURVE_START for skill_id in self._skills}
         self._last_practiced: dict[str, datetime] = {}
 
@@ -185,15 +286,15 @@ class CurveStudent(_Student):
         if now is None or last is None:
             return strength
         days = max(0.0, (now - last) / timedelta(days=1))
-        return max(CURVE_START, strength - CURVE_FORGET_PER_DAY * days)
+        return max(CURVE_START, strength - self._forget * days)
 
 
 class ScriptedStudent(_Student):
     """Not random: always right, except always wrong on the skills in `wrong_skills`.
     Used for the fixed scenarios."""
 
-    def __init__(self, course: Course, wrong_skills: set[str]):
-        super().__init__(course)
+    def __init__(self, course: Course, wrong_skills: set[str], patience: int | None = None):
+        super().__init__(course, patience)
         self._wrong = set(wrong_skills)
 
     def answer(self, step: Step, now: datetime) -> bool:
@@ -206,6 +307,30 @@ class ScriptedStudent(_Student):
 
 # The two random kinds of student, by the name the report shows.
 STUDENT_TYPES = {"BKT-like": BktStudent, "Learning-curve": CurveStudent}
+
+# Every kind for step T10: the two usual kinds first (so their seeds stay the same),
+# then each profile on both models. The names are drafts for me to review.
+# Each name reads well with "students" after it, as the report prints it.
+PROFILES = {
+    "fast-learning": FAST_LEARNERS,
+    "slow-learning": SLOW_LEARNERS,
+    "quick-forgetting": QUICK_FORGETTERS,
+    "guessing": GUESSERS,
+    "impatient": IMPATIENT,
+}
+
+
+def _every_kind() -> dict[str, Callable[..., _Student]]:
+    """The kind name -> a maker of that kind of student, given (course, rng)."""
+    kinds: dict[str, Callable[..., _Student]] = dict(STUDENT_TYPES)
+    for name, profile in PROFILES.items():
+        for model, make_student in STUDENT_TYPES.items():
+            # `partial` makes a student maker with this profile already filled in.
+            kinds[f"{model}, {name}"] = partial(make_student, profile=profile)
+    return kinds
+
+
+ALL_STUDENT_TYPES = _every_kind()
 
 
 def _logistic(strength: float) -> float:
@@ -231,7 +356,7 @@ def engine_policy(
     return [pick.problem_id for pick in picks]
 
 
-def make_random_policy(seed: int) -> Policy:
+def make_random_policy(seed: int | tuple[int, ...]) -> Policy:
     """A policy that draws BATCH_SIZE different problems at random each time. The same
     seed gives the same draws."""
     rng = np.random.default_rng(seed)
@@ -324,6 +449,10 @@ class RunResult:
     batches: list[list[str]] = field(default_factory=list)  # each batch's problem ids
     repeats: int = 0  # picks of a problem done within the last REPEAT_HOURS
     rule_breaks: list[str] = field(default_factory=list)
+    # The student's patience (None: never quits), and the steps answered when they
+    # quit for good (None: they did not quit).
+    patience: int | None = None
+    quit_at_step: int | None = None
 
 
 def run_student(
@@ -336,14 +465,15 @@ def run_student(
 ) -> RunResult:
     """Let `student` practice `course` in the order `policy` gives, until `max_steps`
     steps are answered (a problem already begun is finished) or `max_batches` batches
-    are done. Only first tries, never a hint."""
-    result = RunResult()
+    are done, or until the student quits. Only first tries, never a hint."""
+    result = RunResult(patience=student.patience)
     state = new_mastery_state(course, "sim")
     history: list[StepAnswer] = []
     problems = {problem.id: problem for problem in course.problems}
     general = general_skills(course)
     last_done: dict[str, datetime] = {}  # problem id -> when it was last done
     now, problems_today, day = start, 0, 0
+    misses_in_a_row = 0  # wrong first tries in a row today
 
     def all_known() -> bool:
         # Also notes each skill the first time it is known.
@@ -355,7 +485,7 @@ def run_student(
 
     if all_known():
         result.steps_to_all_known = 0
-    while result.steps_done < max_steps:
+    while result.steps_done < max_steps and result.quit_at_step is None:
         if max_batches is not None and len(result.batches) >= max_batches:
             break
         try:
@@ -397,17 +527,37 @@ def run_student(
                 if all_known() and result.steps_to_all_known is None:
                     result.steps_to_all_known = result.steps_done
                 if result.steps_done in CHECKPOINTS:
-                    knowledge = student.knowledge_at(now)
-                    average = sum(knowledge.values()) / len(knowledge)
-                    result.knowledge_at_checkpoint[result.steps_done] = average
+                    result.knowledge_at_checkpoint[result.steps_done] = _average(student, now)
+                misses_in_a_row = 0 if answer.correct else misses_in_a_row + 1
+                if student.patience is not None and misses_in_a_row >= student.patience:
+                    _quit(result, student, now, max_steps)
+                    break  # they leave in the middle of the problem
+            if result.quit_at_step is not None:
+                break
             last_done[problem_id] = now
             problems_today += 1
             if problems_today == PROBLEMS_PER_DAY:  # done for today: start the next day
-                problems_today, day = 0, day + 1
+                problems_today, day, misses_in_a_row = 0, day + 1, 0
                 now = start + timedelta(days=day)
-    end = student.knowledge_at(now)
-    result.knowledge_at_end = sum(end.values()) / len(end)
+    result.knowledge_at_end = _average(student, now)
     return result
+
+
+def _average(student: _Student, now: datetime) -> float:
+    """The student's average true knowledge over every skill at `now`."""
+    knowledge = student.knowledge_at(now)
+    return sum(knowledge.values()) / len(knowledge)
+
+
+def _quit(result: RunResult, student: _Student, now: datetime, max_steps: float) -> None:
+    """The student quits for good now. They practice no more, so every checkpoint they
+    did not reach keeps the knowledge they have now. Otherwise "Known @N" would average
+    only the students who stayed, and flatter an order that drives weak students away.
+    (decided 2026-12-21)"""
+    result.quit_at_step = result.steps_done
+    for steps in CHECKPOINTS:
+        if steps <= max_steps:
+            result.knowledge_at_checkpoint.setdefault(steps, _average(student, now))
 
 
 # Comparing the orders over many students.
@@ -416,19 +566,26 @@ ORDERS = ("Engine", "Random", "Expert")
 
 
 def compare(
-    course: Course, students: int, seed: int, max_steps: int, start: datetime | None = None
+    course: Course,
+    students: int,
+    seed: int,
+    max_steps: int,
+    start: datetime | None = None,
+    types: dict[str, Callable[..., _Student]] | None = None,
 ) -> dict[tuple[str, str], list[RunResult]]:
     """Run `students` students of each kind with each order. The same student (the
     same seed) is used for all three orders. Gives back (student kind, order) ->
-    one result per student."""
+    one result per student. `types` is kind name -> student maker; the usual two
+    kinds (STUDENT_TYPES) if not given."""
     start = start or DEFAULT_START
+    types = STUDENT_TYPES if types is None else types
     results: dict[tuple[str, str], list[RunResult]] = {}
-    for kind_number, (kind, make_student) in enumerate(STUDENT_TYPES.items()):
+    for kind_number, (kind, make_student) in enumerate(types.items()):
         for number in range(students):
-            student_seed = seed * 100_000 + kind_number * 10_000 + number
+            student_seed, order_seed = _seeds(seed, kind_number, number)
             policies = {
                 "Engine": engine_policy,
-                "Random": make_random_policy(student_seed + RANDOM_ORDER_SEED_OFFSET),
+                "Random": make_random_policy(order_seed),
                 "Expert": expert_policy,
             }
             for order in ORDERS:
@@ -436,6 +593,20 @@ def compare(
                 run = run_student(course, student, policies[order], max_steps, start)
                 results.setdefault((kind, order), []).append(run)
     return results
+
+
+def _seeds(seed: int, kind_number: int, number: int) -> tuple[int | tuple, int | tuple]:
+    """The seed for one student and the seed for their random order. The usual two
+    kinds keep the seeds they had in step T6, so their numbers do not move. Every
+    other kind is seeded with (seed, kind number, student number) together, so no two
+    students share random numbers, even across runs with nearby seeds. With one
+    number, a 12th kind would have reached into the next seed's students.
+    (decided 2026-12-21)"""
+    if kind_number < len(STUDENT_TYPES):
+        student_seed = seed * 100_000 + kind_number * 10_000 + number
+        return student_seed, student_seed + RANDOM_ORDER_SEED_OFFSET
+    # The extra 1 marks the random order's seed, apart from the student's own.
+    return (seed, kind_number, number), (seed, kind_number, number, 1)
 
 
 def format_report(course: Course, results: dict[tuple[str, str], list[RunResult]]) -> str:
@@ -452,9 +623,8 @@ def format_report(course: Course, results: dict[tuple[str, str], list[RunResult]
             f"{checkpoint_heads}{'Over-practice':>15}"
         )
         for order in ORDERS:
-            finished = [r.steps_to_all_known for r in runs[order]]
-            done = sum(1 for steps in finished if steps is not None)
-            median = _median_steps(finished)
+            done = _finished(runs[order])
+            median = _median_steps([r.steps_to_all_known for r in runs[order]])
             known = "".join(f"{_checkpoint(runs[order], steps):>12}" for steps in CHECKPOINTS)
             counted = sum(r.counted_steps for r in runs[order])
             over = sum(r.over_practice for r in runs[order]) / counted if counted else 0
@@ -465,6 +635,8 @@ def format_report(course: Course, results: dict[tuple[str, str], list[RunResult]
                 f"  Engine vs {other}: fewer steps for {fewer} students, the same for "
                 f"{tied}, more for {more}, neither finished for {neither}."
             )
+        if any(r.patience is not None for order in ORDERS for r in runs[order]):
+            lines.extend(_quit_lines(runs, count))
         lines.append("")
         lines.append(f"  Checks on each order's batches ({kind} students)")
         lines.append(
@@ -491,10 +663,72 @@ def format_report(course: Course, results: dict[tuple[str, str], list[RunResult]
     return "\n".join(lines)
 
 
-def _checkpoint(runs: list[RunResult], steps: int) -> str:
-    """The average true knowledge after `steps` steps, over the runs that got that far."""
+def _quit_lines(runs: dict[str, list[RunResult]], count: int) -> list[str]:
+    """One line per order: how many students quit, and how far they got first."""
+    lines = []
+    for order in ORDERS:
+        quits = [r.quit_at_step for r in runs[order] if r.quit_at_step is not None]
+        early = sum(1 for steps in quits if steps <= EARLY_QUIT_STEPS)
+        median = _median_steps(quits) if quits else "-"
+        lines.append(
+            f"  Quit: {order:<7}{len(quits)} of {count}, median steps before quitting "
+            f"{median}, {early} within the first {EARLY_QUIT_STEPS} steps."
+        )
+    return lines
+
+
+def format_summary(results: dict[tuple[str, str], list[RunResult]]) -> str:
+    """For each kind of student: does the engine beat Random and Expert on how many
+    finished and on knowledge at each checkpoint? A tie is not a win. Knowledge is
+    compared as printed, to 2 decimals."""
+    lines = ["Summary: does the engine beat Random and Expert? (a tie is not a win)"]
+    kinds = list(dict.fromkeys(kind for kind, _ in results))
+    for kind in kinds:
+        lines.append(f"  {kind} students")
+        lines.append(
+            f"    {'Measure':<12}{'Engine':>8}{'Random':>8}{'Expert':>8}"
+            f"{'Beats Random':>14}{'Beats Expert':>14}"
+        )
+        finished = {order: _finished(results[(kind, order)]) for order in ORDERS}
+        lines.append(_summary_line("Finished", finished, "{:.0f}"))
+        for steps in CHECKPOINTS:
+            known = {order: _mean_checkpoint(results[(kind, order)], steps) for order in ORDERS}
+            known = {order: None if v is None else round(v, 2) for order, v in known.items()}
+            lines.append(_summary_line(f"Known @{steps}", known, "{:.2f}"))
+    return "\n".join(lines)
+
+
+def _summary_line(measure: str, values: dict[str, float | None], form: str) -> str:
+    """One row of the summary: each order's value, then whether the engine beats the
+    other two ("yes", "no" or "tie"; "-" when there is nothing to compare)."""
+    shown = "".join(f"{'-' if values[o] is None else form.format(values[o]):>8}" for o in ORDERS)
+    verdicts = "".join(f"{_beats(values['Engine'], values[other]):>14}" for other in ORDERS[1:])
+    return f"    {measure:<12}{shown}{verdicts}"
+
+
+def _beats(engine: float | None, other: float | None) -> str:
+    """Whether the engine's number is higher than the other order's."""
+    if engine is None or other is None:
+        return "-"
+    return "tie" if engine == other else "yes" if engine > other else "no"
+
+
+def _finished(runs: list[RunResult]) -> int:
+    """How many students came to know every skill at once."""
+    return sum(1 for r in runs if r.steps_to_all_known is not None)
+
+
+def _mean_checkpoint(runs: list[RunResult], steps: int) -> float | None:
+    """The average true knowledge after `steps` steps, over the runs that got that far
+    (a student who quit counts with what they knew when they quit). None if none did."""
     values = [r.knowledge_at_checkpoint[steps] for r in runs if steps in r.knowledge_at_checkpoint]
-    return f"{np.mean(values):.2f}" if values else "-"
+    return float(np.mean(values)) if values else None
+
+
+def _checkpoint(runs: list[RunResult], steps: int) -> str:
+    """The average true knowledge after `steps` steps, as printed in the report."""
+    mean = _mean_checkpoint(runs, steps)
+    return "-" if mean is None else f"{mean:.2f}"
 
 
 def _median_steps(finished: list[int | None]) -> str:
@@ -642,9 +876,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--seed", type=int, default=1, help="the same seed repeats a run")
     parser.add_argument("--max-steps", type=int, default=600, help="steps per student")
     parser.add_argument("--course", default=str(DEFAULT_COURSE), help="a course.json file")
+    parser.add_argument(
+        "--types",
+        choices=["default", "all"],
+        default="default",
+        help="default: the two usual kinds of student; all: also the step T10 kinds",
+    )
     args = parser.parse_args(argv)
     if args.students < 1 or args.max_steps < 1:
         parser.error("--students and --max-steps must be at least 1")
+    if args.students > MAX_STUDENTS:
+        parser.error(f"--students must be at most {MAX_STUDENTS:,}")
     course = load_course(args.course)
     print(f"Course {course.id}: {len(course.skills)} skills, {len(course.problems)} problems.")
     print(
@@ -658,9 +900,19 @@ def main(argv: list[str] | None = None) -> None:
     print("out of the skills that are not general.")
     print("Repeats <24h: each simulated day starts at the same clock time, so yesterday's")
     print("problems are just under 24 hours old and the engine's 24-hour rule still blocks them.")
+    types = STUDENT_TYPES
+    if args.types == "all":
+        types = ALL_STUDENT_TYPES
+        print(f"Impatient students quit for good after {IMPATIENT.patience} wrong first tries")
+        print("in a row in one day. A student who quit counts in Known @N with what they knew")
+        print("when they quit.")
+        print("A student who quits before knowing every skill does not count as finished.")
     print()
-    results = compare(course, args.students, args.seed, args.max_steps)
+    results = compare(course, args.students, args.seed, args.max_steps, types=types)
     print(format_report(course, results))
+    if args.types == "all":
+        print(format_summary(results))
+        print()
     print(format_scenarios(course, SCENARIO_ROUNDS))
 
 
