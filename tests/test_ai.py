@@ -296,3 +296,32 @@ def test_a_refused_request_is_its_own_kind_of_unavailable() -> None:
     with pytest.raises(AIRefused, match="400"):
         ai.ask("ideas", "sys", "user", {"type": "object"})
     assert issubclass(AIRefused, AIUnavailable) and len(stand_in.calls) == 1
+
+
+# Real run (2026-12-21): one request got no reply, and with the library's 10-minute wait
+# and 3 retries the run hung for 40 minutes before it stopped.
+
+
+def test_each_request_waits_a_limited_time_for_its_reply() -> None:
+    from practice_engine.ai import REPLY_TIMEOUT
+
+    ai, stand_in = stood_in(["{}"])
+    ai.ask("ideas", "sys", "user", {"type": "object"})
+    assert stand_in.calls[0]["timeout"] == REPLY_TIMEOUT <= 300
+
+
+def test_a_reply_that_never_comes_stops_the_run_after_two_waits() -> None:
+    slow = openai.APITimeoutError(request=REQUEST)
+    ai, stand_in = stood_in([slow, slow, "{}"])
+
+    with pytest.raises(AIUnavailable, match="too long"):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+
+    assert len(stand_in.calls) == 2
+
+
+def test_one_slow_reply_is_tried_again() -> None:
+    slow = openai.APITimeoutError(request=REQUEST)
+    ai, stand_in = stood_in([slow, '{"a": 1}'])
+
+    assert ai.ask("ideas", "sys", "user", {"type": "object"}) == {"a": 1}

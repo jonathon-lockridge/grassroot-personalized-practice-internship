@@ -49,6 +49,11 @@ CHECK_ROLES = ("solve", "review")
 # Real runs on 2026-12-16 lost three runs to outages of a few seconds, so the waits
 # are longer than they were (2, 4, 8).
 RETRY_WAITS = (5, 20, 60)
+# The most seconds to wait for one reply, and how many replies that never come stop a
+# run. Real run (2026-12-21): a request got no reply, and with the library's own
+# 10-minute wait and 3 retries the run hung for 40 minutes (decided 2026-12-21).
+REPLY_TIMEOUT = 300
+MAX_TIMEOUTS = 2
 # What OpenAI calls an account with no credit left.
 NO_CREDIT_CODES = ("credit_balance_exhausted", "insufficient_quota")
 # The spending limit when GENERATE_BUDGET_USD is not set, in US dollars.
@@ -154,9 +159,11 @@ class OpenAIClient:
             self._client = openai.OpenAI(api_key=self.api_key, max_retries=0)
         model = self.check_model if role in CHECK_ROLES else self.model
         problem = ""
+        timeouts = 0
         for wait in (*RETRY_WAITS, None):  # None: the last try, with no retry after it
             try:
                 response = self._client.responses.create(
+                    timeout=REPLY_TIMEOUT,
                     model=model,
                     instructions=system,
                     input=request,
@@ -189,6 +196,13 @@ class OpenAIClient:
                         "billing page, then run again."
                     ) from error
                 problem = "OpenAI could not be reached or was overloaded"
+            except openai.APITimeoutError as error:  # before APIConnectionError, its kind
+                timeouts += 1
+                problem = "OpenAI took too long to reply"
+                if timeouts >= MAX_TIMEOUTS:
+                    raise AIUnavailable(
+                        f"{problem}, {timeouts} times in a row. Try again later."
+                    ) from error
             except (openai.APIConnectionError, openai.InternalServerError):
                 problem = "OpenAI could not be reached or was overloaded"
             except openai.APIStatusError as error:
