@@ -50,6 +50,7 @@ def letter_problem(**changes) -> dict:
                 },
                 "hint": "Look at the first sentence.",
                 "skill": "protest",
+                "ability": "infer_from_text",
                 "explanation": "They promise to buy no goods from the ships.",
             },
             {
@@ -58,6 +59,7 @@ def letter_problem(**changes) -> dict:
                 "answer": ["A tax is passed", "The town meets", "The boycott starts"],
                 "hint": "A protest answers something that came before it.",
                 "skill": "protest",
+                "ability": "order_events",
                 "explanation": "The tax came first, then the meeting, then the boycott.",
             },
         ],

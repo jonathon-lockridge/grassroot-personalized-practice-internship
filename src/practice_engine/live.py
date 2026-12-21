@@ -33,6 +33,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from practice_engine.abilities import ability_ids
 from practice_engine.ai import AIClient, AIConfigError, AIUnavailable, BudgetExceeded
 from practice_engine.generate import (
     MISSING_PICTURE,
@@ -79,7 +80,10 @@ def load_generated(
     the course and the house rules (the checks that need no AI call). With the course's
     `folder`, a problem whose picture's saved copy is not there is skipped too. Gives
     back the sound ones, and one plain line per problem skipped. A missing file means
-    none yet."""
+    none yet. Saved problems are not held to the ability rule (ability_faults), so
+    problems written before 2026-12-21, which name no ability, keep working; an
+    ability no longer on the list is left off, with a plain line, never a reason to
+    skip the problem (decided 2026-12-21)."""
     path = Path(path)
     if not path.is_file():
         return [], []
@@ -99,6 +103,7 @@ def load_generated(
         if problem.id in taken:
             skipped.append(f"Saved problem '{problem.id}' has an id the course already uses.")
             continue
+        skipped += _drop_old_abilities(problem)
         lesson = _lesson_for(course, problem)
         if lesson is None:
             skipped.append(f"Saved problem '{problem.id}' fits no lesson of the course.")
@@ -115,6 +120,26 @@ def load_generated(
         kept.append(problem)
         taken.add(problem.id)
     return kept, skipped
+
+
+def _drop_old_abilities(problem: Problem) -> list[str]:
+    """Clear any step's ability that is no longer on the shared list (renamed or
+    removed), so the problem loads like one written before abilities existed. Gives
+    one plain line per ability left off. A list that can't be read changes nothing:
+    the course checker reports it."""
+    try:
+        known = ability_ids()
+    except ValueError:
+        return []
+    notes = []
+    for position, step in enumerate(problem.steps, start=1):
+        if step.ability is not None and step.ability not in known:
+            notes.append(
+                f"Saved problem '{problem.id}', step {position}: ability '{step.ability}' is "
+                "no longer on the list, so it was left off."
+            )
+            step.ability = None
+    return notes
 
 
 def save_problems(save_to: Path, problems: list[Problem]) -> None:
@@ -259,6 +284,12 @@ class LiveWriter:
     def _write_one(self, lesson: Lesson, skill: str, difficulty: int) -> None:
         """The background job: write one problem on `skill`, check it, keep it if it
         passes. Never raises: every failure is noted in status()."""
+        try:
+            ability_ids()  # a broken list is caught before any paid AI call
+        except ValueError as error:
+            with self._lock:
+                self._stopped_because = f"The list of abilities could not be read: {error}"
+            return
         try:
             course = self.course
             siblings = [

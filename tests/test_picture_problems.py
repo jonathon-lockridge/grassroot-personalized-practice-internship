@@ -45,6 +45,7 @@ def choice(prompt: str, options: list[str], answer: str, hint: str) -> dict:
         "feedback": {o: f"The diagram does not label {o} there." for o in options if o != answer},
         "hint": hint,
         "skill": "leaf_parts",
+        "ability": "read_a_picture",
         "explanation": f"The label there reads {answer}.",
     }
 
@@ -459,6 +460,7 @@ def number_step() -> dict:
         "answer": "2*s",
         "hint": "Doubling a drawing doubles how much it is enlarged.",
         "skill": "leaf_parts",
+        "ability": "predict_a_change",
         "explanation": "Twice as big means twice the enlargement.",
     }
 
