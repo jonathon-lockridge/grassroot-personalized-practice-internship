@@ -3,7 +3,7 @@
 A problem is checked in four ways, cheapest first (decided 2026-11-29):
 (a) the course checker, validate_course in models.py, never relaxed;
 (c) the house rules, checked by code here: rule_faults, and, for a newly written
-    problem, ability_faults (every step names an ability from the shared list);
+    problem, ability_faults (every step names an ability);
 (b) a blind re-solve by a second AI: resolve_faults (T7d);
 (d) a quality review by an AI against a written rubric: review_faults (T7e).
 A problem built around a source or a picture must also need it: source_needed_faults
@@ -25,7 +25,6 @@ import json
 import re
 
 from practice_engine import prompts
-from practice_engine.abilities import ability_ids
 from practice_engine.ai import AIClient, Image
 from practice_engine.checking import can_read, check_answer
 from practice_engine.formulas import (
@@ -122,23 +121,16 @@ def rule_faults(problem: Problem, picture: Picture | None = None) -> list[str]:
 
 
 def ability_faults(problem: Problem) -> list[str]:
-    """Every step of a newly written problem names one ability from the shared list
-    (house rule 12, decided 2026-12-21). Only for new problems: those saved before
-    abilities existed name none and keep loading, since live.load_generated does not
-    run this rule. A list that cannot be read raises ValueError."""
-    known = ability_ids()
-    faults = []
-    for position, step in enumerate(problem.steps, start=1):
-        if not step.ability:
-            faults.append(
-                f"step {position}: it names no ability. Name the one ability from the list "
-                "that fits what the student does in this step."
-            )
-        elif step.ability not in known:
-            faults.append(
-                f"step {position}: ability '{step.ability}' is not on the list of abilities."
-            )
-    return faults
+    """Every step of a newly written problem names an ability (house rule 12, decided
+    2026-12-21). An ability not on the shared list is refused earlier, by the course
+    checker (check a). Only for new problems: those saved before abilities existed
+    name none and keep loading, since live.load_generated does not run this rule."""
+    return [
+        f"step {position}: it names no ability. Name the one ability from the list "
+        "that fits what the student does in this step."
+        for position, step in enumerate(problem.steps, start=1)
+        if not step.ability
+    ]
 
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")

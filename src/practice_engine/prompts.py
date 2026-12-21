@@ -12,6 +12,7 @@ shape exactly, so the code never has to guess at a half-formed reply.
 How to read this file: see models.py.
 """
 
+import functools
 from collections.abc import Mapping, Sequence
 
 from practice_engine.abilities import ability_ids, load_abilities
@@ -281,9 +282,11 @@ House rules for every problem:
 # written, so a broken abilities file never stops the page from starting.
 
 
+@functools.cache
 def abilities_text() -> str:
     """The shared list of abilities for the writer, one line each: id, name, and what
-    it means. Examples are left out, to keep the prompt short."""
+    it means. Examples are left out, to keep the prompt short. Read once, like
+    ability_ids, so the list shown and the list allowed never differ."""
     lines = ["Abilities (each step names the one that fits best):"]
     lines += [f"- {a.id}: {a.name}. {a.means}" for a in load_abilities()]
     return "\n".join(lines)

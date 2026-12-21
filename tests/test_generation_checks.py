@@ -520,13 +520,12 @@ def test_a_step_that_names_no_ability_is_a_fault() -> None:
     assert len(faults) == 1 and faults[0].startswith("step 3: it names no ability")
 
 
-def test_an_ability_not_on_the_list_is_a_fault() -> None:
+def test_an_ability_not_on_the_list_is_left_to_the_course_checker() -> None:
+    # validate_course (check a) already refuses it, before this rule runs.
     problem = real_problem("push_cart")
     problem.steps[0].ability = "make_it_up"
 
-    assert ability_faults(problem) == [
-        "step 1: ability 'make_it_up' is not on the list of abilities."
-    ]
+    assert ability_faults(problem) == []
 
 
 def test_the_house_rules_alone_never_need_an_ability() -> None:

@@ -13,6 +13,7 @@ from ai_fakes import real_course, real_problem, right_answers, work_lesson
 from fastapi.testclient import TestClient
 from plain_course import REAL_COURSE
 
+from practice_engine import live as live_module
 from practice_engine.ai import AIUnavailable, BudgetExceeded, FakeAI
 from practice_engine.api import create_app
 from practice_engine.generate import problem_from_reply, problem_to_reply
@@ -211,6 +212,23 @@ def test_running_out_of_budget_stops_writing_but_not_practice(tmp_path) -> None:
     assert len(ai.calls) == 1  # stopped: no more calls
 
 
+def test_a_broken_list_of_abilities_stops_writing_before_any_ai_call(tmp_path, monkeypatch) -> None:
+    def broken() -> frozenset[str]:
+        raise ValueError("abilities.json is not valid JSON: Expecting value at line 1.")
+
+    monkeypatch.setattr(live_module, "ability_ids", broken)
+    ai = scripted_ai()
+    live = writer(tmp_path, ai)
+    state = new_mastery_state(live.course, "kiwi")
+
+    live.after_pick(work_lesson(), state, seen=set())
+    live.after_pick(work_lesson(), state, seen=set())
+
+    status = live.status()
+    assert status["on"] is False and "abilities" in status["stopped_because"]
+    assert ai.calls == []
+
+
 def test_a_service_outage_skips_one_problem_and_tries_again_later(tmp_path) -> None:
     replies = iter([AIUnavailable("OpenAI could not be reached, 4 times in a row.")])
 
@@ -273,6 +291,26 @@ def test_a_problem_saved_before_abilities_still_loads(tmp_path) -> None:
     loaded, skipped = load_generated(real_course(), path)
 
     assert [p.id for p in loaded] == [NEW_ID] and skipped == []
+
+
+def test_a_saved_ability_no_longer_on_the_list_is_left_off(tmp_path) -> None:
+    # Found in review (2026-12-21): renaming or removing an ability must not drop
+    # every saved problem that named it; it loads like one written before abilities.
+    reply = new_reply()
+    reply["steps"][1]["ability"] = "an_old_ability"
+    saved = problem_from_reply(reply, NEW_ID)
+    path = tmp_path / "problems.json"
+    path.write_text(json.dumps([saved.model_dump()]))
+
+    loaded, skipped = load_generated(real_course(), path)
+
+    assert [p.id for p in loaded] == [NEW_ID]
+    assert loaded[0].steps[1].ability is None
+    assert loaded[0].steps[0].ability == reply["steps"][0]["ability"]
+    assert skipped == [
+        f"Saved problem '{NEW_ID}', step 2: ability 'an_old_ability' is no longer on the "
+        "list, so it was left off."
+    ]
 
 
 def test_a_missing_saved_file_is_no_problems(tmp_path) -> None:

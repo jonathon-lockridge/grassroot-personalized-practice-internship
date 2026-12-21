@@ -390,8 +390,44 @@ def test_a_written_ability_not_on_the_list_is_a_fault() -> None:
 
     faults = check_problem(ai, real_course(), work_lesson(), problem, [])
 
-    assert faults and any("make_it_up" in fault for fault in faults)
+    # Check (a), the course checker, refuses it first (decided 2026-12-21).
+    assert faults == [
+        "Problem 'push_cart', step 1: ability 'make_it_up' is not on the shared list in "
+        "data/abilities.json."
+    ]
     assert ai.calls == []
+
+
+def test_an_example_with_no_abilities_never_shows_an_empty_one() -> None:
+    # Found in review (2026-12-21): a course whose steps predate abilities showed the
+    # writer '"ability": ""', the opposite of house rule 12.
+    course = real_course()
+    for problem in course.problems:
+        for step in problem.steps:
+            step.ability = None
+    ai = FakeAI({"write": [cart_reply()]})
+    the_idea = ideas(idea("Pushing a cart", ["work_constant_force"]))[0]
+
+    write_problem(ai, course, work_lesson(), the_idea, set())
+
+    assert "An example of a finished problem" in ai.calls[0][1]
+    assert '"ability": ""' not in ai.calls[0][1]
+
+
+def test_the_list_of_abilities_is_read_once(monkeypatch) -> None:
+    reads = []
+
+    def counted():
+        reads.append(1)
+        return load_abilities()
+
+    prompts.abilities_text.cache_clear()
+    monkeypatch.setattr(prompts, "load_abilities", counted)
+    try:
+        assert prompts.abilities_text() == prompts.abilities_text()
+        assert len(reads) == 1
+    finally:
+        prompts.abilities_text.cache_clear()
 
 
 # Checking a written problem.

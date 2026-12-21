@@ -493,6 +493,17 @@ def _example(course: Course, lesson: Lesson) -> Problem | None:
     return max(candidates, key=score)
 
 
+def _example_reply(example: Problem) -> dict:
+    """The example in the writer's reply shape, leaving out any empty ability: a step
+    written before abilities existed must not show the writer an empty one, against
+    house rule 12 (found in review, 2026-12-21)."""
+    reply = problem_to_reply(example)
+    for step in reply["steps"]:
+        if not step["ability"]:
+            del step["ability"]
+    return reply
+
+
 def write_problem(
     ai: AIClient,
     course: Course,
@@ -563,7 +574,7 @@ def write_problem(
         parts += [
             "",
             "An example of a finished problem in the format (a different idea; do not copy it):",
-            json.dumps(problem_to_reply(example), ensure_ascii=False, indent=1),
+            json.dumps(_example_reply(example), ensure_ascii=False, indent=1),
         ]
     if notes:
         parts += ["", "Your last version failed these checks. Fix every one:"]
