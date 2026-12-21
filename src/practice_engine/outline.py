@@ -17,7 +17,8 @@ Run it with: python -m practice_engine.outline "AP US History, Period 3"
 It saves data/<course id>/course.json and never overwrites a course that exists. With
 --folder, the course goes in that folder of data/ and takes its name as its id. Real
 sources checked by hand (sources.json in that folder: the AI never writes one) become
-the course's sources.
+the course's sources. --budget sets the most it may spend (25 cents unless set), and
+the key may come from the shell as well as the .env file (decided 2026-12-21).
 
 python -m practice_engine.outline --rename-skills <folder> asks the AI to rename a
 course's skills as topics, keeping their ids, so problems already written still fit.
@@ -27,6 +28,7 @@ How to read this file: see models.py.
 
 import argparse
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -229,9 +231,10 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
     parser.add_argument(
         "--rename-skills", metavar="FOLDER", help="rename the skills of the course in FOLDER"
     )
+    parser.add_argument("--budget", type=float, default=0.25, help="the most to spend, in dollars")
     args = parser.parse_args(argv)
     if args.rename_skills:
-        return _rename_command(Path(args.out) / args.rename_skills, ai)
+        return _rename_command(Path(args.out) / args.rename_skills, ai, args.budget)
     if not args.topic:
         parser.error("say the subject, or use --rename-skills FOLDER")
     if args.folder is not None and validate_course(
@@ -251,9 +254,7 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
             return 2
     try:
         if ai is None:
-            from practice_engine.ai import client_from_env, read_env_file
-
-            ai = client_from_env(read_env_file(REPO / ".env"))
+            ai = _client(args.budget)
         course = draft_outline(ai, args.topic)
     except UnsupportedSubject as why:
         print(f"This subject needs an answer type the practice engine doesn't have yet: {why}")
@@ -299,7 +300,18 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
     return 0
 
 
-def _rename_command(folder: Path, ai: AIClient | None) -> int:
+def _client(budget: float) -> AIClient:
+    """The real AI client, with its settings from the .env file or the shell (the shell
+    wins) and a spending limit of `budget` dollars, like the other commands (decided
+    2026-12-21). Raises AIConfigError when a setting is missing."""
+    from practice_engine import ai as ai_module
+
+    settings = {**ai_module.read_env_file(REPO / ".env"), **os.environ}
+    settings["GENERATE_BUDGET_USD"] = str(budget)
+    return ai_module.client_from_env(settings)
+
+
+def _rename_command(folder: Path, ai: AIClient | None, budget: float) -> int:
     """Rename a saved course's skills as topics and save it again; ids stay the same.
     Gives back 0 when saved and 2 when nothing was changed."""
     path = folder / "course.json"
@@ -310,9 +322,7 @@ def _rename_command(folder: Path, ai: AIClient | None) -> int:
         return 2
     try:
         if ai is None:
-            from practice_engine.ai import client_from_env, read_env_file
-
-            ai = client_from_env(read_env_file(REPO / ".env"))
+            ai = _client(budget)
         names = rename_skills(ai, course)
     except GenerationFault as fault:
         print("The new names still had faults; nothing was changed:")

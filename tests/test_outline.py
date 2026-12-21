@@ -368,3 +368,40 @@ def test_instruction_names_get_one_rewrite_then_nothing_changes(tmp_path) -> Non
     assert main(["--out", str(tmp_path), "--rename-skills", "apush-3"], ai=ai) == 2
     assert len(ai.calls) == 2 and "Fix every one" in ai.calls[1][1]
     assert path.read_text() == before
+
+
+def _recording_client(monkeypatch) -> list[dict]:
+    """Stands in for the real client maker: it records the settings it was given and
+    stops as a missing setting would, so nothing is ever sent."""
+    from practice_engine import ai as ai_module
+    from practice_engine.ai import AIConfigError
+
+    seen: list[dict] = []
+
+    def fake_client_from_env(env):
+        seen.append(dict(env))
+        raise AIConfigError("stopped by the test")
+
+    monkeypatch.setattr(ai_module, "client_from_env", fake_client_from_env)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_MODEL", "test-model")
+    return seen
+
+
+def test_the_outline_command_takes_a_budget_and_the_shell_key(tmp_path, monkeypatch) -> None:
+    seen = _recording_client(monkeypatch)
+    assert main(["Biology", "--out", str(tmp_path), "--budget", "0.1"]) == 2
+    assert seen[0]["GENERATE_BUDGET_USD"] == "0.1"
+    assert seen[0]["OPENAI_API_KEY"] == "test-key"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_renaming_skills_takes_a_budget_and_the_shell_key(tmp_path, monkeypatch) -> None:
+    path = saved_outline(tmp_path, {})
+    before = path.read_text()
+    seen = _recording_client(monkeypatch)
+    args = ["--out", str(tmp_path), "--rename-skills", "apush-3", "--budget", "0.05"]
+    assert main(args) == 2
+    assert seen[0]["GENERATE_BUDGET_USD"] == "0.05"
+    assert seen[0]["OPENAI_API_KEY"] == "test-key"
+    assert path.read_text() == before
