@@ -449,3 +449,8 @@ def test_a_fitting_picture_with_long_alt_text_is_kept_with_it_cut_at_a_sentence(
 
     saved = found[0][0].alt
     assert saved.startswith(first) and saved.endswith(".") and len(saved) <= MAX_ALT
+
+
+def test_a_picture_whose_words_a_student_cannot_read_does_not_fit() -> None:
+    # Real run (2026-12-21): a diagram labelled in Kurdish was kept for a lesson in English.
+    assert "the language the lesson is written in" in prompts.PICTURE_LOOK_SYSTEM

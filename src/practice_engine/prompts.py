@@ -648,15 +648,18 @@ def picture_plan_schema() -> dict:
     )
 
 
+# Real run (2026-12-21): a diagram labelled in Kurdish was kept for a lesson written in
+# English, so words a student cannot read now make a picture not fit (decided 2026-12-21).
 PICTURE_LOOK_SYSTEM = """\
 You look at one picture found for a lesson's practice problems. Its file name and
 description come from the picture library and can be wrong: judge only what you see.
 
 "fits" is true if the picture clearly shows something a student practices in this
 lesson, so questions about it would teach the lesson, and it is clear enough to read
-on a phone screen (labels and numbers big enough, not a blur). It need not show every
-detail named: "skills" says which parts of the lesson it serves. Say why in one
-sentence.
+on a phone screen (labels and numbers big enough, not a blur). Any words on it must be
+in the language the lesson is written in, so a student can read them. It need not
+show every detail named: "skills" says which parts of the lesson it serves. Say why
+in one sentence.
 
 "shows": what the picture shows, then every label, number and caption you can read on
 it, copied exactly as written, each in double quotes. On a numbered or lettered
