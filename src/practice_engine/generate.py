@@ -45,6 +45,7 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from practice_engine import prompts
+from practice_engine.abilities import ability_ids
 from practice_engine.ai import (
     AIClient,
     AIConfigError,
@@ -56,6 +57,7 @@ from practice_engine.ai import (
 )
 from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import (
+    ability_faults,
     picture_needed_faults,
     quote_faults,
     resolve_faults,
@@ -523,6 +525,8 @@ def write_problem(
         "",
         "The idea to write:",
         json.dumps(_idea_data(idea), ensure_ascii=False, indent=1),
+        "",
+        prompts.abilities_text(),
     ]
     source = source_of(course, idea.source)
     if source is not None:
@@ -800,18 +804,20 @@ def check_problem(
     folder: Path | None = None,
 ) -> list[str]:
     """The four checks, cheapest first, stopping at the first that finds faults:
-    (a) the course checker and lesson rules, (c) the house rules and, with a source,
-    quotations word for word from it, all in code; then (b) the blind re-solve (and,
-    with a source or a picture, a solve without it, which must fail on most steps) and
-    (d) the quality review, which ask the AI. A problem built on a picture is checked
-    with the picture itself, read from the course `folder`; if its saved copy is
-    missing, that is a fault before any AI call. An empty list means it passed every check."""
+    (a) the course checker and lesson rules, (c) the house rules, an ability from the
+    shared list on every step (newly written problems only, decided 2026-12-21) and,
+    with a source, quotations word for word from it, all in code; then (b) the blind
+    re-solve (and, with a source or a picture, a solve without it, which must fail on
+    most steps) and (d) the quality review, which ask the AI. A problem built on a
+    picture is checked with the picture itself, read from the course `folder`; if its
+    saved copy is missing, that is a fault before any AI call. An empty list means it
+    passed every check."""
     faults = lesson_faults(course, lesson, problem, focus)
     if faults:
         return faults
     source = source_of(course, problem.source)
     picture = picture_of(course, problem.picture)
-    faults = rule_faults(problem, picture) + quote_faults(problem, source)
+    faults = rule_faults(problem, picture) + ability_faults(problem) + quote_faults(problem, source)
     if faults:
         return faults
     image = read_picture(folder, picture) if picture is not None else None
@@ -906,6 +912,11 @@ def main(
     faults = validate_course(course, growing=True)
     if faults:
         print("The course has faults:\n" + "\n".join(f"- {fault}" for fault in faults))
+        return 2
+    try:
+        ability_ids()  # read now, so a broken list is said plainly before any AI call
+    except ValueError as error:
+        print(f"The list of abilities could not be read: {error}")
         return 2
     try:
         lesson = lesson_of(course, args.lesson)

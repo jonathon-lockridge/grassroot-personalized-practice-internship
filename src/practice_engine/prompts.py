@@ -14,6 +14,7 @@ How to read this file: see models.py.
 
 from collections.abc import Mapping, Sequence
 
+from practice_engine.abilities import ability_ids, load_abilities
 from practice_engine.models import STEP_KINDS
 
 # The blind re-solve (check b, T7d). The solver sees only what a student sees.
@@ -82,7 +83,8 @@ RUBRIC = {
     "skill_fit": (
         "Does each step need the skill it is tagged with, as the hard part of that step, "
         "so getting it right is real evidence of that skill? Is any step only a "
-        "substitution or a repeat of an earlier step?"
+        "substitution or a repeat of an earlier step? Does the ability each step names "
+        "fit what the student is doing in that step?"
     ),
     "hints_help": (
         "Does every hint point to the idea or the next move without giving the answer "
@@ -122,13 +124,13 @@ PICTURE_RUBRIC = {
 }
 
 REVIEW_SYSTEM = """You are a strict, experienced teacher reviewing one practice problem before any
-student sees it. The problem is made of steps; for each you see the question, the
-stored answer, the hint shown after a wrong try, the explanation shown once the step
-is done, and, for a choice step, the feedback for each wrong option. A problem whose
-numbers change from version to version shows one version, plus the ranges its
-numbers come from: judge every version, not only the one shown. In such a problem,
-every text (questions, hints, explanations) is filled in from the same numbers, so
-its numbers change with the version too.
+student sees it. The problem is made of steps; for each you see the question, its
+skill and ability, the stored answer, the hint shown after a wrong try, the
+explanation shown once the step is done, and, for a choice step, the feedback for
+each wrong option. A problem whose numbers change from version to version shows one
+version, plus the ranges its numbers come from: judge every version, not only the
+one shown. In such a problem, every text (questions, hints, explanations) is filled
+in from the same numbers, so its numbers change with the version too.
 A number answer is accepted within 2% of the exact value. That is on purpose, so a
 rounding difference never marks a right answer wrong: do not ask for a tighter one.
 
@@ -269,7 +271,23 @@ House rules for every problem:
    versions, and no text states a number that differs from the picture. Such a number
    step need not be part of a template, since the picture cannot change; a number the
    text gives still changes, as in any problem.
+12. Every step also names one ability, by its id, from the list of abilities given:
+   what the student is DOING in that step (picking the idea, reading a graph, working
+   a calculation through, making an inference from a text), next to its skill, what
+   they need to know. Pick the one that fits best.
 """
+# Rule 12 (decided 2026-12-21): abilities carry across courses (PRD decision 19). The
+# list itself goes in the writer's message (abilities_text), read when a problem is
+# written, so a broken abilities file never stops the page from starting.
+
+
+def abilities_text() -> str:
+    """The shared list of abilities for the writer, one line each: id, name, and what
+    it means. Examples are left out, to keep the prompt short."""
+    lines = ["Abilities (each step names the one that fits best):"]
+    lines += [f"- {a.id}: {a.name}. {a.means}" for a in load_abilities()]
+    return "\n".join(lines)
+
 
 FORMAT_GUIDE = """\
 How to write the problem:
@@ -320,11 +338,18 @@ Before you answer, read the problem as the strict reviewer will, and fix what fa
 )
 
 
-def writer_schema(skills: list[str], kinds: Sequence[str] = STEP_KINDS) -> dict:
+def writer_schema(
+    skills: list[str],
+    kinds: Sequence[str] = STEP_KINDS,
+    abilities: Sequence[str] | None = None,
+) -> dict:
     """The written problem, in a shape the AI service's strict mode accepts.
     generate.problem_from_reply turns it into a Problem. Each step's skill must be
     one of `skills` (the skills taught so far), so an unknown skill cannot happen,
-    and its kind one of `kinds` (the kinds of step the course uses)."""
+    its kind one of `kinds` (the kinds of step the course uses), and its ability one
+    of `abilities` (the shared list, by default). Its fields match
+    generate.problem_to_reply, field for field."""
+    ability_enum = sorted(abilities if abilities is not None else ability_ids())
     text = {"type": "string"}
     texts = {"type": "array", "items": text}
     return _strict_object(
@@ -380,6 +405,7 @@ def writer_schema(skills: list[str], kinds: Sequence[str] = STEP_KINDS) -> dict:
                         "prompt": text,
                         "kind": {"type": "string", "enum": list(kinds)},
                         "skill": {"type": "string", "enum": skills},
+                        "ability": {"type": "string", "enum": ability_enum},
                         "options": texts,
                         "answer": text,
                         "order": texts,

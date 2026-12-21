@@ -5,6 +5,7 @@ import json
 
 from test_sources import RIGHT, SOURCE, history_course, letter_reply
 
+from practice_engine import generate
 from practice_engine.ai import BudgetExceeded, FakeAI
 from practice_engine.generate import main
 from practice_engine.prompts import RUBRIC
@@ -96,3 +97,22 @@ def test_a_dropped_problem_says_its_last_fault(tmp_path, capsys) -> None:
     assert "Dropped: Who wrote it and why, after 3 tries" in shown and "Vague." in shown
     report = (tmp_path / "generated" / "test-history" / "report.jsonl").read_text()
     assert json.loads(report.splitlines()[0])["last_draft"]["source"] == "town_letter"
+
+
+def test_an_unreadable_abilities_list_stops_with_a_plain_message(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    course_folder(tmp_path)
+
+    def broken() -> frozenset[str]:
+        raise ValueError("abilities.json is not valid JSON: Expecting value at line 1.")
+
+    monkeypatch.setattr(generate, "ability_ids", broken)
+    ai = scripted()
+
+    code = main(["test-history", "--lesson", "1_1_protest"], ai, tmp_path)
+
+    assert code == 2
+    shown = capsys.readouterr().out
+    assert "The list of abilities could not be read" in shown and "not valid JSON" in shown
+    assert ai.calls == []

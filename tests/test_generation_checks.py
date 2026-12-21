@@ -26,6 +26,7 @@ from practice_engine.generation_checks import (
     MIN_STEPS,
     PASS_SCORE,
     SOLVE_VARIANTS,
+    ability_faults,
     giveaway_faults,
     resolve_faults,
     review_faults,
@@ -501,3 +502,60 @@ def test_a_template_that_changes_only_names_still_has_fixed_numbers() -> None:
     problem = fixed_push_cart()
     problem.settings = [{"who": "Ana"}, {"who": "Ben"}]
     assert any("numbers never change" in fault for fault in rule_faults(problem))
+
+
+# Abilities (T11c, decided 2026-12-21): a newly written step names one from the list.
+
+
+def test_a_problem_whose_steps_all_name_an_ability_has_no_ability_faults() -> None:
+    assert ability_faults(real_problem("push_cart")) == []
+
+
+def test_a_step_that_names_no_ability_is_a_fault() -> None:
+    problem = real_problem("push_cart")
+    problem.steps[2].ability = None
+
+    faults = ability_faults(problem)
+
+    assert len(faults) == 1 and faults[0].startswith("step 3: it names no ability")
+
+
+def test_an_ability_not_on_the_list_is_a_fault() -> None:
+    problem = real_problem("push_cart")
+    problem.steps[0].ability = "make_it_up"
+
+    assert ability_faults(problem) == [
+        "step 1: ability 'make_it_up' is not on the list of abilities."
+    ]
+
+
+def test_the_house_rules_alone_never_need_an_ability() -> None:
+    # Problems saved before abilities existed are checked with rule_faults only.
+    problem = real_problem("push_cart")
+    for step in problem.steps:
+        step.ability = None
+
+    assert rule_faults(problem) == []
+
+
+def test_the_solver_never_sees_a_step_ability() -> None:
+    problem = real_problem("push_cart")
+    assert all("ability" not in step for step in student_view(problem)["steps"])
+
+    ai = FakeAI({"solve": lambda user: {"steps": right_answers(problem, user)}})
+    resolve_faults(ai, problem)
+
+    for _, user in ai.calls:
+        assert "ability" not in user
+        for step in problem.steps:
+            assert step.ability not in user
+
+
+def test_the_reviewer_sees_each_step_ability_and_judges_its_fit() -> None:
+    ai = review()
+
+    review_faults(ai, real_problem("push_cart"), work_lesson(), [])
+
+    assert '"ability": "work_it_out"' in ai.calls[0][1]
+    assert "ability" in RUBRIC["skill_fit"] and RUBRIC["skill_fit"].endswith("?")
+    assert "ability" in REVIEW_SYSTEM

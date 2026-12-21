@@ -79,7 +79,9 @@ def load_generated(
     the course and the house rules (the checks that need no AI call). With the course's
     `folder`, a problem whose picture's saved copy is not there is skipped too. Gives
     back the sound ones, and one plain line per problem skipped. A missing file means
-    none yet."""
+    none yet. Saved problems are not held to the ability rule (ability_faults), so
+    problems written before 2026-12-21, which name no ability, keep working (decided
+    2026-12-21)."""
     path = Path(path)
     if not path.is_file():
         return [], []

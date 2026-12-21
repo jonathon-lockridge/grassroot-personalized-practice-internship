@@ -258,6 +258,23 @@ def test_saved_problems_load_back_and_broken_ones_are_skipped(tmp_path) -> None:
     assert skipped and "broken_one" in skipped[0]
 
 
+def test_a_problem_saved_before_abilities_still_loads(tmp_path) -> None:
+    # Problems written before 2026-12-21 name no ability; they keep working, though a
+    # newly written one without them is refused (decided 2026-12-21).
+    reply = new_reply()
+    for step in reply["steps"]:
+        step["ability"] = ""
+    earlier = problem_from_reply(reply, NEW_ID)
+    earlier.generated = True
+    assert all(step.ability is None for step in earlier.steps)
+    path = tmp_path / "problems.json"
+    path.write_text(json.dumps([earlier.model_dump()]))
+
+    loaded, skipped = load_generated(real_course(), path)
+
+    assert [p.id for p in loaded] == [NEW_ID] and skipped == []
+
+
 def test_a_missing_saved_file_is_no_problems(tmp_path) -> None:
     assert load_generated(real_course(), tmp_path / "none.json") == ([], [])
 

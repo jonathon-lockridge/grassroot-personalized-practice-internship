@@ -9,6 +9,7 @@ import pytest
 from ai_fakes import assert_strict, real_course, real_problem, right_answers, work_lesson
 
 from practice_engine import prompts
+from practice_engine.abilities import ability_ids, load_abilities
 from practice_engine.ai import BudgetExceeded, FakeAI
 from practice_engine.generate import (
     MAX_REWRITES,
@@ -335,6 +336,64 @@ def test_rewrite_notes_and_the_last_version_reach_the_writer() -> None:
     assert "The old version" in ai.calls[0][1]
 
 
+def test_the_writer_schema_has_the_same_fields_as_the_reply_format() -> None:
+    # Found in T11c (2026-12-21): the reply format had "ability" and the schema did not.
+    schema = writer_schema(["work_constant_force"])
+    reply = problem_to_reply(real_problem("push_cart"))
+    step = schema["properties"]["steps"]["items"]["properties"]
+
+    assert list(schema["properties"]) == list(reply)
+    assert list(step) == list(reply["steps"][0])
+
+
+def test_the_writer_schema_names_only_abilities_on_the_list() -> None:
+    schema = writer_schema(["work_constant_force"])
+    assert_strict(schema)
+    ability = schema["properties"]["steps"]["items"]["properties"]["ability"]
+    assert ability["enum"] == sorted(ability_ids())
+    assert "" not in ability["enum"]
+
+    narrow = writer_schema(["work_constant_force"], abilities=["read_a_graph"])
+    assert narrow["properties"]["steps"]["items"]["properties"]["ability"]["enum"] == [
+        "read_a_graph"
+    ]
+
+
+def test_the_writer_is_told_every_ability_and_how_to_pick() -> None:
+    ai = FakeAI({"write": [cart_reply()]})
+    the_idea = ideas(idea("Pushing a cart", ["work_constant_force"]))[0]
+
+    write_problem(ai, real_course(), work_lesson(), the_idea, set())
+    user = ai.calls[0][1]
+
+    for ability in load_abilities():
+        assert ability.name in user and ability.means in user
+    assert "infer_from_text" in user
+    assert "ability" in prompts.HOUSE_RULES and "DOING" in prompts.HOUSE_RULES
+
+
+def test_a_written_step_without_an_ability_is_a_fault_before_any_ai_call() -> None:
+    ai = FakeAI({})
+    problem = real_problem("push_cart")
+    problem.steps[1].ability = None
+
+    faults = check_problem(ai, real_course(), work_lesson(), problem, [])
+
+    assert len(faults) == 1 and faults[0].startswith("step 2: it names no ability")
+    assert ai.calls == []
+
+
+def test_a_written_ability_not_on_the_list_is_a_fault() -> None:
+    ai = FakeAI({})
+    problem = real_problem("push_cart")
+    problem.steps[0].ability = "make_it_up"
+
+    faults = check_problem(ai, real_course(), work_lesson(), problem, [])
+
+    assert faults and any("make_it_up" in fault for fault in faults)
+    assert ai.calls == []
+
+
 # Checking a written problem.
 
 
@@ -465,6 +524,19 @@ def test_faults_fixed_in_an_earlier_try_are_named_so_they_do_not_come_back() -> 
     third_write = [user for role, user in ai.calls if role == "write"][2]
     earlier = third_write.split("Earlier versions failed these too")[1]
     assert "no 'prompt'" in earlier and "Only plugging in." not in earlier
+
+
+def test_make_problem_sends_a_missing_ability_back_as_a_note() -> None:
+    no_ability = cart_reply()
+    no_ability["steps"][1]["ability"] = ""
+    ai = scripted([no_ability, cart_reply()], [good_review()])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is not None and report.status == "passed"
+    assert report.tries[0][0].startswith("step 2: it names no ability")
+    second_write = [user for role, user in ai.calls if role == "write"][1]
+    assert "step 2: it names no ability" in second_write
 
 
 def test_running_out_of_budget_stops_the_problem_and_is_not_hidden() -> None:
