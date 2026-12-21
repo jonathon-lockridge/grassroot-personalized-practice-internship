@@ -175,7 +175,12 @@ function answerText(value) {
 function levelOf(skill) {
   if (skill.mastered) return "Mastered";
   if (!skill.tried) return "Not started";
-  return skill.mastery >= ALMOST ? "Almost there" : "Learning";
+  return growingWord(skill.mastery);
+}
+
+// The word for a skill or ability that has been practiced but is not mastered.
+function growingWord(mastery) {
+  return mastery >= ALMOST ? "Almost there" : "Learning";
 }
 
 // ---------- start ----------
@@ -545,13 +550,13 @@ function renderAbilities() {
   if (!state.abilities.length) {
     box.replaceChildren(
       heading,
-      el("p", { class: "small muted", text: "Your abilities show up here once you practice. They go with you to every course." }),
+      el("p", { class: "small muted", text: "Abilities show up here as you practice them. They go with you to every course." }),
     );
     box.hidden = false;
     return;
   }
-  // Abilities have no streak rule, so they show "Learning" or "Almost there", never
-  // "Mastered" (decided 2026-12-21).
+  // Abilities have no streak rule, so they never show "Mastered", only the word a
+  // practiced skill gets (a draft for Jonathon to check, 2026-12-21).
   const row = (ability) => {
     const fill = el("span");
     fill.style.width = percent(ability.mastery);
@@ -562,13 +567,14 @@ function renderAbilities() {
         "div",
         { class: "skill-top" },
         el("span", { class: "skill-name", title: ability.means, text: asLabel(ability.name) }),
-        el("span", { class: "skill-level", text: ability.mastery >= ALMOST ? "Almost there" : "Learning" }),
+        el("span", { class: "skill-level", text: growingWord(ability.mastery) }),
       ),
       el("div", { class: "bar", "aria-hidden": "true" }, fill),
       el("p", {
         class: "small muted ability-where",
         title: ability.courses.join(" · "),
-        text: `Practiced in ${joinTitles(ability.courses.map(shortTitle))}`,
+        // Two courses can shorten to the same words, so each is named once.
+        text: `Practiced in ${joinTitles([...new Set(ability.courses.map(shortTitle))])}`,
       }),
     );
   };

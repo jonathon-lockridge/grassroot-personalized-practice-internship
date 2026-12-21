@@ -126,6 +126,18 @@ def test_written_problems_are_part_of_a_course(data: Path) -> None:
     assert lines == ["Course in 'history': 1 written problem skipped."]
 
 
+def test_written_problems_that_cant_be_read_leave_the_course_in(data: Path) -> None:
+    folder = data / "generated" / "history"
+    folder.mkdir(parents=True)
+    (folder / "problems.json").write_bytes(b"\xff\xfe not text")  # not UTF-8
+
+    courses, lines = load_every_course(data)
+
+    history = next(course for course in courses if course.id == "test-history")
+    assert [problem.id for problem in history.problems] == ["first"]
+    assert len(lines) == 1 and "'history'" in lines[0] and "\n" not in lines[0]
+
+
 # ---------- the request: POST /api/abilities ----------
 
 
@@ -208,6 +220,46 @@ def test_an_unreadable_list_of_abilities_is_a_plain_503(
     assert reply.json() == {"detail": "The list of abilities can't be read right now."}
 
 
+def test_a_missing_list_of_abilities_is_a_plain_503(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "no-such-abilities.json"
+    monkeypatch.setattr("practice_engine.api.load_abilities", lambda: load_abilities(missing))
+    reply = app_for(data, "biology", Clock()).post("/api/abilities", json={"nickname": "sam"})
+
+    assert reply.status_code == 503
+
+
+def test_the_other_courses_are_loaded_once_at_start(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def counting(folder):
+        calls.append(folder)
+        return load_every_course(folder)
+
+    monkeypatch.setattr("practice_engine.api.load_every_course", counting)
+    client = app_for(data, "biology", Clock())
+    assert calls == [data]  # at start, before any request
+    write_course(data, "later", tiny_course("test-later", "Test later", "read_a_graph"))
+    abilities(client)
+    abilities(client)
+
+    assert calls == [data]
+    assert all("Test later" not in a["courses"] for a in abilities(client))
+
+
+def test_unreadable_written_problems_never_stop_abilities(data: Path) -> None:
+    folder = data / "generated" / "history"
+    folder.mkdir(parents=True)
+    (folder / "problems.json").write_bytes(b"\xff\xfe not text")
+    clock = Clock()
+    answer_first_step(app_for(data, "history", clock))
+
+    assert [a["courses"] for a in abilities(app_for(data, "biology", clock))] == [["Test history"]]
+
+
 def test_a_broken_course_never_stops_the_app(
     data: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -281,3 +333,24 @@ def test_the_abilities_section_says_what_it_is_in_plain_words() -> None:
     assert "Abilities that go with you" in section
     assert "Practiced in" in section
     assert "innerHTML" not in section  # names and titles are shown as text only
+
+
+def test_the_empty_abilities_line_stays_true_after_practice() -> None:
+    section = function_body(page_file("page.js"), "renderAbilities")
+
+    # A course whose steps name no ability yet must not say "once you practice".
+    assert "once you practice" not in section
+    assert "as you practice them" in section
+
+
+def test_two_course_titles_that_shorten_the_same_are_named_once() -> None:
+    section = function_body(page_file("page.js"), "renderAbilities")
+
+    assert "new Set(" in section
+
+
+def test_ability_rows_and_skill_rows_share_one_level_word_rule() -> None:
+    script = page_file("page.js")
+
+    assert '? "Almost there"' not in function_body(script, "renderAbilities")
+    assert script.count('? "Almost there"') == 1

@@ -48,7 +48,7 @@ The requests:
   each with its id, name, what it means, its number from 0 to 1, how many first
   tries practiced it, and the titles of the courses it was practiced in. Only
   abilities with at least one first try are listed. The other courses (courses.py)
-  are loaded once, on the first such request, so starting the server stays quick.
+  are loaded once, when the server starts.
 - POST /api/report {nickname, problem_id, reason, note}: a student reports a problem
   (T7i). From then on it is not picked for anyone, and live writing does not count it
   as a fresh problem, until someone checks it and clears the report
@@ -62,7 +62,6 @@ into Grassroot would add sign-in and server-side sessions (see PRD.md).
 
 import os
 import random
-import threading
 from collections.abc import Callable, Mapping
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -79,7 +78,7 @@ from practice_engine import __version__
 from practice_engine.abilities import load_abilities
 from practice_engine.ai import AIClient, AIConfigError, client_from_env, read_env_file
 from practice_engine.checking import can_read, check_answer, why_unreadable
-from practice_engine.courses import DATA, load_every_course
+from practice_engine.courses import DATA, generated_file, load_every_course
 from practice_engine.formulas import pretty, show_number, to_latex
 from practice_engine.generate import picture_saved
 from practice_engine.live import LiveWriter, load_generated
@@ -222,6 +221,12 @@ def create_app(
             on_new=lambda problem: problems.__setitem__(problem.id, problem),
             **({"folder": folder} | (live_options or {})),
         )
+    # Every other course in the data folder, loaded once here, so a student's answers
+    # there count toward their abilities (T11d). A broken one is left out with a line.
+    every_other, left_out = load_every_course(data_folder)
+    for line in left_out:
+        print(line)
+    others = [other for other in every_other if other.id != course.id]
     lessons = {lesson.id: lesson for unit in course.units for lesson in unit.lessons}
     # Lesson id -> the skills taught up to and including it, in curriculum order.
     taught_by: dict[str, set[str]] = {}
@@ -321,20 +326,8 @@ def create_app(
         list, so one request works on one unchanging list from start to end."""
         return course.model_copy(update={"problems": list(course.problems)})
 
-    # The courses in the data folder, loaded on the first abilities request (not at
-    # start, so starting the app stays quick; decided 2026-12-21). The lock makes two
-    # first requests at once load them only once.
-    loaded: dict[str, list[Course]] = {}
-    loading = threading.Lock()
-
     def every_course() -> list[Course]:
         """This course as it is now, then every other course in the data folder."""
-        with loading:
-            if "courses" not in loaded:
-                loaded["courses"], lines = load_every_course(data_folder)
-                for line in lines:
-                    print(line)
-        others = [other for other in loaded["courses"] if other.id != course.id]
         return [snapshot(), *others]
 
     def next_batch(db, nickname: str) -> list[dict]:
@@ -492,7 +485,7 @@ def create_app(
     def abilities_view(request: StartRequest) -> dict:
         try:
             listed = load_abilities()
-        except ValueError:
+        except (OSError, ValueError):  # missing, unreadable or not a sound list
             raise HTTPException(503, "The list of abilities can't be read right now.") from None
         courses = every_course()
         titles = {known.id: known.title for known in courses}
@@ -709,7 +702,7 @@ def _app_from_settings() -> FastAPI:
     # The .env file's settings, with the shell's winning; os.environ is left as it is.
     settings = {**read_env_file(REPO / ".env"), **os.environ}
     course_path = Path(settings.get("PRACTICE_COURSE") or DEFAULT_COURSE)
-    generated = REPO / "data" / "generated" / course_path.parent.name / "problems.json"
+    generated = generated_file(REPO / "data", course_path.parent.name)
     ai, off_because = None, live_off_reason(settings)
     if off_because is None:
         try:
