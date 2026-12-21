@@ -148,7 +148,8 @@
           },
           "hint": "Force times distance is work. Which principle connects the work done on an object to its speed?",
           "explanation": "The work-energy theorem says the net work on the {thing} equals its change in kinetic energy. Work needs exactly what you know, a force and a distance, so you never need the time.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "How much work does your push do on the {thing}, in joules?",
@@ -156,7 +157,8 @@
           "answer": "W",
           "hint": "For a constant force that points along the motion, work is force times the distance moved: W = Fd.",
           "explanation": "Your push points the same way the {thing} moves, so W = Fd = {F} N × {d} m = {W} J.",
-          "skill": "work_constant_force"
+          "skill": "work_constant_force",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Derive an expression for the {thing}'s speed at the end of the push, in terms of F, d and m.",
@@ -165,7 +167,8 @@
           "symbols": ["F", "d", "m"],
           "hint": "The {thing} starts at rest, so its kinetic energy goes from 0 to ½mv². Set ½mv² equal to the work Fd, then solve for v.",
           "explanation": "Starting from rest, ½mv² = Fd. So v² = 2Fd/m, and v = √(2Fd/m).",
-          "skill": "kinetic_energy"
+          "skill": "kinetic_energy",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "What is the {thing}'s speed at the end of the push, in m/s?",
@@ -173,7 +176,8 @@
           "answer": "v",
           "hint": "Use your expression from the last step with F = {F} N, d = {d} m and m = {m} kg.",
           "explanation": "v = √(2Fd/m) = √(2 × {W} J ÷ {m} kg) = {v} m/s.",
-          "skill": "kinetic_energy"
+          "skill": "kinetic_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "If the {thing} had twice the mass, with the same push over the same distance, how would its final speed change?",
@@ -192,7 +196,8 @@
           },
           "hint": "From your formula, v = √(2Fd/m). What happens to v when m is doubled?",
           "explanation": "The push does the same work, so ½mv² is the same. With twice the mass, v² is cut in half, so v is divided by √2: about 0.71 times as fast.",
-          "skill": "kinetic_energy"
+          "skill": "kinetic_energy",
+          "ability": "predict_a_change"
         }
       ]
     },
@@ -283,7 +288,8 @@
           },
           "hint": "The graph shows the force over a distance, not over time. Which principle uses a force over a distance to find a change in speed?",
           "explanation": "A force over a distance does work, and the work-energy theorem says the net work equals the change in kinetic energy. A force-position graph gives the work directly, so you never need the time.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "How do you find the work the force does from x = 0 to x = {c} m?",
@@ -300,7 +306,8 @@
           },
           "hint": "For a force that changes with position, W = ∫F dx. What does an integral look like on a graph?",
           "explanation": "W = ∫F dx, which is the area between the graph and the x-axis. Where F is negative the force points backward, so that area counts as negative work.",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "read_a_graph"
         },
         {
           "prompt": "How much work does the force do from x = 0 to x = {a} m, in joules?",
@@ -308,7 +315,8 @@
           "answer": "Wa",
           "hint": "From x = 0 to x = {a} m the graph makes a triangle. The area of a triangle is ½ × base × height.",
           "explanation": "That part is a triangle with base {a} m and height {F0} N, so W = ½ × {a} m × {F0} N = {Wa} J.",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "read_a_graph"
         },
         {
           "prompt": "How much work does the force do from x = 0 to x = {c} m, in joules?",
@@ -316,7 +324,8 @@
           "answer": "W",
           "hint": "Split the area into shapes: a triangle, a rectangle and a triangle above the axis, then a small triangle below it. Add the areas above the axis and subtract the area below.",
           "explanation": "Above the axis: ½({a})({F0}) + ({flat})({F0}) + ½({p})({F0}) = {Wup} J. Below the axis: ½({q})({F1}) = {Wdown} J, counted as negative. Net work = {Wup} − {Wdown} = {W} J.",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "read_a_graph"
         },
         {
           "prompt": "What is the {thing}'s speed at x = {c} m, in m/s?",
@@ -324,7 +333,8 @@
           "answer": "v",
           "hint": "The {thing} starts at rest, so all the net work becomes kinetic energy: ½mv² = net work. Solve for v.",
           "explanation": "½({m} kg)v² = {W} J, so v = √(2 × {W} ÷ {m}) = {v} m/s.",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Where between x = 0 and x = {c} m is the {thing} moving fastest?",
@@ -343,7 +353,8 @@
           },
           "hint": "Ask, at each part of the graph: is the force speeding the {thing} up or slowing it down?",
           "explanation": "Before x = {z} m the force points forward, so it speeds the {thing} up. After x = {z} m it points backward and slows the {thing} down. So the speed is greatest at x = {z} m, where F = 0.",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "read_a_graph"
         }
       ]
     },
@@ -419,7 +430,8 @@
           },
           "hint": "Forces that act over a distance do work. Which principle connects the total work on an object to its speed?",
           "explanation": "The work-energy theorem: the net work done by all the forces equals the change in kinetic energy. The rope does positive work and friction does negative work.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Derive an expression for the normal force on the {thing}, in terms of m, g, F and θ.",
@@ -428,7 +440,8 @@
           "symbols": ["m", "g", "F", "theta"],
           "hint": "The {thing} does not move up or down, so the upward forces balance the downward force. There are two upward forces (one is part of the rope's pull) and one downward force. Solve that balance for N.",
           "explanation": "Vertically, N + F sin θ = mg, so N = mg − F sin θ. The rope lifts part of the weight, so the {surface} pushes up less.",
-          "skill": "newtons_laws"
+          "skill": "newtons_laws",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "How much work does the rope do on the {thing}, in joules?",
@@ -436,7 +449,8 @@
           "answer": "Wrope",
           "hint": "Only the part of the pull along the motion does work. The rope is θ above the horizontal, so that part is F cos θ, and the work is that part times the distance moved.",
           "explanation": "W = Fd cos θ = {F} N × {d} m × cos {theta}° = {Wrope} J.",
-          "skill": "work_constant_force"
+          "skill": "work_constant_force",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How much work do gravity and the normal force do on the {thing}?",
@@ -455,7 +469,8 @@
           },
           "hint": "W = Fd cos θ, where θ is the angle between the force and the motion.",
           "explanation": "Gravity points down and the normal force points up, but the {thing} moves sideways. Each is at 90° to the motion, and cos 90° = 0, so each does zero work.",
-          "skill": "work_constant_force"
+          "skill": "work_constant_force",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Suppose the rope pulled horizontally with the same {F} N force instead. How would the size of the work done by friction change?",
@@ -472,7 +487,8 @@
           },
           "hint": "Friction's size is μN. Write N for the angled rope and for a horizontal rope, then compare.",
           "explanation": "At an angle, the rope lifts part of the weight, so N = mg − F sin θ. Pulled level, N = mg, which is larger. Friction's size, μN, grows, so friction does more negative work.",
-          "skill": "work_constant_force"
+          "skill": "work_constant_force",
+          "ability": "predict_a_change"
         },
         {
           "prompt": "How much work does friction do on the {thing}, in joules? Include the sign.",
@@ -480,7 +496,8 @@
           "answer": "Wfric",
           "hint": "Friction's size is μ times the normal force N you found in step 2. It points against the motion, so its work is negative: W = −(μN) × (distance moved).",
           "explanation": "N = mg − F sin θ = {N:.1f} N, so W = −μNd = −{mu:.2f} × {N:.1f} N × {d} m = {Wfric} J.",
-          "skill": "work_constant_force"
+          "skill": "work_constant_force",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Derive an expression for the net work done on the {thing} as it moves a distance d, in terms of F, θ, μ, m, g and d.",
@@ -489,7 +506,8 @@
           "symbols": ["F", "theta", "mu", "m", "g", "d"],
           "hint": "Net work is the sum of each force's work. Only the rope and friction do work here. Write the rope's work (Fd cos θ), then friction's work (negative: its size is μ times the normal force from step 2, times d), and add them.",
           "explanation": "W_net = W_rope + W_friction = Fd cos θ − μ(mg − F sin θ)d. Gravity and the normal force add nothing, because they are perpendicular to the motion.",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "What is the {thing}'s speed after it has moved {d} m, in m/s?",
@@ -497,7 +515,8 @@
           "answer": "v",
           "hint": "The {thing} starts at rest, so ½mv² equals the net work: the rope's work plus friction's negative work.",
           "explanation": "Net work = {Wrope} J + ({Wfric} J) = {Wnet} J. Then ½({m} kg)v² = {Wnet} J, so v = {v} m/s.",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -570,7 +589,8 @@
           },
           "hint": "Time is not part of work or energy. Which principle gives the acceleration, so you can use a motion equation for the time?",
           "explanation": "Newton's second law gives the acceleration from the net force, a = ΣF/m. The forces are constant, so the acceleration is too, and d = ½at² gives the time.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the {thing}'s acceleration, in m/s²?",
@@ -578,7 +598,8 @@
           "answer": "a",
           "hint": "The net force is your push minus friction, and friction's size is μ times the normal force. On a level {surface} the normal force equals the weight, mg. Then a = net force ÷ m.",
           "explanation": "Friction = μmg = {mu:.2f} × {m} kg × 9.8 m/s² = {f} N. Net force = {F} − {f} = {Fnet} N, so a = {Fnet} N ÷ {m} kg = {a} m/s².",
-          "skill": "newtons_laws"
+          "skill": "newtons_laws",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How long does the push take, in seconds?",
@@ -586,7 +607,8 @@
           "answer": "t",
           "hint": "The {thing} starts at rest and the acceleration is constant, so d = ½at². Solve for t.",
           "explanation": "d = ½at², so t = √(2d/a) = √(2 × {d} m ÷ {a} m/s²) = {t} s.",
-          "skill": "newtons_laws"
+          "skill": "newtons_laws",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How much work does your push do on the {thing}, in joules?",
@@ -594,7 +616,8 @@
           "answer": "Wpush",
           "hint": "Your push is constant and points along the motion, so its work is force times the distance moved.",
           "explanation": "W = Fd = {F} N × {d} m = {Wpush} J.",
-          "skill": "work_constant_force"
+          "skill": "work_constant_force",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How much work does friction do on the {thing}, in joules? Include the sign.",
@@ -602,7 +625,8 @@
           "answer": "Wfric",
           "hint": "Friction (size μmg, as in step 2) points against the motion, so its work is negative: −(friction) × (distance moved).",
           "explanation": "W = −μmg·d = −{f} N × {d} m = {Wfric} J.",
-          "skill": "work_constant_force"
+          "skill": "work_constant_force",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Use the work-energy theorem to find the {thing}'s speed at the end of the push, in m/s.",
@@ -610,7 +634,8 @@
           "answer": "v",
           "hint": "The {thing} starts at rest, so ½mv² equals the net work: your push's work plus friction's negative work.",
           "explanation": "Net work = {Wpush} J + ({Wfric} J) = {Wnet} J, and ½({m} kg)v² = {Wnet} J gives v = {v} m/s. That matches v = at from Newton's law.",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Suppose the question had asked only for the final speed, not the time. Which principle gets there most directly?",
@@ -627,7 +652,8 @@
           },
           "hint": "You know the forces and the distance, and the speed is the goal. Which principle links those in one equation?",
           "explanation": "With forces and a distance, and speed as the goal, the work-energy theorem gets there in one equation. When the goal is a time, start from Newton's second law.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         }
       ]
     },
@@ -677,7 +703,8 @@
           },
           "hint": "The force is given along the path, as a function of x. Which principle uses a force over a distance to find a change in speed?",
           "explanation": "A force over a distance does work, and the work-energy theorem says that work equals the block's change in kinetic energy.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "How do you find the work done by this force?",
@@ -694,7 +721,8 @@
           },
           "hint": "The force is different at every x. How do you add up force × (a tiny distance) over the whole path?",
           "explanation": "Because the force changes with x, W = ∫F dx from 0 to D. Multiplying one force by D only works when the force is constant.",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Derive an expression for the work done by the force from x = 0 to x = D, in terms of α and D.",
@@ -703,7 +731,8 @@
           "symbols": ["alpha", "D"],
           "hint": "Integrate αx² with respect to x using the power rule, ∫xⁿ dx = xⁿ⁺¹/(n + 1), then put in the limits x = 0 and x = D.",
           "explanation": "W = ∫₀ᴰ αx² dx = [αx³/3] from 0 to D = αD³/3.",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "How much work does the force do, in joules?",
@@ -711,7 +740,8 @@
           "answer": "W",
           "hint": "Put α = {alpha} N/m² and D = {D} m into your expression from the last step.",
           "explanation": "W = αD³/3 = {alpha} × {D}³ ÷ 3 = {W} J.",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Derive an expression for the block's speed at x = D, in terms of α, D and m.",
@@ -720,7 +750,8 @@
           "symbols": ["alpha", "D", "m"],
           "hint": "The block starts at rest, so ½mv² equals the work, αD³/3. Solve for v.",
           "explanation": "½mv² = αD³/3, so v² = 2αD³/(3m), and v = √(2αD³/(3m)).",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "What is the block's speed at x = D = {D} m, in m/s?",
@@ -728,7 +759,8 @@
           "answer": "v",
           "hint": "Use ½mv² = W with the work from step 4, or put the numbers into your expression for v.",
           "explanation": "½({m} kg)v² = {W} J, so v = {v} m/s.",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "work_it_out"
         },
         {
           "prompt": "If the force pushed the block twice as far (to x = 2D), how would the block's final speed change?",
@@ -747,7 +779,8 @@
           },
           "hint": "v is proportional to √(D³) = D^1.5. Doubling D multiplies v by 2^1.5.",
           "explanation": "W grows as D³, so twice the distance gives 2³ = 8 times the work. Speed grows as √W, so v grows by √8 = 2√2 ≈ 2.8.",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "predict_a_change"
         }
       ]
     },
@@ -773,7 +806,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the forces and how long they act, which you don't know, and it gives momentum, not height."
           },
           "hint": "With no friction, only the spring and gravity do work, and both store energy. So the total of kinetic and potential energy stays the same.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Put the forms of energy in the order the block has them, starting from the squeezed spring.",
@@ -784,7 +818,8 @@
             "Gravitational potential energy at the highest point on the ramp"
           ],
           "hint": "The spring pushes the block (spring energy becomes motion), then the block slows as it climbs (motion becomes height).",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "order_events"
         },
         {
           "prompt": "How much energy, in joules, is stored in the squeezed spring?",
@@ -792,7 +827,8 @@
           "answer": 5.63,
           "tolerance": 0.05,
           "hint": "U = ½kx² = ½ × 500 × 0.15².",
-          "skill": "potential_energy"
+          "skill": "potential_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the block's speed on the level track, in m/s?",
@@ -800,7 +836,8 @@
           "answer": 7.5,
           "tolerance": 0.05,
           "hint": "All the spring energy becomes kinetic energy: ½(0.20)v² = 5.625.",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How high up the ramp does the block rise, in meters?",
@@ -808,7 +845,8 @@
           "answer": 2.87,
           "tolerance": 0.03,
           "hint": "All the energy becomes gravitational potential energy: mgh = 5.625, so h = 5.625 / (0.20 × 9.8).",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "If the spring were squeezed twice as far (0.30 m), how would the height change?",
@@ -824,7 +862,8 @@
             "The same height": "A bigger squeeze stores more energy, so the block climbs higher."
           },
           "hint": "Spring energy is ½kx². Doubling x makes x² four times bigger, and the height follows the energy.",
-          "skill": "potential_energy"
+          "skill": "potential_energy",
+          "ability": "predict_a_change"
         }
       ]
     },
@@ -850,7 +889,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the forces and how long the swing takes, which you don't know."
           },
           "hint": "The string always pulls at right angles to the ball's motion, so it does no work. Only gravity does work, and gravity's work is already counted as potential energy.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "How far, in meters, does the ball drop from its release point to the bottom of the swing?",
@@ -858,7 +898,8 @@
           "answer": 0.24,
           "tolerance": 0.01,
           "hint": "The drop is L − L cos 37° = 1.2(1 − 0.80). Note L cos 37° is the height of the ball below the pivot, not the drop.",
-          "skill": "potential_energy"
+          "skill": "potential_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the ball's speed at the bottom, in m/s?",
@@ -866,7 +907,8 @@
           "answer": 2.17,
           "tolerance": 0.05,
           "hint": "mgh = ½mv², so v = √(2gh) = √(2 × 9.8 × 0.24).",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -892,14 +934,16 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs how long the slide takes, which you don't know."
           },
           "hint": "Friction does negative work, so K + U is not kept. Add the work of every force (gravity and friction) to get the change in kinetic energy.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "How far, in meters, does the block drop vertically?",
           "kind": "number",
           "answer": 2.5,
           "hint": "The vertical drop is the distance along the ramp times sin 30°.",
-          "skill": "potential_energy"
+          "skill": "potential_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the size of the friction force, in newtons?",
@@ -907,7 +951,8 @@
           "answer": 6.79,
           "tolerance": 0.05,
           "hint": "Friction = μN, and on a ramp the normal force is mg cos 30°, not mg. So 0.20 × 4.0 × 9.8 × cos 30°.",
-          "skill": "newtons_laws"
+          "skill": "newtons_laws",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How much work, in joules, does friction do on the block? Include the sign.",
@@ -915,7 +960,8 @@
           "answer": -33.95,
           "tolerance": 0.3,
           "hint": "Friction points up the ramp while the block moves down it: W = −6.79 × 5.0.",
-          "skill": "nonconservative_work"
+          "skill": "nonconservative_work",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the block's speed at the bottom, in m/s?",
@@ -923,7 +969,8 @@
           "answer": 5.66,
           "tolerance": 0.05,
           "hint": "Start energy plus friction's work gives end energy: mgh + W_friction = ½mv². So ½(4.0)v² = 98 − 33.95.",
-          "skill": "nonconservative_work"
+          "skill": "nonconservative_work",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -949,7 +996,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and you only know U as a function of position."
           },
           "hint": "Only the force from U(x) acts, and it has a potential energy. So the total K + U stays the same as the particle moves.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "How is the force on the particle found from U(x)?",
@@ -965,21 +1013,24 @@
             "F = −∫U dx": "This goes the wrong way: U comes from integrating F, so F comes from taking the slope of U."
           },
           "hint": "Force points downhill on the U(x) curve, which is the way U decreases. That is what the minus sign does.",
-          "skill": "force_from_potential"
+          "skill": "force_from_potential",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the force on the particle at x = 2.0 m, in newtons? Include the sign.",
           "kind": "number",
           "answer": -18,
           "hint": "dU/dx = 6x² − 6, which is 18 at x = 2. Then F = −dU/dx.",
-          "skill": "force_from_potential"
+          "skill": "force_from_potential",
+          "ability": "work_it_out"
         },
         {
           "prompt": "At what positive x, in meters, is the particle in equilibrium (zero force)?",
           "kind": "number",
           "answer": 1,
           "hint": "Set dU/dx = 6x² − 6 equal to 0 and keep the positive answer.",
-          "skill": "force_from_potential"
+          "skill": "force_from_potential",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Is the equilibrium at x = 1 m stable or unstable?",
@@ -995,7 +1046,8 @@
             "Neither, because the force is not zero there": "F = −(6x² − 6) is zero at x = 1, so it is an equilibrium."
           },
           "hint": "The second derivative, 12x, is positive at x = 1, so U curves upward there: a valley. A particle nudged out of a valley is pushed back.",
-          "skill": "force_from_potential"
+          "skill": "force_from_potential",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "The particle is released from rest at x = 0 and moves right. What is its speed at x = 1 m, in m/s?",
@@ -1003,7 +1055,8 @@
           "answer": 2.83,
           "tolerance": 0.05,
           "hint": "U(0) = 0 and U(1) = −4 J, so 4 J of potential energy became kinetic energy: ½(1.0)v² = 4.",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1029,7 +1082,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force over time, and you don't know how long the trip takes."
           },
           "hint": "Ignoring air, only gravity acts, and gravity has a potential energy. So K + U at launch equals K + U very far away.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Which formula gives gravitational potential energy when the distance from Earth's center changes a lot?",
@@ -1045,7 +1099,8 @@
             "U = GMm/r²": "GMm/r² is the size of the force, not the energy, and gravitational energy is negative."
           },
           "hint": "mgh only works close to the surface, where g barely changes. GMm/r² is the force, not the energy.",
-          "skill": "gravitational_energy"
+          "skill": "gravitational_energy",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "To just barely escape, what must the object's total energy K + U be at launch?",
@@ -1061,7 +1116,8 @@
             "Equal to mgR": "mgR uses near-surface gravity and is positive; barely escaping means K + U = 0, the same as very far away with no speed left."
           },
           "hint": "Very far away, U is 0, and an object that barely makes it arrives with K = 0. Total energy stays the same, so it was 0 at launch too.",
-          "skill": "gravitational_energy"
+          "skill": "gravitational_energy",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the escape speed, in km/s?",
@@ -1069,7 +1125,8 @@
           "answer": 11.18,
           "tolerance": 0.05,
           "hint": "½mv² − GMm/R = 0 gives v = √(2GM/R). Divide the answer in m/s by 1000.",
-          "skill": "gravitational_energy"
+          "skill": "gravitational_energy",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1095,7 +1152,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "The crate's momentum doesn't change, so its impulse is zero; that can't give the cable's work."
           },
           "hint": "The speed is steady, so the net work is zero: the cable's work plus gravity's work (−mgh) adds up to zero.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "By how much, in joules, does the crate's gravitational potential energy increase?",
@@ -1103,7 +1161,8 @@
           "answer": 2744,
           "tolerance": 5,
           "hint": "ΔU = mgΔy = 70 × 9.8 × 4.0. This is also the cable's work.",
-          "skill": "potential_energy"
+          "skill": "potential_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the motor's average power, in watts?",
@@ -1111,7 +1170,8 @@
           "answer": 548.8,
           "tolerance": 2,
           "hint": "Average power is work divided by time: 2744 J / 5.0 s.",
-          "skill": "power"
+          "skill": "power",
+          "ability": "work_it_out"
         },
         {
           "prompt": "With 10 kg more in the crate (80 kg in all), at the same power, how long would the lift take, in seconds?",
@@ -1119,7 +1179,8 @@
           "answer": 5.71,
           "tolerance": 0.05,
           "hint": "The work needed is now 80 × 9.8 × 4.0 = 3136 J. Time = work / power = 3136 / 548.8.",
-          "skill": "power"
+          "skill": "power",
+          "ability": "predict_a_change"
         }
       ]
     },
@@ -1147,35 +1208,40 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs a time and a change in momentum, and neither is given."
           },
           "hint": "You know the car's acceleration (zero at a steady speed, then 0.50 m/s²). The net force equals mass times acceleration.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "At a steady 25 m/s, how big is the driving force from the road on the tires, in newtons?",
           "kind": "number",
           "answer": 800,
           "hint": "Steady speed means zero acceleration, so the forward force exactly balances the 800 N pushing back.",
-          "skill": "newtons_laws"
+          "skill": "newtons_laws",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What power, in kilowatts, must the engine deliver?",
           "kind": "number",
           "answer": 20,
           "hint": "P = Fv = 800 × 25 watts. Divide by 1000 for kilowatts.",
-          "skill": "power"
+          "skill": "power",
+          "ability": "work_it_out"
         },
         {
           "prompt": "At the moment the car is at 25 m/s, the driver begins speeding up at 0.50 m/s². What forward force, in newtons, is needed then?",
           "kind": "number",
           "answer": 1400,
           "hint": "Forward force − 800 = ma = 1200 × 0.50.",
-          "skill": "newtons_laws"
+          "skill": "newtons_laws",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What power, in kilowatts, is the engine delivering at that moment?",
           "kind": "number",
           "answer": 35,
           "hint": "P = Fv = 1400 × 25 watts.",
-          "skill": "power"
+          "skill": "power",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1201,7 +1267,8 @@
             "Conservation of momentum (total momentum stays constant with no outside force)": "The ball's momentum isn't conserved: the bat pushes it from outside, and you know nothing about the bat's motion."
           },
           "hint": "Force times time is impulse, and impulse equals the change in momentum.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the ball's velocity before the hit?",
@@ -1217,14 +1284,16 @@
             "0 m/s": "The ball was already moving toward the bat at 40 m/s."
           },
           "hint": "Before the hit the ball moves opposite the positive direction, so its velocity is negative.",
-          "skill": "momentum_impulse"
+          "skill": "momentum_impulse",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the change in the ball's momentum, in kg·m/s?",
           "kind": "number",
           "answer": 13.5,
           "hint": "Δp = m(v_after − v_before) = 0.15 × (50 − (−40)). Subtracting a negative adds.",
-          "skill": "momentum_impulse"
+          "skill": "momentum_impulse",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the average force of the bat on the ball, in newtons?",
@@ -1232,7 +1301,8 @@
           "answer": 9000,
           "tolerance": 10,
           "hint": "Impulse = FΔt = Δp, so F = 13.5 / 0.0015.",
-          "skill": "momentum_impulse"
+          "skill": "momentum_impulse",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1258,7 +1328,8 @@
             "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the force is an outside push on the object."
           },
           "hint": "The force is given over time. Adding up F dt gives the impulse, and impulse changes momentum.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "How do you find the impulse from this force?",
@@ -1274,21 +1345,24 @@
             "Multiply the force at t = 4.0 s by 4.0 s": "F(4.0) = 0, but the force was not zero the whole time, so this misses the impulse."
           },
           "hint": "The force changes over time, so add up F dt over every small bit of time. That is the area under the F–t graph.",
-          "skill": "momentum_impulse"
+          "skill": "momentum_impulse",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the impulse, in N·s?",
           "kind": "number",
           "answer": 32,
           "hint": "∫(12t − 3t²) dt = 6t² − t³. At t = 4: 96 − 64.",
-          "skill": "momentum_impulse"
+          "skill": "momentum_impulse",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the object's speed at t = 4.0 s, in m/s?",
           "kind": "number",
           "answer": 16,
           "hint": "Impulse = Δp = mv − 0, so v = 32 / 2.0.",
-          "skill": "momentum_impulse"
+          "skill": "momentum_impulse",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1314,14 +1388,16 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force between them and how long it lasts, which you don't know."
           },
           "hint": "During the crash the car and truck push only on each other, so their total momentum is the same just before and just after. Vehicles that stick together lose kinetic energy.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is their speed just after the collision, in m/s?",
           "kind": "number",
           "answer": 7.5,
           "hint": "Momentum before = 1500 × 20 = 30,000 kg·m/s. After, it is shared by 4000 kg.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How much kinetic energy is lost in the collision, in kilojoules?",
@@ -1329,7 +1405,8 @@
           "answer": 187.5,
           "tolerance": 0.5,
           "hint": "Before: ½ × 1500 × 20² = 300 kJ. After: ½ × 4000 × 7.5² = 112.5 kJ. Subtract.",
-          "skill": "collision_types"
+          "skill": "collision_types",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1355,35 +1432,40 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force of the break and how long it lasts, which you don't know."
           },
           "hint": "The pieces push only on each other, so their total momentum stays what it was before the break.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the total momentum of the two pieces just after the break, in kg·m/s?",
           "kind": "number",
           "answer": 0,
           "hint": "The pieces only push on each other, so total momentum stays what it was before: the object was at rest.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the velocity of the 2.0 kg piece, in m/s? Include the sign.",
           "kind": "number",
           "answer": -6,
           "hint": "1.0 × 12 + 2.0 × v = 0.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the velocity of the center of mass of the two pieces after the break, in m/s?",
           "kind": "number",
           "answer": 0,
           "hint": "v_cm = total momentum / total mass. What was the total momentum before the break, and did any outside force change it?",
-          "skill": "center_of_mass"
+          "skill": "center_of_mass",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How much kinetic energy did the break release, in joules?",
           "kind": "number",
           "answer": 108,
           "hint": "½ × 1.0 × 12² + ½ × 2.0 × 6² = 72 + 36.",
-          "skill": "kinetic_energy"
+          "skill": "kinetic_energy",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1409,7 +1491,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force between the balls and how long it lasts, which you don't know."
           },
           "hint": "The balls push only on each other, so the pair's total momentum is the same before and after, in every collision.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Which facts together let you solve an elastic collision?",
@@ -1425,28 +1508,32 @@
             "Total kinetic energy is conserved, but momentum can change": "Momentum is conserved in every collision, and two unknown speeds need both facts."
           },
           "hint": "There are two unknown final velocities, so you need two equations. Elastic means kinetic energy is kept as well as momentum.",
-          "skill": "collision_types"
+          "skill": "collision_types",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the 2.0 kg ball's velocity after the collision, in m/s? Include the sign.",
           "kind": "number",
           "answer": -2,
           "hint": "For an elastic hit on a ball at rest: v₁ = (m₁ − m₂)/(m₁ + m₂) × v₀. A light ball bounces back off a heavy one, so expect a negative answer.",
-          "skill": "collision_types"
+          "skill": "collision_types",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the 4.0 kg ball's velocity after the collision, in m/s?",
           "kind": "number",
           "answer": 4,
           "hint": "Use momentum: 2.0 × 6.0 = 2.0 × (−2) + 4.0 × v₂.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Check: what is the total kinetic energy after the collision, in joules?",
           "kind": "number",
           "answer": 36,
           "hint": "Add ½mv² for each ball, using the speeds you found. Then compare with the kinetic energy before the collision.",
-          "skill": "collision_types"
+          "skill": "collision_types",
+          "ability": "check_an_answer"
         }
       ]
     },
@@ -1472,7 +1559,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force between the pucks and how long it lasts, which you don't know."
           },
           "hint": "The ice is frictionless and the pucks push only on each other, so the pair's total momentum, a vector, is the same before and after.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "In a collision in two dimensions, how is momentum conserved?",
@@ -1488,14 +1576,16 @@
             "As a total of speeds, ignoring which way each puck moves": "Momentum has a direction, so it is added as a vector, one direction at a time."
           },
           "hint": "Momentum is a vector. Each direction keeps its own total.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the second puck's x-velocity after the collision, in m/s?",
           "kind": "number",
           "answer": 3,
           "hint": "The masses are equal, so velocities add up: 4.0 = 2.0 cos 60° + v₂ₓ.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the second puck's y-velocity after the collision, in m/s? Include the sign.",
@@ -1503,7 +1593,8 @@
           "answer": -1.73,
           "tolerance": 0.03,
           "hint": "There was no y-momentum before, so 0 = 2.0 sin 60° + v₂ᵧ.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the second puck's speed, in m/s?",
@@ -1511,7 +1602,8 @@
           "answer": 3.46,
           "tolerance": 0.05,
           "hint": "Speed = √(vₓ² + vᵧ²) = √(3.0² + 1.73²).",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Was this collision elastic?",
@@ -1527,7 +1619,8 @@
             "There is no way to tell without the collision time": "Compare kinetic energy before and after; the collision time is not needed."
           },
           "hint": "Before: ½ × 0.50 × 4.0² = 4.0 J. After: ½ × 0.50 × 2.0² + ½ × 0.50 × 3.46² = 1.0 + 3.0 J.",
-          "skill": "collision_types"
+          "skill": "collision_types",
+          "ability": "check_an_answer"
         }
       ]
     },
@@ -1553,7 +1646,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force of the wood on the bullet and how long the hit lasts, which you don't know."
           },
           "hint": "The hit is so quick that the strings and gravity barely change the motion during it. The bullet and block push only on each other, so their total momentum is kept.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Put the stages of what happens in order.",
@@ -1564,7 +1658,8 @@
             "The block and bullet stop for an instant at the top of the swing"
           ],
           "hint": "Split the event into the quick collision and the slower swing that follows. Each stage keeps a different quantity.",
-          "skill": "multi_stage"
+          "skill": "multi_stage",
+          "ability": "order_events"
         },
         {
           "prompt": "Why can't you use energy conservation all the way from the moving bullet to the top of the swing?",
@@ -1580,7 +1675,8 @@
             "The strings do work on the block during the swing": "The strings pull at right angles to the motion, so they do no work."
           },
           "hint": "A collision where things stick is inelastic: most of the bullet's kinetic energy turns into heat and damage to the wood.",
-          "skill": "collision_types"
+          "skill": "collision_types",
+          "ability": "check_an_answer"
         },
         {
           "prompt": "What is the speed of the block and bullet just after the collision, in m/s?",
@@ -1588,7 +1684,8 @@
           "answer": 1.98,
           "tolerance": 0.03,
           "hint": "During the swing, energy is conserved: ½v² = gh, so v = √(2 × 9.8 × 0.20).",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What was the bullet's speed before it hit, in m/s?",
@@ -1596,7 +1693,8 @@
           "answer": 398,
           "tolerance": 1.5,
           "hint": "During the collision, momentum is conserved: 0.010 × v = (0.010 + 2.0) × 1.98.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1622,21 +1720,24 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the pulling force and the time, which you don't know, and it gives momentum, not a position."
           },
           "hint": "The rope's pulls are inside the system. With no outside force, the center of mass keeps its velocity, which is zero here.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "How far from skater A's starting spot do they meet, in meters?",
           "kind": "number",
           "answer": 4,
           "hint": "They meet at the center of mass: x_cm = (60 × 0 + 40 × 10) / 100, measured from skater A.",
-          "skill": "center_of_mass"
+          "skill": "center_of_mass",
+          "ability": "work_it_out"
         },
         {
           "prompt": "At one moment skater A moves at 0.80 m/s. How fast is skater B moving then, in m/s?",
           "kind": "number",
           "answer": 1.2,
           "hint": "Total momentum stays zero: 60 × 0.80 = 40 × v_B.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1662,14 +1763,16 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the catch's force and how long it pushes, which you don't know."
           },
           "hint": "The catch's push is inside the rod, and the ice is frictionless. So the total momentum stays zero, as it was before the snap.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the rod's total mass, in kg?",
           "kind": "number",
           "answer": 6,
           "hint": "M = ∫λ dx = ∫3x dx = 1.5x², from 0 to 2.0.",
-          "skill": "center_of_mass"
+          "skill": "center_of_mass",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Which expression gives the rod's center of mass?",
@@ -1685,7 +1788,8 @@
             "x_cm = (∫λ dx) / 2.0 m": "∫λ dx is the mass, so this gives mass per meter, not a position."
           },
           "hint": "Each small piece dm = λ dx counts with weight x. The middle of the rod is only right when the rod is the same all along.",
-          "skill": "center_of_mass"
+          "skill": "center_of_mass",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "Where is the center of mass, in meters from x = 0?",
@@ -1693,14 +1797,16 @@
           "answer": 1.33,
           "tolerance": 0.04,
           "hint": "∫3x² dx = x³, which is 8 from 0 to 2.0. Then x_cm = 8 / 6.",
-          "skill": "center_of_mass"
+          "skill": "center_of_mass",
+          "ability": "work_it_out"
         },
         {
           "prompt": "The left piece (x = 0 to 1.0 m) has a mass of 1.5 kg and slides left at 3.0 m/s. What is the right piece's velocity, in m/s? Take +x as positive and include the sign.",
           "kind": "number",
           "answer": 1,
           "hint": "Total momentum stays zero. The right piece's mass is 6 − 1.5 = 4.5 kg, so 1.5 × (−3.0) + 4.5 × v = 0.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1726,7 +1832,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse would give how long the box takes to stop, not how far it slides."
           },
           "hint": "You want a distance. Friction acting over a distance does work, and that work takes away the box's kinetic energy.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the size of the friction force, in newtons?",
@@ -1734,14 +1841,16 @@
           "answer": 4.9,
           "tolerance": 0.02,
           "hint": "Friction = μN, and on a level floor N = mg. So 0.25 × 2.0 × 9.8.",
-          "skill": "newtons_laws"
+          "skill": "newtons_laws",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the box's starting kinetic energy, in joules?",
           "kind": "number",
           "answer": 16,
           "hint": "K = ½mv² = ½ × 2.0 × 4.0².",
-          "skill": "kinetic_energy"
+          "skill": "kinetic_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How far, in meters, does the box slide before it stops?",
@@ -1749,7 +1858,8 @@
           "answer": 3.27,
           "tolerance": 0.05,
           "hint": "Friction's work takes away all the kinetic energy: 16 − 4.9 × d = 0, so d = 16 / 4.9.",
-          "skill": "nonconservative_work"
+          "skill": "nonconservative_work",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1810,7 +1920,8 @@
           },
           "hint": "The foam's force is given along the squeeze, as a function of x. Which principle uses a force over a distance to find a change in speed?",
           "explanation": "The foam's force acts over a distance, so it does work, and the work-energy theorem says that work takes away the {thing}'s kinetic energy.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Which gives the work the foam does on the {thing} while it is squeezed a distance d?",
@@ -1827,7 +1938,8 @@
           },
           "hint": "The force changes as the foam squeezes, so add up F dx. The work is negative because the foam pushes against the motion.",
           "explanation": "The force changes as the foam squeezes, so the work is an integral, ∫βx² dx from 0 to d. It is negative because the foam pushes against the motion.",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "What is the {thing}'s kinetic energy just before it reaches the bumper, in joules?",
@@ -1835,7 +1947,8 @@
           "answer": "K",
           "hint": "Kinetic energy is K = ½mv², using the speed before the bumper, v₀.",
           "explanation": "K = ½mv₀² = ½ × {m} kg × ({v0} m/s)² = {K} J.",
-          "skill": "kinetic_energy"
+          "skill": "kinetic_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How much work does the foam do on the {thing} by the time it stops, in joules? Include the sign.",
@@ -1843,7 +1956,8 @@
           "answer": "-K",
           "hint": "The foam is the only force doing work, and the {thing} ends at rest. By the work-energy theorem, the foam's work equals the change in kinetic energy: final minus starting.",
           "explanation": "W = ΔK = 0 − {K} J = −{K} J. The foam takes away all the kinetic energy.",
-          "skill": "work_energy_theorem"
+          "skill": "work_energy_theorem",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Derive an expression for how far the {thing} squeezes the foam, d, in terms of m, v₀ and β.",
@@ -1852,7 +1966,8 @@
           "symbols": ["m", "v0", "beta"],
           "hint": "Work out −∫βx² dx from 0 to d (the power rule gives −βd³/3). Set it equal to the change in kinetic energy, −½mv₀², and solve for d.",
           "explanation": "−βd³/3 = −½mv₀², so d³ = 3mv₀²/(2β), and d = ∛(3mv₀²/(2β)).",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "write_a_relation"
         },
         {
           "prompt": "How far does the {thing} squeeze the foam, in meters?",
@@ -1860,7 +1975,8 @@
           "answer": "d",
           "hint": "Use your expression for d, or βd³/3 = K with the kinetic energy from step 3.",
           "explanation": "βd³/3 = {K} J, so d³ = 3 × {K} ÷ {beta} and d = {d} m.",
-          "skill": "work_variable_force"
+          "skill": "work_variable_force",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1886,21 +2002,24 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force as a function of time, and you only know U as a function of position."
           },
           "hint": "There is no friction, and the only force along the wire comes from U(x). So the total K + U stays the same as the bead moves.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "What is the force on the bead at x = 0, in newtons? Include the sign.",
           "kind": "number",
           "answer": 12,
           "hint": "dU/dx = 6x − 12, which is −12 at x = 0. Then F = −dU/dx.",
-          "skill": "force_from_potential"
+          "skill": "force_from_potential",
+          "ability": "work_it_out"
         },
         {
           "prompt": "At what x, in meters, is the bead in equilibrium (zero force)?",
           "kind": "number",
           "answer": 2,
           "hint": "Set dU/dx = 6x − 12 equal to 0.",
-          "skill": "force_from_potential"
+          "skill": "force_from_potential",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the bead's speed at x = 2.0 m, in m/s?",
@@ -1908,14 +2027,16 @@
           "answer": 3.46,
           "tolerance": 0.05,
           "hint": "U(0) = 0 and U(2) = 12 − 24 = −12 J, so 12 J became kinetic energy: ½(2.0)v² = 12.",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How far to the right, in meters, does the bead go before it turns around?",
           "kind": "number",
           "answer": 4,
           "hint": "It turns around where K = 0 again, so U is back to its starting value, 0: 3x² − 12x = 0. Keep the answer that is not x = 0.",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "work_it_out"
         }
       ]
     },
@@ -1941,7 +2062,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force over time, and you don't know how long the climb takes."
           },
           "hint": "With the engine off and no air, only gravity acts, and gravity has a potential energy. So K + U at launch equals K + U at the top.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Does the probe escape Earth or fall back?",
@@ -1957,7 +2079,8 @@
             "It escapes, because gravity gets weaker farther away": "Gravity gets weaker but never stops; with negative K + U the probe can't get very far away."
           },
           "hint": "Per kilogram, K = ½(8000)² = 3.2 × 10⁷ J and U = −GM/R ≈ −6.25 × 10⁷ J. Their sum is negative, so the probe is bound to Earth.",
-          "skill": "gravitational_energy"
+          "skill": "gravitational_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How far from Earth's center, in km, is the probe at its highest point?",
@@ -1965,7 +2088,8 @@
           "answer": 13050,
           "tolerance": 60,
           "hint": "½v² − GM/R = −GM/r, with v in m/s. Solve for r, then divide by 1000 for km.",
-          "skill": "gravitational_energy"
+          "skill": "gravitational_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How high above Earth's surface, in km, does the probe rise?",
@@ -1973,7 +2097,8 @@
           "answer": 6680,
           "tolerance": 60,
           "hint": "Subtract Earth's radius, 6370 km, from the distance to the center.",
-          "skill": "gravitational_energy"
+          "skill": "gravitational_energy",
+          "ability": "work_it_out"
         },
         {
           "prompt": "Using mgh with g = 9.8 m/s² gives a height of only about 3270 km. Why is the real height bigger?",
@@ -1989,7 +2114,8 @@
             "mgh measures the height from Earth's center instead of the surface": "In mgh, h is measured from the surface; the trouble is that g isn't 9.8 m/s² far up."
           },
           "hint": "mgh assumes g stays 9.8 m/s² all the way up. Far from Earth gravity is weaker, so each meter of climb costs less energy.",
-          "skill": "gravitational_energy"
+          "skill": "gravitational_energy",
+          "ability": "check_an_answer"
         }
       ]
     },
@@ -2015,7 +2141,8 @@
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the forces and how long the slide takes, which you don't know."
           },
           "hint": "On the ramp there is no friction, and only gravity does work. So K + U at the top equals K + U at the bottom.",
-          "skill": "choose_principle"
+          "skill": "choose_principle",
+          "ability": "pick_the_idea"
         },
         {
           "prompt": "Put the stages of what happens in order.",
@@ -2026,7 +2153,8 @@
             "The joined blocks slide to a stop (friction's work takes away their kinetic energy)"
           ],
           "hint": "Each stage keeps track of something different: energy on the frictionless ramp, momentum in the quick hit, and friction's work on the rough floor.",
-          "skill": "multi_stage"
+          "skill": "multi_stage",
+          "ability": "order_events"
         },
         {
           "prompt": "What is the block's speed at the bottom of the ramp, in m/s?",
@@ -2034,7 +2162,8 @@
           "answer": 3.96,
           "tolerance": 0.05,
           "hint": "mgh = ½mv², so v = √(2 × 9.8 × 0.80).",
-          "skill": "energy_conservation"
+          "skill": "energy_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "What is the speed of the joined blocks just after they stick, in m/s?",
@@ -2042,7 +2171,8 @@
           "answer": 0.99,
           "tolerance": 0.02,
           "hint": "Momentum is conserved in the hit: 1.0 × 3.96 = (1.0 + 3.0) × v.",
-          "skill": "momentum_conservation"
+          "skill": "momentum_conservation",
+          "ability": "work_it_out"
         },
         {
           "prompt": "How far, in centimeters, do the joined blocks slide before they stop?",
@@ -2050,7 +2180,8 @@
           "answer": 12.5,
           "tolerance": 0.3,
           "hint": "Friction's work takes away their kinetic energy: 0.40 × 4.0 × 9.8 × d = ½ × 4.0 × 0.99². Then turn meters into centimeters.",
-          "skill": "nonconservative_work"
+          "skill": "nonconservative_work",
+          "ability": "work_it_out"
         }
       ]
     }

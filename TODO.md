@@ -6,7 +6,7 @@
 
 - [ ] **T11 Skills that carry across courses (started 2026-12-21).** My mentor said (2026-12-17, see `docs/leeland-advice-2026-12-17.md`) that my skills feel arbitrary: they are topics to know ("work by a constant force"), not things you can do ("make an inference from a text"), and skills that carry across courses would be huge. So every step keeps its course skill (what to know) and also names one **ability** (what the student is doing) from one shared list for every course, and a student's abilities follow them from course to course (PRD decision 19). **Done when:** every physics step and every AI-written step names an ability, a student's abilities are worked out from their answers in every course, the course home shows them, and the simulation shows whether a head start from another course helps.
   - [x] T11a A shared list of abilities, `data/abilities.json`, each with what it means and examples from three subjects, grouped like the College Board's own cross-course practices. Draft names for me to review (see Needs Jonathon). (done 2026-12-21: 13 draft abilities, including my mentor's "make an inference from a text"; code refuses an ability with examples from fewer than 3 subjects, which caught one of the drafts)
-  - [ ] T11b A step may name one ability; the course checker refuses one that is not on the list; every physics step names one.
+  - [x] T11b A step may name one ability; the course checker refuses one that is not on the list; every physics step names one. (done 2026-12-21: all 131 physics steps. Most are "work a calculation through" (71) or "pick the idea that fits" (37), and only 3 read a graph, so physics practices few abilities. A review moved 2 steps and suggested a "make a representation" ability, such as drawing a force diagram, which the page can't check yet)
   - [ ] T11c The AI writer names an ability for every step it writes, and the house rules refuse a written step without one, or with one not on the list.
   - [ ] T11d A student's ability numbers, worked out with the same method as skills (decision 3), from their answers in every course.
   - [ ] T11e The course home shows "Abilities that go with you": each ability the student has practiced, in any course.
@@ -15,7 +15,7 @@
 
 ## Needs Jonathon
 
-- Review the draft abilities in `data/abilities.json` (T11a): the names, and whether any are missing or should go. They are my call; the engine works with any list.
+- Review the draft abilities in `data/abilities.json` (T11a): the names, and whether any are missing or should go. They are my call; the engine works with any list. A reviewer suggested adding "make a representation" (draw a force diagram or an energy bar chart), which is College Board Science Practice 1 in physics but can't be checked on the page yet.
 - Use the product myself, as a student, a few short sessions before 7 January, and write down whether it makes a big difference (my mentor, 2026-12-17).
 - On 7 January, bring back my four open questions from the last meeting (end of `docs/leeland-advice-2026-12-17.md`).
 - Find 3 to 5 students for a short tryout (T8).

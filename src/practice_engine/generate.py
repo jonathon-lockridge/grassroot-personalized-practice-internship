@@ -669,6 +669,10 @@ def _step_from_reply(step: dict, fixed: bool) -> dict:
     explanation = (step.get("explanation") or "").strip()
     if explanation:
         data["explanation"] = step["explanation"]
+    # The ability the step practices (PRD decision 19); "" or missing: none named.
+    ability = (step.get("ability") or "").strip()
+    if ability:
+        data["ability"] = ability
     if kind == "choice":
         data["options"] = step["options"]
         data["answer"] = step["answer"]
@@ -715,6 +719,7 @@ def problem_to_reply(problem: Problem) -> dict:
                 "prompt": step.prompt,
                 "kind": step.kind,
                 "skill": step.skill,
+                "ability": step.ability or "",
                 "options": list(step.options or []),
                 "answer": "" if isinstance(step.answer, list) else str(step.answer),
                 "order": list(step.answer) if isinstance(step.answer, list) else [],

@@ -29,6 +29,7 @@ This file describes those shapes and offers these helpers:
   numbers change, and the problem with its numbers filled in for one variant (a
   whole number that picks the numbers; the same variant always gives the same ones).
 - general_skills(course): the ids of the skills the course marks as general.
+  (A step may also name an ability from the shared list; see abilities.py.)
 - picture_path(folder, picture) and read_picture(folder, picture): where a course's
   saved picture is, and its bytes and kind (None when the file is missing).
 
@@ -54,6 +55,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from practice_engine.abilities import ability_ids
 from practice_engine.formulas import (
     FormulaError,
     blanks_in,
@@ -162,6 +164,11 @@ class Step(CourseShape):
     # (right, or the answer shown). Explaining a right answer, not only a wrong one,
     # was asked for in my 3.2 tryout (decided 2026-11-29). May be left out for now.
     explanation: str | None = None
+    # The ability this step practices, from the shared list in data/abilities.json, such
+    # as "read_a_graph": what the student is doing, next to `skill`, what they need to
+    # know (PRD decision 19, decided 2026-12-21). May be left out (T11c makes AI-written
+    # steps name one).
+    ability: str | None = None
 
 
 class NumberRange(CourseShape):
@@ -518,7 +525,26 @@ def validate_course(course: Course, growing: bool = False) -> list[str]:
     complaints += _check_step_kinds(course)
     complaints += _check_sources(course)
     complaints += _check_pictures(course)
+    complaints += _check_abilities(course)
     return complaints
+
+
+def _check_abilities(course: Course) -> list[str]:
+    """A step's ability, when it names one, is on the shared list (PRD decision 19).
+    A list that can't be read is one complaint, never a crash."""
+    if all(step.ability is None for problem in course.problems for step in problem.steps):
+        return []
+    try:
+        known = ability_ids()
+    except ValueError as error:
+        return [f"The shared list of abilities can't be read: {error}"]
+    return [
+        f"Problem '{problem.id}', step {position}: ability '{step.ability}' is not on the "
+        "shared list in data/abilities.json."
+        for problem in course.problems
+        for position, step in enumerate(problem.steps, start=1)
+        if step.ability is not None and step.ability not in known
+    ]
 
 
 def general_skills(course: Course) -> set[str]:
