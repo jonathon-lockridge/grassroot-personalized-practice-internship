@@ -38,7 +38,10 @@ from practice_engine.simulate import (
     ScriptedStudent,
     StudentProfile,
     _batch_faults,
+    _beats,
     _head_to_head,
+    _quit_lines,
+    _seeds,
     compare,
     engine_policy,
     expert_order,
@@ -522,3 +525,96 @@ def test_the_command_runs_every_kind(capsys):
 def test_the_command_refuses_an_unknown_set_of_kinds():
     with pytest.raises(SystemExit):
         main(["--types", "nonsense", "--course", str(COURSE)])
+
+
+# Review fixes for step T10
+
+
+def test_no_two_students_share_random_numbers_across_nearby_seeds():
+    # Before this fix, seed 1's impatient students were seed 2's usual students.
+    first_draws = []
+    for seed in (1, 2, 3):
+        for kind_number in range(len(ALL_STUDENT_TYPES)):
+            for number in range(5):
+                student_seed, order_seed = _seeds(seed, kind_number, number)
+                first_draws.append(np.random.default_rng(student_seed).random())
+                first_draws.append(np.random.default_rng(order_seed).random())
+    assert len(set(first_draws)) == len(first_draws)
+
+
+def test_the_usual_kinds_keep_their_old_seeds():
+    assert _seeds(1, 0, 3) == (100_003, 1_100_003)
+    assert _seeds(7, 1, 0) == (710_000, 1_710_000)
+
+
+def test_a_quick_forgetter_bkt_student_has_already_forgotten_before_answering():
+    # The over-practice check asks knows() before the day's first answer, so the
+    # forgetting must already have happened by then.
+    course = tiny_course()
+    student = BktStudent(course, np.random.default_rng(5), QUICK_FORGETTERS)
+    student._known = {"a": True, "b": False, "c": False}
+    student.answer(step_on(course, "c"), START)
+    assert student.knows("a", START + timedelta(days=60)) is False
+    usual = BktStudent(course, np.random.default_rng(5))
+    usual._known = {"a": True, "b": False, "c": False}
+    usual.answer(step_on(course, "c"), START)
+    assert usual.knows("a", START + timedelta(days=60)) is True
+
+
+def test_beats_says_yes_no_tie_or_nothing_to_compare():
+    assert _beats(0.5, 0.4) == "yes"
+    assert _beats(0.4, 0.5) == "no"
+    assert _beats(0.5, 0.5) == "tie"
+    assert _beats(None, 0.5) == "-"
+    assert _beats(0.5, None) == "-"
+
+
+def made_run(finished: int | None, known: float, quit_at: int | None = None) -> RunResult:
+    """A hand-made result: steps to know everything, the same knowledge at every
+    checkpoint, and when the student quit."""
+    return RunResult(
+        steps_to_all_known=finished,
+        knowledge_at_checkpoint={steps: known for steps in CHECKPOINTS},
+        patience=6,
+        quit_at_step=quit_at,
+    )
+
+
+def test_the_summary_gives_the_right_verdict_in_the_right_column():
+    results = {
+        # Engine: 2 finished, knowledge 0.504 (shown as 0.50).
+        ("Kind", "Engine"): [made_run(10, 0.504), made_run(20, 0.504), made_run(None, 0.504)],
+        # Random: 1 finished, knowledge 0.496 (also 0.50: a tie once rounded).
+        ("Kind", "Random"): [made_run(10, 0.496), made_run(None, 0.496), made_run(None, 0.496)],
+        # Expert: 3 finished, knowledge 0.70.
+        ("Kind", "Expert"): [made_run(10, 0.7), made_run(10, 0.7), made_run(10, 0.7)],
+    }
+    lines = format_summary(results).splitlines()
+    finished = next(line for line in lines if line.strip().startswith("Finished"))
+    assert finished.split() == ["Finished", "2", "1", "3", "yes", "no"]
+    known = next(line for line in lines if line.strip().startswith("Known @100"))
+    assert known.split() == ["Known", "@100", "0.50", "0.50", "0.70", "tie", "no"]
+
+
+def test_the_quit_lines_count_who_quit_and_how_far_they_got():
+    runs = {
+        "Engine": [made_run(None, 0, 5), made_run(None, 0, 30), made_run(None, 0)],
+        "Random": [made_run(None, 0), made_run(None, 0), made_run(None, 0)],
+        "Expert": [made_run(None, 0, 4), made_run(None, 0, 9), made_run(None, 0, 25)],
+    }
+    assert _quit_lines(runs, 3) == [
+        "  Quit: Engine 2 of 3, median steps before quitting 5, 1 within the first 20 steps.",
+        "  Quit: Random 0 of 3, median steps before quitting -, 0 within the first 20 steps.",
+        "  Quit: Expert 3 of 3, median steps before quitting 9, 2 within the first 20 steps.",
+    ]
+
+
+def test_the_kind_names_read_well_before_the_word_students():
+    for kind in ALL_STUDENT_TYPES:
+        assert not kind.endswith("s"), kind  # not "fast learners students"
+
+
+def test_the_note_on_quitting_matches_the_code(capsys):
+    main(["--types", "all", "--students", "1", "--max-steps", "20", "--course", str(COURSE)])
+    printed = capsys.readouterr().out
+    assert "quits before knowing every skill does not count as finished" in printed

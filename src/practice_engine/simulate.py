@@ -83,7 +83,7 @@ TRULY_KNOWN = 0.9
 NEW_SKILL_WINDOW = 30
 # For impatient students: a quit within this many steps counts as quitting early.
 EARLY_QUIT_STEPS = 20
-# The most students of each kind, so every student gets their own seed (see compare).
+# The most students of each kind, so the usual two kinds' seeds stay apart (see _seeds).
 MAX_STUDENTS = 10_000
 # Added to a student's seed to seed the random order, so the problems it draws are
 # not tied to the student's hidden numbers or answers.
@@ -208,10 +208,10 @@ class BktStudent(_Student):
         self._guess = rng.uniform(*profile.guess)
         self._slip = rng.uniform(*profile.slip)
         self._known = {skill_id: rng.random() < BKT_START_KNOWN for skill_id in self._skills}
+        self._forgot_until: datetime | None = None  # forgetting is worked out up to here
 
     def answer(self, step: Step, now: datetime) -> bool:
-        if self._forget > 0:  # only then, so the usual student draws no extra numbers
-            self._forget_since_last_answer(now)
+        self._catch_up(now)
         self._clock = now
         knows = self._known[step.skill]
         right = self._rng.random() < (1 - self._slip if knows else self._guess)
@@ -221,18 +221,31 @@ class BktStudent(_Student):
         return right
 
     def knowledge_at(self, now: datetime | None) -> dict[str, float]:
+        # A student who forgets first forgets whatever they would have by `now`, so
+        # asking before the day's first answer already sees last night's forgetting.
+        self._catch_up(now)
         return {skill_id: 1.0 if known else 0.0 for skill_id, known in self._known.items()}
 
-    def _forget_since_last_answer(self, now: datetime) -> None:
-        """Each known skill may have been forgotten since the last answer: with a
-        chance of 1 - (1 - f) ** days, where f is the chance for one day."""
-        if self._clock is None:
+    def _catch_up(self, now: datetime | None) -> None:
+        """Each known skill may have been forgotten since the time forgetting was last
+        worked out: with a chance of 1 - (1 - f) ** days, where f is the chance for one
+        day. What is forgotten is drawn once and kept, so time only moves forward.
+        Only for a student who forgets, so the usual student draws no extra numbers.
+        (decided 2026-12-21)"""
+        if self._forget == 0 or now is None:
             return
-        days = max(0.0, (now - self._clock) / timedelta(days=1))
+        if self._forgot_until is None:  # the first time: nothing to forget yet
+            self._forgot_until = now
+            return
+        if now <= self._forgot_until:
+            return
+        days = (now - self._forgot_until) / timedelta(days=1)
         chance = 1 - (1 - self._forget) ** days
-        for skill_id, known in self._known.items():
-            if known and self._rng.random() < chance:
+        draws = self._rng.random(len(self._skills))  # one number per skill
+        for skill_id, draw in zip(self._skills, draws, strict=True):
+            if self._known[skill_id] and draw < chance:
                 self._known[skill_id] = False
+        self._forgot_until = now
 
 
 class CurveStudent(_Student):
@@ -297,11 +310,12 @@ STUDENT_TYPES = {"BKT-like": BktStudent, "Learning-curve": CurveStudent}
 
 # Every kind for step T10: the two usual kinds first (so their seeds stay the same),
 # then each profile on both models. The names are drafts for me to review.
+# Each name reads well with "students" after it, as the report prints it.
 PROFILES = {
-    "fast learners": FAST_LEARNERS,
-    "slow learners": SLOW_LEARNERS,
-    "quick forgetters": QUICK_FORGETTERS,
-    "guessers": GUESSERS,
+    "fast-learning": FAST_LEARNERS,
+    "slow-learning": SLOW_LEARNERS,
+    "quick-forgetting": QUICK_FORGETTERS,
+    "guessing": GUESSERS,
     "impatient": IMPATIENT,
 }
 
@@ -342,7 +356,7 @@ def engine_policy(
     return [pick.problem_id for pick in picks]
 
 
-def make_random_policy(seed: int) -> Policy:
+def make_random_policy(seed: int | tuple[int, ...]) -> Policy:
     """A policy that draws BATCH_SIZE different problems at random each time. The same
     seed gives the same draws."""
     rng = np.random.default_rng(seed)
@@ -568,10 +582,10 @@ def compare(
     results: dict[tuple[str, str], list[RunResult]] = {}
     for kind_number, (kind, make_student) in enumerate(types.items()):
         for number in range(students):
-            student_seed = seed * 100_000 + kind_number * 10_000 + number
+            student_seed, order_seed = _seeds(seed, kind_number, number)
             policies = {
                 "Engine": engine_policy,
-                "Random": make_random_policy(student_seed + RANDOM_ORDER_SEED_OFFSET),
+                "Random": make_random_policy(order_seed),
                 "Expert": expert_policy,
             }
             for order in ORDERS:
@@ -579,6 +593,20 @@ def compare(
                 run = run_student(course, student, policies[order], max_steps, start)
                 results.setdefault((kind, order), []).append(run)
     return results
+
+
+def _seeds(seed: int, kind_number: int, number: int) -> tuple[int | tuple, int | tuple]:
+    """The seed for one student and the seed for their random order. The usual two
+    kinds keep the seeds they had in step T6, so their numbers do not move. Every
+    other kind is seeded with (seed, kind number, student number) together, so no two
+    students share random numbers, even across runs with nearby seeds. With one
+    number, a 12th kind would have reached into the next seed's students.
+    (decided 2026-12-21)"""
+    if kind_number < len(STUDENT_TYPES):
+        student_seed = seed * 100_000 + kind_number * 10_000 + number
+        return student_seed, student_seed + RANDOM_ORDER_SEED_OFFSET
+    # The extra 1 marks the random order's seed, apart from the student's own.
+    return (seed, kind_number, number), (seed, kind_number, number, 1)
 
 
 def format_report(course: Course, results: dict[tuple[str, str], list[RunResult]]) -> str:
@@ -595,9 +623,8 @@ def format_report(course: Course, results: dict[tuple[str, str], list[RunResult]
             f"{checkpoint_heads}{'Over-practice':>15}"
         )
         for order in ORDERS:
-            finished = [r.steps_to_all_known for r in runs[order]]
-            done = sum(1 for steps in finished if steps is not None)
-            median = _median_steps(finished)
+            done = _finished(runs[order])
+            median = _median_steps([r.steps_to_all_known for r in runs[order]])
             known = "".join(f"{_checkpoint(runs[order], steps):>12}" for steps in CHECKPOINTS)
             counted = sum(r.counted_steps for r in runs[order])
             over = sum(r.over_practice for r in runs[order]) / counted if counted else 0
@@ -878,7 +905,8 @@ def main(argv: list[str] | None = None) -> None:
         types = ALL_STUDENT_TYPES
         print(f"Impatient students quit for good after {IMPATIENT.patience} wrong first tries")
         print("in a row in one day. A student who quit counts in Known @N with what they knew")
-        print("when they quit, and never counts as finished.")
+        print("when they quit.")
+        print("A student who quits before knowing every skill does not count as finished.")
     print()
     results = compare(course, args.students, args.seed, args.max_steps, types=types)
     print(format_report(course, results))
