@@ -58,6 +58,7 @@ from practice_engine.ai import (
 from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import (
     ability_faults,
+    caption_faults,
     picture_needed_faults,
     quote_faults,
     resolve_faults,
@@ -816,8 +817,9 @@ def check_problem(
 ) -> list[str]:
     """The four checks, cheapest first, stopping at the first that finds faults:
     (a) the course checker and lesson rules, (c) the house rules, an ability from the
-    shared list on every step (newly written problems only, decided 2026-12-21) and,
-    with a source, quotations word for word from it, all in code; then (b) the blind
+    shared list on every step and no step answered by its picture's caption (newly
+    written problems only, decided 2026-12-21) and, with a source, quotations word for
+    word from it, all in code; then (b) the blind
     re-solve (and, with a source or a picture, a solve without it, which must fail on
     most steps) and (d) the quality review, which ask the AI. A problem built on a
     picture is checked with the picture itself, read from the course `folder`; if its
@@ -828,7 +830,8 @@ def check_problem(
         return faults
     source = source_of(course, problem.source)
     picture = picture_of(course, problem.picture)
-    faults = rule_faults(problem, picture) + ability_faults(problem) + quote_faults(problem, source)
+    faults = rule_faults(problem, picture) + ability_faults(problem)
+    faults += caption_faults(problem, picture) + quote_faults(problem, source)
     if faults:
         return faults
     image = read_picture(folder, picture) if picture is not None else None

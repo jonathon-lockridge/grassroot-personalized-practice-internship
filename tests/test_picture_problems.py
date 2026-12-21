@@ -703,3 +703,105 @@ def test_a_source_based_lesson_with_pictures_keeps_its_source_rules(tmp_path) ->
     assert "use one from another lesson only for an idea that compares it" in user
     assert "practices only the lesson skills its source suits" in user
     assert "one source or one picture" in user
+
+
+# The caption under the picture is seen by every student (decided 2026-12-21).
+
+
+def captioned(title: str, date: str = "2010"):
+    """The test picture with another title (and date) on Commons."""
+    return leaf_course().pictures[0].model_copy(update={"title": title, "date": date})
+
+
+def test_a_step_whose_answer_the_caption_names_is_a_fault() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    # Step 2's right answer, "Stoma", is in no wrong option and not in the text.
+    faults = caption_faults(picture_problem(), captioned("Stoma diagram"))
+
+    assert len(faults) == 1
+    assert faults[0].startswith("step 2: the picture's caption")
+    assert "'Stoma diagram'" in faults[0] and "'stoma'" in faults[0]
+    assert "the caption cannot change" in faults[0]
+
+
+def test_a_plural_in_the_caption_still_names_the_answer() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    assert len(caption_faults(picture_problem(), captioned("Stomas of a leaf"))) == 1
+
+
+def test_a_caption_word_in_a_wrong_option_too_is_no_fault() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    # Step 2's right answer is "Stoma": with a wrong option saying stoma too, the
+    # caption cannot pick it out.
+    data = leaf_problem()
+    data["steps"][1]["options"] = ["Stoma", "Upper skin", "Stoma cells"]
+    assert caption_faults(Problem.model_validate(data), captioned("Stoma diagram")) == []
+
+
+def test_a_caption_word_the_text_already_says_is_no_fault() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    picture = captioned("Stoma diagram")
+    said = "Look at the diagram of a leaf and its stoma. Your goal: name its layers."
+    assert caption_faults(picture_problem(prompt=said), picture) == []
+    data = leaf_problem()
+    data["steps"][1]["prompt"] = "Which part, a stoma or a layer, is on the underside?"
+    assert caption_faults(Problem.model_validate(data), picture) == []
+
+
+def test_generic_caption_words_never_count() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    data = leaf_problem()
+    data["steps"][1]["options"] = ["Labelled diagram", "Upper skin", "Palisade cells"]
+    data["steps"][1]["answer"] = "Labelled diagram"
+    data["steps"][1]["feedback"] = {"Upper skin": "No.", "Palisade cells": "No."}
+    problem = Problem.model_validate(data)
+    title = "Labelled diagram of the leaf, multilingual version"
+    assert caption_faults(problem, captioned(title)) == []
+
+
+def test_a_number_step_answered_by_the_caption_date_is_a_fault() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    data = leaf_problem()
+    step = leaf_number_step("In which year was this diagram drawn? Answer as a number.", 1912)
+    data["steps"] = [*data["steps"], step]
+    picture = captioned("Parts of a leaf", date="1912-05-09")
+
+    faults = caption_faults(Problem.model_validate(data), picture)
+    assert len(faults) == 1 and faults[0].startswith("step 4:") and "'1912'" in faults[0]
+    data["prompt"] = "This diagram was drawn in 1912. " + data["prompt"]
+    assert caption_faults(Problem.model_validate(data), picture) == []
+
+
+def test_no_picture_no_caption_faults() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    assert caption_faults(picture_problem(), None) == []
+
+
+def test_a_caption_giveaway_is_found_before_any_ai_call(tmp_path) -> None:
+    course = leaf_course(pictures=[PICTURE | {"title": "Stoma diagram"}])
+    ai = FakeAI({})
+
+    faults = check_problem(
+        ai, course, lesson(course), picture_problem(), [], folder=with_file(tmp_path)
+    )
+
+    assert len(faults) == 1 and "caption" in faults[0]
+    assert ai.calls == []
+
+
+def test_saved_problems_are_not_held_to_the_caption_rule(tmp_path) -> None:
+    from practice_engine.live import load_generated, save_problems
+
+    course = leaf_course(pictures=[PICTURE | {"title": "Stoma diagram"}])
+    path = tmp_path / "generated" / "problems.json"
+    save_problems(path, [picture_problem()])
+
+    loaded, skipped = load_generated(course, path, folder=with_file(tmp_path))
+    assert skipped == [] and loaded[0].id == "read_the_leaf"

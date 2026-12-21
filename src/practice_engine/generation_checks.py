@@ -3,7 +3,8 @@
 A problem is checked in four ways, cheapest first (decided 2026-11-29):
 (a) the course checker, validate_course in models.py, never relaxed;
 (c) the house rules, checked by code here: rule_faults, and, for a newly written
-    problem, ability_faults (every step names an ability);
+    problem, ability_faults (every step names an ability) and caption_faults (no
+    step is answered by the caption under its picture);
 (b) a blind re-solve by a second AI: resolve_faults (T7d);
 (d) a quality review by an AI against a written rubric: review_faults (T7e).
 A problem built around a source or a picture must also need it: source_needed_faults
@@ -131,6 +132,86 @@ def ability_faults(problem: Problem) -> list[str]:
         for position, step in enumerate(problem.steps, start=1)
         if not step.ability
     ]
+
+
+# Words in a picture's caption that name its kind, not its content, so they never
+# give an answer away (decided 2026-12-21).
+CAPTION_PLAIN_WORDS = frozenset(
+    "diagram diagrams picture pictures cartoon cartoons photo photograph chart charts "
+    "drawing drawings illustration image images version multilingual english labelled "
+    "labeled unlabelled unlabeled svg png jpg jpeg with from that this showing unknown".split()
+)
+
+
+def caption_faults(problem: Problem, picture: Picture | None) -> list[str]:
+    """Steps the picture's caption answers. The page prints the picture's title, maker
+    and date under it, so every student reads them, and the caption cannot change
+    (Commons gives it). A choice step fails when a caption word of 4 or more letters
+    is in its right option, in no wrong option, and not already in the problem's own
+    words; a number step with a fixed answer fails when that number is in the title,
+    or is the year in the date, and not in the problem's words. A word and the same
+    word with an "s" on the end count as one; other forms of a word (artery, arteries)
+    do not: this catches only a caption that names an answer word for word, and the
+    writer and reviewer are told to watch for one that implies it. Checked on the
+    first variant, for newly written problems only, like ability_faults (decided
+    2026-12-21, after "Atherosclerosis diagram" gave a heart problem away)."""
+    if picture is None:
+        return []
+    try:
+        filled = fill_problem(problem, 1) if is_template(problem) else problem
+    except FormulaError:
+        return []  # the hint check reports a problem that cannot be filled in
+    caption = f"{picture.title} {picture.author}"
+    words = {
+        _singular(word): word
+        for word in _plain(caption).split()
+        if len(word) >= 4 and not word.isdigit() and word not in CAPTION_PLAIN_WORDS
+    }
+    numbers = list(_numbers_in(caption).values())
+    numbers += [value for value in _numbers_in(picture.date).values() if value >= 100]
+    faults = []
+    for position, (step, shown) in enumerate(
+        zip(problem.steps, filled.steps, strict=True), start=1
+    ):
+        said = f"{filled.title} {filled.prompt} {shown.prompt}"
+        named = _caption_word(shown, words, said) or _caption_number(step, numbers, said)
+        if named:
+            faults.append(
+                f"step {position}: the picture's caption, shown under it ('{picture.title}'), "
+                f"names the right answer ('{named}'), so a student can answer without reading "
+                "the picture. Ask something the caption does not say; the caption cannot change."
+            )
+    return faults
+
+
+def _singular(word: str) -> str:
+    """A word without one "s" on the end, so "stomas" and "stoma" match."""
+    return word[:-1] if len(word) > 4 and word.endswith("s") else word
+
+
+def _word_set(text: str) -> set[str]:
+    return {_singular(word) for word in _plain(text).split()}
+
+
+def _caption_word(step: Step, words: dict[str, str], said: str) -> str | None:
+    """A caption word that picks out a choice step's right option, or None."""
+    if step.kind != "choice" or not isinstance(step.answer, str):
+        return None
+    wrong = set().union(*(_word_set(o) for o in step.options or [] if o != step.answer))
+    shared = (_word_set(step.answer) & words.keys()) - wrong - _word_set(said)
+    return words[min(shared)] if shared else None
+
+
+def _caption_number(step: Step, numbers: list[float], said: str) -> str | None:
+    """A caption number equal to a number step's fixed answer, or None. A template's
+    answer changes with its numbers, so it is never the caption's."""
+    if step.kind != "number" or type(step.answer) not in (int, float):
+        return None
+    given = list(_numbers_in(said).values())
+    for value in numbers:
+        if _close(value, step.answer) and not any(_close(value, g) for g in given):
+            return show_number(value)
+    return None
 
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
