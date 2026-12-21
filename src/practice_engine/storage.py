@@ -46,6 +46,10 @@ The helpers:
 - load_tries(db, course, nickname, problem_id, step_position, since): the student's
   saved tries at one step from `since` on, oldest first, each with what was given.
 - load_mastery(db, course, nickname): the student's MasteryState, rebuilt.
+- load_every_answer(db, courses, nickname): the student's answers in every course,
+  each with its step, for working out abilities (PRD decision 19). An answer's
+  ability is not saved: it is read from the course as it is now, so if a step's
+  ability is changed later, its old answers count toward the new one.
 - check_saved_answers(db, course): plain complaints about saved answers that no
   longer match the course file. An empty list means they all match.
 - save_picks(db, course, nickname, picks, created_at) and load_picks(db, course,
@@ -85,7 +89,14 @@ from typing import NamedTuple
 
 from practice_engine.checking import check_answer
 from practice_engine.mastery import find_step, new_mastery_state, step_table, update_mastery
-from practice_engine.models import Course, MasteryState, StepAnswer, fill_problem, is_template
+from practice_engine.models import (
+    Course,
+    MasteryState,
+    Step,
+    StepAnswer,
+    fill_problem,
+    is_template,
+)
 from practice_engine.selection import MissedStep, Pick
 
 # What a student can give as an answer: text, a number, or a list of texts (an order).
@@ -377,6 +388,27 @@ def load_mastery(db: sqlite3.Connection, course: Course, nickname: str) -> Maste
     return state
 
 
+def load_every_answer(
+    db: sqlite3.Connection, courses: list[Course], nickname: str
+) -> list[tuple[StepAnswer, Step, str]]:
+    """The student's saved answers in every one of `courses`, oldest first.
+
+    Each item is (the answer, the step it answers as the course is now, the course's
+    id), for working out abilities (mastery.ability_mastery). The same rule as
+    load_mastery applies: an answer whose step is gone, or now practices a different
+    skill than when it was saved, is left out. So is an answer in a course not given.
+    A template problem's step comes unfilled: its ability, kind and number of options
+    are the same in every variant.
+    """
+    tables = {course.id: step_table(course) for course in courses}
+    kept = []
+    for answer, saved_skill, course_id in _answer_rows(db, nickname, None):
+        step = tables.get(course_id, {}).get((answer.problem_id, answer.step_position))
+        if step is not None and step.skill == saved_skill:
+            kept.append((answer, step, course_id))
+    return kept
+
+
 def check_saved_answers(
     db: sqlite3.Connection, course: Course, nickname: str | None = None
 ) -> list[str]:
@@ -603,11 +635,19 @@ def _load_answers(
     db: sqlite3.Connection, course: Course, nickname: str
 ) -> list[tuple[StepAnswer, str]]:
     """The student's saved answers, oldest first, each with the skill saved beside it."""
+    return [(answer, skill) for answer, skill, _ in _answer_rows(db, nickname, course.id)]
+
+
+def _answer_rows(
+    db: sqlite3.Connection, nickname: str, course_id: str | None
+) -> list[tuple[StepAnswer, str, str]]:
+    """The student's saved answers, oldest first, each with the skill saved beside it
+    and the course's id. With `course_id` None, the answers in every course."""
     rows = db.execute(
         "SELECT nickname, problem_id, step_position, correct, seconds, hints_used,"
-        " answered_at, attempt, skill_id, variant FROM answers"
-        " WHERE nickname = ? AND course_id = ? ORDER BY answered_at, seq",
-        (nickname, course.id),
+        " answered_at, attempt, skill_id, variant, course_id FROM answers"
+        " WHERE nickname = ? AND (? IS NULL OR course_id = ?) ORDER BY answered_at, seq",
+        (nickname, course_id, course_id),
     ).fetchall()
     return [
         (
@@ -623,6 +663,7 @@ def _load_answers(
                 variant=row[9],
             ),
             row[8],
+            row[10],
         )
         for row in rows
     ]

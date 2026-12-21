@@ -14,7 +14,7 @@ about what the student knew. A right first try made after reading a hint counts 
 half a right answer (decided 2026-11-20): the student did some of the work, but not
 alone. A wrong first try after a hint is an ordinary wrong answer.
 
-Four main helpers:
+Five main helpers:
 
 - new_mastery_state(course, nickname): a new student's state, every skill at the
   starting value.
@@ -24,10 +24,15 @@ Four main helpers:
   mastered: a high number and a short streak of right first tries with no hint.
 - chance_correct(state, step): how likely the student is to get a step right on the
   first try, for the next-problem rules.
+- ability_mastery(nickname, answered): the student's number for each ability (PRD
+  decision 19), from their answers in every course. Abilities use the same method
+  and the same fixed numbers as skills (decided 2026-12-21).
 
 And small shared ones, also used by selection.py and storage.py so the engine has
 one version of each:
 
+- updated_number(before, step, answer): one skill's or ability's number after one
+  answer; the method itself, shared by update_mastery and ability_mastery.
 - has_mastery_streak(first_tries): the streak half of is_mastered, for a list of
   one skill's first tries that the caller already has.
 - counts_as_right(answer): right with no hint. right_after_hint(answer): right, but
@@ -36,11 +41,13 @@ one version of each:
 - step_table(course): a look-up table (problem id, step position) -> step, built once
   so a long history does not search the whole course for every answer.
 
-Nothing here knows about algebra or physics, and nothing here touches the web
-server or stored data.
+Nothing here knows about algebra or physics, or which courses there are, and nothing
+here touches the web server or stored data.
 """
 
 import math
+from collections.abc import Callable
+from typing import NamedTuple
 
 from practice_engine.models import Course, MasteryState, Step, StepAnswer
 
@@ -137,6 +144,22 @@ def update_mastery(state: MasteryState, answer: StepAnswer, course: Course) -> M
         # this try says little about what they knew. Leave mastery as it was.
         return state.model_copy(deep=True)
 
+    # Copy the table, then change only this skill, so the state passed in stays as it was.
+    mastery = dict(state.mastery)
+    mastery[step.skill] = updated_number(before, step, answer)
+    return MasteryState(nickname=state.nickname, course_id=state.course_id, mastery=mastery)
+
+
+def updated_number(before: float, step: Step, answer: StepAnswer) -> float:
+    """One skill's or ability's number (0 to 1) after one answer to `step`.
+
+    This is the method itself, used by update_mastery for skills and by
+    ability_mastery for abilities, so both follow the same rules. Only a first try
+    (attempt 1) changes the number; a later try gives `before` back unchanged.
+    """
+    if answer.attempt > 1:
+        return before
+
     guess = _guess_chance(step)
     right = answer.correct  # a hinted right answer is worked out as right, then halved below
 
@@ -172,12 +195,7 @@ def update_mastery(state: MasteryState, answer: StepAnswer, course: Course) -> M
         after = min(after, before)
 
     # Keep the number between 0 and 1, in case rounding in the arithmetic nudged it out.
-    after = min(1.0, max(0.0, after))
-
-    # Copy the table, then change only this skill, so the state passed in stays as it was.
-    mastery = dict(state.mastery)
-    mastery[step.skill] = after
-    return MasteryState(nickname=state.nickname, course_id=state.course_id, mastery=mastery)
+    return min(1.0, max(0.0, after))
 
 
 def is_mastered(
@@ -198,13 +216,7 @@ def is_mastered(
     _check_course(state, course)
     if state.mastery.get(skill_id, START_MASTERY) < MASTERED:
         return False
-    try:
-        by_time = sorted(history, key=lambda answer: answer.answered_at)
-    except TypeError:
-        raise ValueError(
-            "The answer times mix ones with a time zone and ones without, so they "
-            "cannot be put in order."
-        ) from None
+    by_time = _oldest_first(history, lambda answer: answer.answered_at)
     steps = step_table(course)
     # The student's first tries on this skill, oldest first, leaving out right ones
     # made after a hint. A step no longer in the course gives None, so it is left out.
@@ -216,6 +228,41 @@ def is_mastered(
         and _skill_in(steps, answer) == skill_id
     ]
     return has_mastery_streak(first_tries)
+
+
+class AbilityNumber(NamedTuple):
+    """One ability's number for a student, as ability_mastery gives it back."""
+
+    mastery: float  # 0 to 1, worked out like a skill's number
+    first_tries: int  # how many first tries practiced it
+    courses: list[str]  # the ids of the courses it was practiced in, first one first
+
+
+def ability_mastery(
+    nickname: str, answered: list[tuple[StepAnswer, Step, str]]
+) -> dict[str, AbilityNumber]:
+    """The student's number for each ability they have practiced, in any course.
+
+    `answered` is their answers from every course, each as (the answer, the step it
+    answers, the course's id). They are replayed oldest first. Every ability starts
+    at START_MASTERY and moves by the same rules as a skill (updated_number): only
+    first tries count, a right one after a hint is half credit, and a fast wrong one
+    counts for less (decided 2026-12-21). A step that names no ability, and an
+    answer by someone else, change nothing. Only abilities with at least one first
+    try are given back. Stops with a ValueError if the answer times cannot be put in
+    order (some with a time zone and some without).
+    """
+    numbers: dict[str, AbilityNumber] = {}
+    for answer, step, course_id in _oldest_first(answered, lambda item: item[0].answered_at):
+        if answer.nickname != nickname or step.ability is None or answer.attempt > 1:
+            continue
+        mastery, first_tries, courses = numbers.get(step.ability, (START_MASTERY, 0, []))
+        if course_id not in courses:
+            courses = [*courses, course_id]
+        numbers[step.ability] = AbilityNumber(
+            updated_number(mastery, step, answer), first_tries + 1, courses
+        )
+    return numbers
 
 
 def has_mastery_streak(first_tries: list[StepAnswer]) -> bool:
@@ -242,6 +289,19 @@ def chance_correct(state: MasteryState, step: Step, course: Course | None = None
         _check_course(state, course)
     mastery = state.mastery.get(step.skill, START_MASTERY)
     return mastery * (1 - SLIP_CHANCE) + (1 - mastery) * _guess_chance(step)
+
+
+def _oldest_first(items: list, when: Callable) -> list:
+    """`items` sorted by the time `when` gives for each, oldest first. Items with the
+    same time keep their order. Stops with a plain ValueError if some times have a
+    time zone and some do not, since those cannot be put in order."""
+    try:
+        return sorted(items, key=when)
+    except TypeError:
+        raise ValueError(
+            "The answer times mix ones with a time zone and ones without, so they "
+            "cannot be put in order."
+        ) from None
 
 
 def _check_course(state: MasteryState, course: Course) -> None:

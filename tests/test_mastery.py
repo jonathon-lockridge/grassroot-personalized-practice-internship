@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from ability_courses import tiny_course
 
 # The course file, found from this test file's own location (see test_models.py).
 # The physics course with push_cart's numbers frozen (see plain_course.py).
@@ -14,6 +15,7 @@ from practice_engine.mastery import (
     MASTERED,
     MASTERY_STREAK,
     START_MASTERY,
+    ability_mastery,
     chance_correct,
     counts_as_right,
     find_step,
@@ -23,8 +25,9 @@ from practice_engine.mastery import (
     right_after_hint,
     step_table,
     update_mastery,
+    updated_number,
 )
-from practice_engine.models import Course, MasteryState, StepAnswer, load_course
+from practice_engine.models import Course, MasteryState, Step, StepAnswer, load_course
 
 # In the course, problem push_cart has three steps:
 # step 1 is a choice step with 4 options, skill choose_principle;
@@ -485,3 +488,142 @@ def test_has_mastery_streak_looks_at_the_newest_first_tries_only() -> None:
     assert has_mastery_streak([answer(2, False, minute=-1)] + right) is True  # old miss
     assert has_mastery_streak(right + [answer(2, False, minute=60)]) is False  # new miss
     assert has_mastery_streak(right + [hinted]) is True  # a hinted right one is skipped
+
+
+# ---------- one number after one answer, and abilities (T11d) ----------
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        answer(1, True),
+        answer(1, False),
+        answer(1, False, seconds=1),  # a fast wrong answer counts for less
+        answer(1, True, hints_used=1),  # partial credit
+        answer(1, False, hints_used=1),
+        answer(2, True),
+        answer(2, False),
+        answer(2, False, attempt=2),  # a second try changes nothing
+    ],
+)
+def test_updated_number_is_exactly_what_update_mastery_does(given: StepAnswer) -> None:
+    course = load_course(COURSE)
+    state = new_mastery_state(course, "sam")
+    step = find_step(course, given.problem_id, given.step_position)
+    for before in (START_MASTERY, 0.5, 0.9):
+        state.mastery[step.skill] = before
+
+        after = update_mastery(state, given, course).mastery[step.skill]
+
+        assert updated_number(before, step, given) == after
+
+
+def test_updated_number_leaves_a_second_try_alone() -> None:
+    step = find_step(load_course(COURSE), "push_cart", 1)
+    assert updated_number(0.42, step, answer(1, True, attempt=2)) == 0.42
+
+
+# Two tiny courses whose first step practices the same ability; step 2 has none.
+BIOLOGY = tiny_course("test-biology", "Test biology", "read_a_graph")
+HISTORY = tiny_course("test-history", "Test history", "read_a_graph", skill="s_two")
+WITH_ABILITY = BIOLOGY.problems[0].steps[0]
+NO_ABILITY = BIOLOGY.problems[0].steps[1]
+
+
+def tiny(
+    correct: bool,
+    minute: int = 0,
+    step=WITH_ABILITY,
+    course: str = "test-biology",
+    nickname: str = "sam",
+    **changes,
+) -> tuple[StepAnswer, Step, str]:
+    """One answered step as ability_mastery takes it: (answer, its step, course id)."""
+    position = 1 if step is WITH_ABILITY else 2
+    given = StepAnswer(
+        nickname=nickname,
+        problem_id="first",
+        step_position=position,
+        correct=correct,
+        seconds=changes.pop("seconds", 20),
+        hints_used=changes.pop("hints_used", 0),
+        answered_at=START_TIME + timedelta(minutes=minute),
+        attempt=changes.pop("attempt", 1),
+    )
+    return given, step, course
+
+
+def test_an_ability_rises_on_a_right_first_try() -> None:
+    numbers = ability_mastery("sam", [tiny(True)])
+
+    assert set(numbers) == {"read_a_graph"}
+    assert numbers["read_a_graph"].mastery > START_MASTERY
+    assert numbers["read_a_graph"].first_tries == 1
+    assert numbers["read_a_graph"].courses == ["test-biology"]
+
+
+def test_an_ability_falls_on_a_wrong_first_try() -> None:
+    right = ability_mastery("sam", [tiny(True)])["read_a_graph"].mastery
+    then_wrong = ability_mastery("sam", [tiny(True), tiny(False, minute=1)])
+
+    assert then_wrong["read_a_graph"].mastery < right
+    assert then_wrong["read_a_graph"].first_tries == 2
+
+
+def test_steps_with_no_ability_are_left_out() -> None:
+    assert ability_mastery("sam", [tiny(True, step=NO_ABILITY)]) == {}
+    assert ability_mastery("sam", []) == {}
+    with_one = ability_mastery("sam", [tiny(True), tiny(False, minute=1, step=NO_ABILITY)])
+    assert with_one == ability_mastery("sam", [tiny(True)])
+
+
+def test_only_first_tries_count_for_an_ability() -> None:
+    once = ability_mastery("sam", [tiny(False)])
+    with_second_try = ability_mastery("sam", [tiny(False), tiny(True, minute=1, attempt=2)])
+
+    assert with_second_try == once
+    assert with_second_try["read_a_graph"].first_tries == 1
+
+
+def test_other_students_answers_are_ignored() -> None:
+    mine = ability_mastery("sam", [tiny(True)])
+    assert ability_mastery("sam", [tiny(True), tiny(False, minute=1, nickname="kim")]) == mine
+    assert ability_mastery("sam", [tiny(True, nickname="kim")]) == {}
+
+
+def test_answers_are_replayed_oldest_first() -> None:
+    in_order = [tiny(True, minute=0), tiny(False, minute=1), tiny(True, minute=2)]
+    shuffled = [in_order[2], in_order[0], in_order[1]]
+
+    assert ability_mastery("sam", shuffled) == ability_mastery("sam", in_order)
+
+
+def test_answers_from_two_courses_build_one_ability() -> None:
+    history_step = HISTORY.problems[0].steps[0]
+    answered = [
+        tiny(True, minute=0),
+        tiny(False, minute=5, step=history_step, course="test-history"),
+    ]
+
+    number = ability_mastery("sam", answered)["read_a_graph"]
+
+    first = updated_number(START_MASTERY, WITH_ABILITY, answered[0][0])
+    assert number.mastery == updated_number(first, history_step, answered[1][0])
+    assert number.first_tries == 2
+    assert number.courses == ["test-biology", "test-history"]
+
+
+def test_a_right_answer_after_a_hint_raises_an_ability_less() -> None:
+    plain = ability_mastery("sam", [tiny(True)])["read_a_graph"].mastery
+    hinted = ability_mastery("sam", [tiny(True, hints_used=1)])["read_a_graph"].mastery
+
+    assert START_MASTERY < hinted < plain
+
+
+def test_ability_times_that_cannot_be_ordered_are_a_plain_error() -> None:
+    given, step, course = tiny(True)
+    with_zone = given.model_copy(update={"answered_at": given.answered_at.replace(tzinfo=UTC)})
+    without = given.model_copy(update={"answered_at": given.answered_at.replace(tzinfo=None)})
+
+    with pytest.raises(ValueError, match="cannot be put in order"):
+        ability_mastery("sam", [(with_zone, step, course), (without, step, course)])
