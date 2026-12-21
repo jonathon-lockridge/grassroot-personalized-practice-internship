@@ -1,10 +1,10 @@
-"""Checks for the simulated students (step T6).
+"""Checks for the simulated students (steps T6 and T10).
 
 Most tests use a tiny course built in code, so a run takes a moment. One test runs
 the real physics course with a few students, to make sure the command works on it.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -23,18 +23,27 @@ from practice_engine.models import (
 )
 from practice_engine.selection import Pick
 from practice_engine.simulate import (
+    ALL_STUDENT_TYPES,
     CHECKPOINTS,
+    DEFAULT_PROFILE,
+    FAST_LEARNERS,
+    GUESSERS,
+    IMPATIENT,
+    QUICK_FORGETTERS,
+    SLOW_LEARNERS,
     STUDENT_TYPES,
     BktStudent,
     CurveStudent,
     RunResult,
     ScriptedStudent,
+    StudentProfile,
     _batch_faults,
     _head_to_head,
     compare,
     engine_policy,
     expert_order,
     format_report,
+    format_summary,
     main,
     make_random_policy,
     run_scenario,
@@ -93,10 +102,10 @@ def step_on(course: Course, skill_id: str) -> Step:
 
 def test_each_student_type_only_improves_the_skill_it_practices():
     course = tiny_course()
-    for make_student in STUDENT_TYPES.values():
+    for make_student in ALL_STUDENT_TYPES.values():
         student = make_student(course, np.random.default_rng(3))
         before = student.knowledge()
-        for _ in range(30):
+        for _ in range(100):  # enough for a slow learner, who can need about 40
             student.answer(step_on(course, "c"), START)
         after = student.knowledge()
         assert after["c"] > before["c"]
@@ -256,7 +265,7 @@ def test_a_student_who_never_learns_never_finishes():
 
 def test_the_engine_breaks_none_of_its_batch_rules_on_the_tiny_course():
     course = tiny_course()
-    for make_student in STUDENT_TYPES.values():
+    for make_student in ALL_STUDENT_TYPES.values():
         student = make_student(course, np.random.default_rng(2))
         result = run_student(course, student, engine_policy, max_steps=120, start=START)
         assert result.rule_breaks == []
@@ -325,3 +334,191 @@ def test_the_command_runs_on_the_physics_course(capsys):
 def test_the_command_refuses_a_count_below_one(flag):
     with pytest.raises(SystemExit):
         main([flag, "0", "--course", str(COURSE)])
+
+
+# Kinds of student (step T10)
+
+
+def test_the_two_usual_kinds_give_the_same_numbers_as_before_step_t10():
+    # Written down from a run before the kinds of student were added, so adding them
+    # cannot quietly change the usual report: (steps to know every skill, over-practice).
+    results = compare(tiny_course(), students=3, seed=11, max_steps=120)
+    found = {
+        key: [(run.steps_to_all_known, run.over_practice) for run in runs]
+        for key, runs in results.items()
+    }
+    assert found == {
+        ("BKT-like", "Engine"): [(13, 2), (6, 1), (50, 8)],
+        ("BKT-like", "Random"): [(14, 3), (19, 3), (53, 8)],
+        ("BKT-like", "Expert"): [(13, 1), (7, 1), (44, 5)],
+        ("Learning-curve", "Engine"): [(31, 3), (29, 0), (29, 0)],
+        ("Learning-curve", "Random"): [(37, 2), (33, 2), (28, 0)],
+        ("Learning-curve", "Expert"): [(33, 2), (33, 2), (33, 1)],
+    }
+
+
+def test_the_usual_kinds_come_first_in_the_full_list_with_their_names():
+    assert list(STUDENT_TYPES) == ["BKT-like", "Learning-curve"]
+    assert list(ALL_STUDENT_TYPES)[:2] == list(STUDENT_TYPES)
+    assert len(ALL_STUDENT_TYPES) == 12
+    assert "Learning-curve, impatient" in ALL_STUDENT_TYPES
+
+
+def test_fast_and_slow_learners_draw_twice_and_half_the_usual_learning():
+    course = tiny_course()
+    for kind in (BktStudent, CurveStudent):
+        usual = kind(course, np.random.default_rng(3))._learn
+        fast = kind(course, np.random.default_rng(3), FAST_LEARNERS)._learn
+        slow = kind(course, np.random.default_rng(3), SLOW_LEARNERS)._learn
+        assert fast == pytest.approx(2 * usual)
+        assert slow == pytest.approx(usual / 2)
+
+
+def test_a_fast_curve_student_learns_more_from_the_same_steps_than_a_slow_one():
+    course = tiny_course()
+    known = {}
+    for name, profile in (("fast", FAST_LEARNERS), ("usual", DEFAULT_PROFILE)):
+        known[name] = CurveStudent(course, np.random.default_rng(3), profile)
+    known["slow"] = CurveStudent(course, np.random.default_rng(3), SLOW_LEARNERS)
+    for student in known.values():
+        for _ in range(4):
+            student.answer(step_on(course, "c"), START)
+    assert known["fast"].knowledge()["c"] > known["usual"].knowledge()["c"]
+    assert known["usual"].knowledge()["c"] > known["slow"].knowledge()["c"]
+
+
+def count_right(student: BktStudent, course: Course, knows_a: bool) -> int:
+    """Right answers in 200 steps on "a", keeping the student's knowledge of "a" fixed."""
+    right = 0
+    for _ in range(200):
+        student._known["a"] = knows_a  # set the hidden truth directly, every time
+        right += student.answer(step_on(course, "a"), START)
+    return right
+
+
+def test_a_guesser_guesses_right_and_slips_more_often():
+    course = tiny_course()
+    usual = BktStudent(course, np.random.default_rng(5))
+    guesser = BktStudent(course, np.random.default_rng(5), GUESSERS)
+    assert count_right(guesser, course, knows_a=False) > count_right(usual, course, False)
+    assert count_right(guesser, course, knows_a=True) < count_right(usual, course, True)
+
+
+def test_a_quick_forgetter_curve_student_forgets_faster():
+    course = tiny_course()
+    usual = CurveStudent(course, np.random.default_rng(3))
+    forgetter = CurveStudent(course, np.random.default_rng(3), QUICK_FORGETTERS)
+    for student in (usual, forgetter):
+        for _ in range(10):
+            student.answer(step_on(course, "c"), START)
+    later = START + timedelta(days=5)
+    assert forgetter.knowledge_at(later)["c"] < usual.knowledge_at(later)["c"]
+
+
+def test_a_quick_forgetter_bkt_student_forgets_a_skill_left_alone():
+    course = tiny_course()
+    for profile, still_knows in ((DEFAULT_PROFILE, True), (QUICK_FORGETTERS, False)):
+        student = BktStudent(course, np.random.default_rng(5), profile)
+        student._known = {"a": True, "b": False, "c": False}
+        student.answer(step_on(course, "c"), START)
+        student.answer(step_on(course, "c"), START + timedelta(days=60))
+        assert student.knows("a", START + timedelta(days=60)) is still_knows
+
+
+def test_a_profile_whose_guess_and_slip_add_to_one_is_refused():
+    with pytest.raises(ValueError):
+        StudentProfile(guess=(0.4, 0.6), slip=(0.2, 0.4))
+    with pytest.raises(ValueError):
+        StudentProfile(patience=0)
+
+
+# Students who quit (step T10)
+
+
+def always_p(problem_id: str):
+    """A policy that always gives the one problem `problem_id`."""
+    return lambda *_: [problem_id]
+
+
+def test_a_student_who_misses_too_often_in_a_row_quits_and_keeps_what_they_knew():
+    course = tiny_course()
+    student = ScriptedStudent(course, wrong_skills={"a", "b", "c"}, patience=3)
+    result = run_student(course, student, engine_policy, max_steps=400, start=START)
+    assert result.quit_at_step == 3
+    assert result.steps_done == 3
+    assert result.patience == 3
+    # Every later checkpoint keeps the knowledge they had when they quit.
+    assert result.knowledge_at_checkpoint == {steps: 0.0 for steps in CHECKPOINTS}
+    assert result.knowledge_at_end == 0.0
+    assert result.steps_to_all_known is None
+
+
+def test_a_right_answer_resets_the_run_of_misses():
+    course = tiny_course()
+    student = ScriptedStudent(course, wrong_skills={"c"}, patience=2)
+    result = run_student(course, student, always_p("p2"), max_steps=60, start=START)
+    assert result.quit_at_step is None  # p2 is "a" (right), then "c" (wrong), over and over
+    assert result.steps_done >= 60
+
+
+def test_a_new_day_resets_the_run_of_misses():
+    # p1 has 2 steps and a student does 6 problems a day: 12 misses a day at most.
+    course = tiny_course()
+    patient = ScriptedStudent(course, wrong_skills={"a", "b", "c"}, patience=13)
+    result = run_student(course, patient, always_p("p1"), max_steps=60, start=START)
+    assert result.quit_at_step is None
+    impatient = ScriptedStudent(course, wrong_skills={"a", "b", "c"}, patience=12)
+    result = run_student(course, impatient, always_p("p1"), max_steps=60, start=START)
+    assert result.quit_at_step == 12
+
+
+def test_a_student_with_no_patience_limit_never_quits():
+    course = tiny_course()
+    student = ScriptedStudent(course, wrong_skills={"a", "b", "c"})
+    result = run_student(course, student, engine_policy, max_steps=60, start=START)
+    assert result.quit_at_step is None
+    assert result.patience is None
+
+
+def test_impatient_kinds_are_impatient_and_the_others_are_not():
+    course = tiny_course()
+    for kind, make_student in ALL_STUDENT_TYPES.items():
+        student = make_student(course, np.random.default_rng(1))
+        expected = IMPATIENT.patience if "impatient" in kind else None
+        assert student.patience == expected
+
+
+# The report for every kind (step T10)
+
+
+def test_the_full_report_names_every_kind_and_counts_who_quit():
+    course = tiny_course()
+    results = compare(course, students=2, seed=1, max_steps=60, types=ALL_STUDENT_TYPES)
+    assert {kind for kind, _ in results} == set(ALL_STUDENT_TYPES)
+    report = format_report(course, results)
+    for kind in ALL_STUDENT_TYPES:
+        assert kind in report
+    assert "Quit:" in report
+    summary = format_summary(results)
+    for kind in ALL_STUDENT_TYPES:
+        assert kind in summary
+    assert "Beats Random" in summary and "Beats Expert" in summary
+
+
+def test_the_usual_report_has_no_new_kinds_and_no_quitting():
+    course = tiny_course()
+    report = format_report(course, compare(course, students=2, seed=1, max_steps=60))
+    assert "Quit" not in report
+    assert "fast learners" not in report
+
+
+def test_the_command_runs_every_kind(capsys):
+    main(["--types", "all", "--students", "1", "--max-steps", "50", "--course", str(COURSE)])
+    printed = capsys.readouterr().out
+    assert "Learning-curve, impatient" in printed
+    assert "Beats Random" in printed
+
+
+def test_the_command_refuses_an_unknown_set_of_kinds():
+    with pytest.raises(SystemExit):
+        main(["--types", "nonsense", "--course", str(COURSE)])
