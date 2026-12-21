@@ -214,6 +214,60 @@ def test_only_a_first_try_marks_a_skill_as_tried() -> None:
     )
 
 
+# ---------- AI-written problems never move a start ----------
+
+
+def with_written(here: Course, ability: str) -> Course:
+    """`here` plus one AI-written problem with 4 steps on s3 that name `ability`."""
+    written = Problem(
+        id="written",
+        title="Written",
+        prompt="A problem.",
+        difficulty=1,
+        steps=[step("s3", ability) for _ in range(4)],
+        generated=True,
+    )
+    return here.model_copy(update={"problems": [*here.problems, written]})
+
+
+def test_ai_written_problems_never_change_a_skill_s_abilities() -> None:
+    # Live writing adds problems while students practice. If they counted, a new
+    # problem could lower a skill's start after the student had tried it, and the
+    # replay would then take away a "Mastered" with no new answer (review, 2026-12-21).
+    plain, grown = course(), with_written(course(), "read_a_graph")
+
+    assert skill_abilities(grown) == skill_abilities(plain)
+    assert head_start(grown, {"work_it_out": 0.9}) == head_start(plain, {"work_it_out": 0.9})
+
+
+def test_a_tried_skill_keeps_its_mastery_when_a_problem_is_written() -> None:
+    plain, grown = course(), with_written(course(), "read_a_graph")
+    every = elsewhere("work_it_out", 6, NOW - timedelta(days=1))
+    history = [
+        answer("p2", 3, True, NOW),
+        answer("p3", 1, True, NOW + timedelta(minutes=1)),
+        answer("p3", 2, True, NOW + timedelta(minutes=2)),
+    ]
+
+    def replayed(here: Course):
+        state = new_mastery_state(here, "sam", head_start_for(here, "sam", every, history))
+        for given in history:
+            state = update_mastery(state, given, here)
+        return state
+
+    before, after = replayed(plain), replayed(grown)
+    assert after.mastery["s3"] == before.mastery["s3"]
+    assert is_mastered(after, history, "s3", grown) == is_mastered(before, history, "s3", plain)
+
+
+def test_a_course_of_only_ai_written_problems_gives_no_head_start() -> None:
+    here = course()
+    written = [p.model_copy(update={"generated": True}) for p in here.problems]
+    only_written = here.model_copy(update={"problems": written})
+
+    assert head_start(only_written, {"work_it_out": 0.9}) == {}
+
+
 # ---------- after the start, ordinary BKT ----------
 
 
@@ -377,3 +431,36 @@ def test_the_head_start_setting_is_on_only_when_it_says_on(capsys) -> None:
     assert head_start_on({"HEAD_START": "yes"}) is False
     printed = capsys.readouterr().out
     assert "HEAD_START" in printed and printed.count("\n") == 1
+
+
+def test_with_head_start_the_engine_picks_from_the_raised_starts(data: Path, monkeypatch) -> None:
+    # The next-problem rules must get the raised starts too, not only the page.
+    import practice_engine.api as api
+
+    seen: list[dict] = []
+    real_one, real_batch = api.next_problem, api.next_problems
+
+    def one(course, state, *rest, **more):
+        seen.append(dict(state.starts))
+        return real_one(course, state, *rest, **more)
+
+    def batch(course, state, *rest, **more):
+        seen.append(dict(state.starts))
+        return real_batch(course, state, *rest, **more)
+
+    monkeypatch.setattr(api, "next_problem", one)
+    monkeypatch.setattr(api, "next_problems", batch)
+    clock = Clock()
+    strong_in_biology(data, clock)
+
+    for setting in (False, True):
+        seen.clear()
+        history = app_for(data, "history", clock, head_start=setting)
+        lesson = history.post("/api/lesson/next", json={"nickname": "sam"})
+        batch_reply = history.post("/api/next", json={"nickname": "sam"})
+        assert lesson.status_code == batch_reply.status_code == 200
+        assert len(seen) == 2
+        if setting:
+            assert all(starts == {"s_two": HEAD_START_MAX} for starts in seen)
+        else:
+            assert all(starts == {} for starts in seen)

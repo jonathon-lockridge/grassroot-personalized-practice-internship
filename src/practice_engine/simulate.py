@@ -68,6 +68,7 @@ import numpy as np
 
 from practice_engine.mastery import (
     START_MASTERY,
+    ability_lift,
     head_start,
     new_mastery_state,
     skill_abilities,
@@ -882,7 +883,7 @@ def ability_draws(course: Course, seed: int | tuple) -> tuple[dict[str, float], 
     for every ability the course's steps name. The same seed gives the same draws."""
     parts = seed if isinstance(seed, tuple) else (seed,)
     rng = np.random.default_rng([*parts, TRANSFER_SEED_MARK])
-    used = sorted({s.ability for p in course.problems for s in p.steps if s.ability is not None})
+    used = sorted({ability for counts in skill_abilities(course).values() for ability in counts})
     strengths = {ability: float(rng.uniform(*ABILITY_STRENGTH)) for ability in used}
     readings = {
         ability: float(np.clip(strength + rng.normal(0, ABILITY_READ_NOISE), 0, 1))
@@ -894,16 +895,12 @@ def ability_draws(course: Course, seed: int | tuple) -> tuple[dict[str, float], 
 def true_rise(course: Course, strengths: Mapping[str, float], transfer: float) -> dict[str, float]:
     """Skill id -> how much the student's true starting knowledge rises: `transfer`
     times how far its abilities' average strength is above START_MASTERY, each step
-    counted once (the same weighting as mastery.head_start). A skill whose steps name
-    no ability does not rise."""
-    rise = {}
-    for skill_id, counts in skill_abilities(course).items():
-        steps = sum(counts.values())
-        above = sum(
-            n * (strengths.get(a, START_MASTERY) - START_MASTERY) for a, n in counts.items()
-        )
-        rise[skill_id] = transfer * max(0.0, above / steps) if steps else 0.0
-    return rise
+    counted once (mastery.ability_lift, the same weighting as the engine's head start).
+    A skill whose steps name no ability does not rise."""
+    return {
+        skill_id: transfer * ability_lift(counts, strengths)
+        for skill_id, counts in skill_abilities(course).items()
+    }
 
 
 def compare_transfer(
@@ -1021,22 +1018,17 @@ def transfer_verdict(
     Otherwise it stays available but off by default, the safer choice."""
     lines: list[str] = []
     harmless = helps = True
+    chance_gains = False  # better with no true transfer: that can only be chance
     for seed, results in results_by_seed.items():
         groups = list(dict.fromkeys((kind, transfer) for kind, transfer, _ in results))
         for kind, transfer in groups:
             off, on = results[(kind, transfer, "off")], results[(kind, transfer, "on")]
             costs, gains = _costs(off, on), _gains(off, on)
             where = f"Seed {seed}, {kind} students, true transfer {transfer}"
-            if costs:
-                lines.append(f"  {where}: head start costs: {'; '.join(costs)}.")
-            elif transfer == 0:
-                lines.append(f"  {where}: head start costs nothing measurable.")
-            elif gains:
-                lines.append(f"  {where}: head start helps: {'; '.join(gains)}.")
-            else:
-                lines.append(f"  {where}: no measurable help.")
+            lines.append(f"  {where}: {_both_ways(costs, gains)}")
             if transfer == 0:
                 harmless = harmless and not costs
+                chance_gains = chance_gains or bool(gains)
             else:
                 helps = helps and not costs and bool(gains)
     if harmless and helps:
@@ -1044,14 +1036,32 @@ def transfer_verdict(
             "Verdict: head start helps when abilities carry over and costs nothing when "
             "they don't, so the rule allows it on by default."
         )
-    else:
-        why = []
-        if not helps:
-            why.append("it does not clearly help when abilities carry over")
-        if not harmless:
-            why.append("it costs something when they don't")
-        lines.append(f"Verdict: keep head start available but OFF by default: {' and '.join(why)}.")
-    return harmless and helps, lines
+        return True, lines
+    why = []
+    if not helps:
+        why.append("it does not clearly help when abilities carry over")
+    if not harmless:
+        why.append("it does worse on some measure when they don't")
+    lines.append(f"Verdict: keep head start available but OFF by default: {' and '.join(why)}.")
+    if chance_gains and not harmless:
+        # With no true transfer, on and off differ only by chance, and here they
+        # differed both ways: differences this size are noise, not an effect.
+        lines.append(
+            "  With no true transfer, head start on did both better and worse than off, "
+            "which can only be chance: at this many students, no effect of head start "
+            "can be told apart from chance."
+        )
+    return False, lines
+
+
+def _both_ways(costs: list[str], gains: list[str]) -> str:
+    """One rule line's finding: every cost and every gain, so neither hides the other."""
+    found = []
+    if costs:
+        found.append(f"costs: {'; '.join(costs)}")
+    if gains:
+        found.append(f"gains: {'; '.join(gains)}")
+    return " | ".join(found) + "." if found else "no measurable difference."
 
 
 # Fixed scenarios. Printed, not pass/fail, because the next-problem rules are still
@@ -1149,6 +1159,8 @@ def main(argv: list[str] | None = None) -> None:
         "--seeds", type=int, nargs="+", help="with --transfer: one or more seeds, judged together"
     )
     args = parser.parse_args(argv)
+    if args.seeds and not args.transfer:
+        parser.error("--seeds works only with --transfer; use --seed for the usual report")
     if args.students < 1 or args.max_steps < 1:
         parser.error("--students and --max-steps must be at least 1")
     if args.students > MAX_STUDENTS:

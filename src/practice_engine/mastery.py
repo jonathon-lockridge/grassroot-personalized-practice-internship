@@ -308,10 +308,16 @@ def skill_abilities(course: Course) -> dict[str, Counter]:
     """Skill id -> how many of its steps name each ability (ability id -> count).
 
     A skill whose steps name no ability gets an empty count. A template problem's
-    steps are counted unfilled: their ability is the same in every variant.
+    steps are counted unfilled: their ability is the same in every variant. Only the
+    course file's own problems count, not AI-written ones: live writing adds problems
+    while students practice, and a new one must never move the start of a skill a
+    student already tried (that could take away a "Mastered" with no new answer). So a
+    course of only AI-written problems gives no head start. (decided 2026-12-21)
     """
     counts: dict[str, Counter] = {skill.id: Counter() for skill in course.skills}
     for problem in course.problems:
+        if problem.generated:
+            continue
         for step in problem.steps:
             if step.ability is not None and step.skill in counts:
                 counts[step.skill][step.ability] += 1
@@ -330,18 +336,25 @@ def head_start(course: Course, abilities: Mapping[str, float]) -> dict[str, floa
     """
     starts = {}
     for skill_id, counts in skill_abilities(course).items():
-        steps = sum(counts.values())
-        if steps == 0:
-            continue
-        # The average distance above START_MASTERY, so an unpracticed ability adds
-        # exactly 0 (no rounding left over from adding up many 0.1s).
-        above = sum(
-            n * (abilities.get(a, START_MASTERY) - START_MASTERY) for a, n in counts.items()
-        )
-        rise = HEAD_START_SHARE * max(0.0, above / steps)
+        rise = HEAD_START_SHARE * ability_lift(counts, abilities)
         if rise > 0:
             starts[skill_id] = min(HEAD_START_MAX, START_MASTERY + rise)
     return starts
+
+
+def ability_lift(counts: Counter, numbers: Mapping[str, float]) -> float:
+    """How far a skill's abilities are above START_MASTERY on average, each step
+    counted once (`counts`: ability id -> steps, from skill_abilities). An ability not
+    in `numbers` counts as START_MASTERY; the result is never below 0, and is 0 for a
+    skill whose steps name no ability. The simulation's true transfer uses this too,
+    so the engine and the simulated students weight abilities the same way."""
+    steps = sum(counts.values())
+    if steps == 0:
+        return 0.0
+    # The distance above START_MASTERY is added up, so an unpracticed ability adds
+    # exactly 0 (no rounding left over from adding up many 0.1s).
+    above = sum(n * (numbers.get(a, START_MASTERY) - START_MASTERY) for a, n in counts.items())
+    return max(0.0, above / steps)
 
 
 def head_start_for(

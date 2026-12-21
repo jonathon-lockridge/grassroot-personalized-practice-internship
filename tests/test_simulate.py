@@ -749,6 +749,76 @@ def test_the_verdict_turns_head_start_on_only_if_it_helps_and_costs_nothing():
     assert any("costs" in line for line in lines)
 
 
+def test_the_verdict_needs_no_cost_even_where_head_start_helps():
+    # With transfer, more finished but a 0.02 drop in knowledge is not help.
+    mixed = transfer_runs({0.0: ((1, 0.50), (1, 0.50)), 0.25: ((1, 0.50), (2, 0.48))})
+
+    on, lines = transfer_verdict({1: mixed, 7: mixed})
+
+    assert on is False
+    assert any("costs" in line and "gains" in line for line in lines)
+
+
+def over_practice_runs(over_on: int) -> dict:
+    """Hand-made results where only over-practice can differ: 10 counted steps per
+    student, 5 of them over-practice with head start off, `over_on` with it on."""
+    results = {}
+    for model in STUDENT_TYPES:
+        for transfer in (0.0, 0.25):
+            for setting in ("off", "on"):
+                over = over_on if (setting == "on" and transfer > 0) else 5
+                run = made_run(10, 0.5)
+                run.counted_steps, run.over_practice = 10, over
+                results[(model, transfer, setting)] = [run, run]
+    return results
+
+
+def test_less_over_practice_alone_counts_as_help():
+    assert transfer_verdict({1: over_practice_runs(3)})[0] is True
+    assert transfer_verdict({1: over_practice_runs(5)})[0] is False
+
+
+def test_every_rule_line_shows_both_costs_and_gains():
+    # At transfer 0, on can only beat off by chance: say so instead of hiding it.
+    both_ways = transfer_runs({0.0: ((1, 0.50), (2, 0.48)), 0.25: ((1, 0.50), (2, 0.55))})
+
+    on, lines = transfer_verdict({1: both_ways})
+
+    assert on is False
+    zero = [line for line in lines if "true transfer 0.0" in line]
+    assert zero and all("costs" in line and "gains" in line for line in zero)
+    assert any("chance" in line for line in lines)
+    assert not any("costs nothing measurable" in line for line in lines)
+
+
+def test_the_on_runs_use_the_head_start_and_the_off_runs_do_not(monkeypatch):
+    course = ability_course()
+    given = []
+    real = simulate.run_student
+
+    def recording(course, student, policy, max_steps, start, **more):
+        given.append(more.get("starts"))
+        return real(course, student, policy, max_steps, start, **more)
+
+    monkeypatch.setattr(simulate, "run_student", recording)
+    compare_transfer(course, students=1, seed=3, max_steps=10, transfers=(0.0,))
+
+    # One student of each kind: off then on.
+    for kind_number in range(len(STUDENT_TYPES)):
+        student_seed, _ = simulate._seeds(3, kind_number, 0)
+        expected = simulate.head_start(course, ability_draws(course, student_seed)[1])
+        assert expected  # the draws do raise some starts
+        off, on = given[2 * kind_number], given[2 * kind_number + 1]
+        assert off is None
+        assert on == expected
+
+
+def test_seeds_without_transfer_is_refused(capsys):
+    with pytest.raises(SystemExit):
+        main(["--seeds", "1", "7", "--students", "1", "--course", str(COURSE)])
+    assert "--seeds" in capsys.readouterr().err
+
+
 def test_the_transfer_report_shows_off_and_on_for_each_model_and_transfer():
     course = ability_course()
     results = compare_transfer(course, students=2, seed=3, max_steps=60)

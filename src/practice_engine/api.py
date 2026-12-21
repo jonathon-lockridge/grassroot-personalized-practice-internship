@@ -275,18 +275,18 @@ def create_app(
         return problem.steps[position - 1]
 
     def student_state(db, fixed: Course, nickname: str):
-        """The student's mastery in `fixed`. With head start on, skills begin from
-        the raised numbers their abilities in the other courses give (T11f)."""
-        if not head_start:
-            return load_mastery(db, fixed, nickname)
+        """The student's mastery in `fixed` and their answers there, read once so both
+        come from the same rows. With head start on, skills begin from the raised
+        numbers their abilities in the other courses give (T11f)."""
         history = load_history(db, fixed, nickname)
+        if not head_start:
+            return load_mastery(db, fixed, nickname), history
         answered = load_every_answer(db, others, nickname)
         starts = head_start_for(fixed, nickname, answered, history)
-        return load_mastery(db, fixed, nickname, starts)
+        return load_mastery(db, fixed, nickname, starts), history
 
     def mastery_view(db, nickname: str) -> list[dict]:
-        state = student_state(db, course, nickname)
-        history = load_history(db, course, nickname)
+        state, history = student_state(db, course, nickname)
         # Skills with at least one first try, so the page can tell "not started" apart.
         tried = {
             problems[answer.problem_id].steps[answer.step_position - 1].skill
@@ -301,6 +301,10 @@ def create_app(
                 "name": skill.name,
                 # A skill not tried here shows the usual start, head start or not:
                 # the page never claims what the student has not shown in this course.
+                # Once tried, a head-started skill's number moves on from the raised
+                # start, and the page does not yet say that part came from another
+                # course: add a short note saying so before HEAD_START is turned on
+                # for students (review, 2026-12-21).
                 "mastery": round(
                     state.mastery[skill.id] if skill.id in tried else START_MASTERY, 4
                 ),
@@ -354,8 +358,7 @@ def create_app(
     def next_batch(db, nickname: str) -> list[dict]:
         moment = now()
         fixed = snapshot()
-        state = student_state(db, fixed, nickname)
-        history = load_history(db, fixed, nickname)
+        state, history = student_state(db, fixed, nickname)
         held = reported_problems(db, fixed)
         picks = next_problems(fixed, state, history, moment, count=BATCH_SIZE, held=held)
         save_picks(db, fixed, nickname, picks, moment)
@@ -484,8 +487,7 @@ def create_app(
         moment = now()
         fixed = snapshot()
         with closing(open_storage(db_path)) as db:
-            state = student_state(db, fixed, request.nickname)
-            history = load_history(db, fixed, request.nickname)
+            state, history = student_state(db, fixed, request.nickname)
             held = reported_problems(db, fixed)
             pick = next_problem(fixed, state, history, moment, focus, taught, held)
             if pick is not None:
