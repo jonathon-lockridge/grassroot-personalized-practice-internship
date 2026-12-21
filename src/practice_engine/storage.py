@@ -372,16 +372,22 @@ def load_tries(
     ]
 
 
-def load_mastery(db: sqlite3.Connection, course: Course, nickname: str) -> MasteryState:
+def load_mastery(
+    db: sqlite3.Connection,
+    course: Course,
+    nickname: str,
+    starts: dict[str, float] | None = None,
+) -> MasteryState:
     """The student's mastery, rebuilt by replaying their saved answers, oldest first.
 
     A student with no saved answers gets a new student's state. An answer whose
     step is gone from the course, or now practices a different skill than when it
     was saved, is skipped, so it is never counted toward the wrong skill (see
-    check_saved_answers to list them).
+    check_saved_answers to list them). `starts` is a head start (T11f,
+    mastery.head_start_for): skills given there start from that number, not the usual.
     """
     skill_now = {place: step.skill for place, step in step_table(course).items()}
-    state = new_mastery_state(course, nickname)
+    state = new_mastery_state(course, nickname, starts)
     for step_answer, saved_skill in _load_answers(db, course, nickname):
         if skill_now.get((step_answer.problem_id, step_answer.step_position)) == saved_skill:
             state = update_mastery(state, step_answer, course)

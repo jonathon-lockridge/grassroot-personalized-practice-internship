@@ -1141,6 +1141,9 @@ class MasteryState(CourseShape):
     nickname: str
     course_id: str  # which course these skills belong to, so a state is never used on another
     mastery: dict[str, float]
+    # Head start (T11f): skill id -> the raised number it started at, for skills that
+    # did not start at the usual START_MASTERY. Empty for most students.
+    starts: dict[str, float] = Field(default_factory=dict)
 
 
 class StepAnswer(CourseShape):

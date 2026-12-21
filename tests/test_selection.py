@@ -597,6 +597,24 @@ def test_review_clock_starts_when_the_number_reaches_mastered() -> None:
     )
 
 
+def test_review_clock_follows_a_head_start() -> None:
+    course = tiny_course(REVIEW_COURSE, REVIEW_PROBLEMS)
+    # The same four days as above, but the student began this skill with a head start
+    # (T11f, mastery.HEAD_START_MAX): the number reaches MASTERED with the third right
+    # try, on day -2, so yesterday's right try was the 1-day review and the next gap
+    # is 3 days, due on day +2.
+    history = [answer("pa1", 1, True, NOW - timedelta(days=n)) for n in (4, 3, 2, 1)]
+    started = state({"a": KNOWN, "b": 0.1}).model_copy(update={"starts": {"a": 0.2}})
+
+    today = next_problems(course, started, history, NOW, count=1)
+    later = next_problems(course, started, history, NOW + timedelta(days=2), count=1)
+
+    assert not today[0].reason.startswith("Review")
+    assert later[0].reason == (
+        "Review: you mastered Skill a 4 days ago; a quick check keeps it fresh."
+    )
+
+
 def test_a_right_step_inside_a_problem_on_other_skills_counts_as_the_review() -> None:
     course = tiny_course(REVIEW_COURSE, REVIEW_PROBLEMS + [("p_ba", 1, ["b", "a"])])
     mastery = {"a": KNOWN, "b": 0.3}
