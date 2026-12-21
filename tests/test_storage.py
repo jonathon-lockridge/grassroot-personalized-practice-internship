@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from ability_courses import RIGHT_CHOICE, tiny_course
 
 # The physics course with push_cart's numbers frozen (see plain_course.py).
 from plain_course import COURSE
@@ -24,6 +25,7 @@ from practice_engine.storage import (
     clear_reports,
     forget_student,
     list_students,
+    load_every_answer,
     load_history,
     load_mastery,
     load_picks,
@@ -677,3 +679,88 @@ def test_a_layout_3_file_gains_the_reports_table_and_keeps_its_answers(
         assert load_history(db, course, "sam") == [answer(1, True)]
         save_report(db, course, "sam", "push_cart", "confusing", "", START_TIME)
         assert reported_problems(db, course) == {"push_cart"}
+
+
+# ---------- one student's answers in every course (T11d) ----------
+
+
+def tiny_answer(minute: int, nickname: str = "sam", correct: bool = True) -> StepAnswer:
+    """A first try at step 1 of a tiny course's problem "first"."""
+    return StepAnswer(
+        nickname=nickname,
+        problem_id="first",
+        step_position=1,
+        correct=correct,
+        seconds=20,
+        hints_used=0,
+        answered_at=START_TIME + timedelta(minutes=minute),
+        attempt=1,
+    )
+
+
+def two_courses() -> tuple[Course, Course]:
+    return (
+        tiny_course("test-biology", "Test biology", "read_a_graph"),
+        tiny_course("test-history", "Test history", "infer_from_text", skill="s_two"),
+    )
+
+
+def save_in_two_courses(db: sqlite3.Connection, biology: Course, history: Course) -> None:
+    """sam answers biology at 10:00, history at 10:01 and biology at 10:02; kim once."""
+    save_answer(db, biology, tiny_answer(0), given=RIGHT_CHOICE)
+    save_answer(db, history, tiny_answer(1, correct=False))
+    save_answer(db, biology, tiny_answer(2), given=RIGHT_CHOICE)
+    save_answer(db, history, tiny_answer(3, nickname="kim"), given=RIGHT_CHOICE)
+
+
+def test_every_answer_comes_back_from_every_course_oldest_first(path: Path) -> None:
+    biology, history = two_courses()
+    with closing(open_storage(path)) as db:
+        save_in_two_courses(db, biology, history)
+
+        answered = load_every_answer(db, [biology, history], "sam")
+
+    assert [(a.answered_at.minute, course) for a, _, course in answered] == [
+        (0, "test-biology"),
+        (1, "test-history"),
+        (2, "test-biology"),
+    ]
+    assert [step.ability for _, step, _ in answered] == [
+        "read_a_graph",
+        "infer_from_text",
+        "read_a_graph",
+    ]
+    assert [a.correct for a, _, _ in answered] == [True, False, True]
+
+
+def test_every_answer_leaves_out_other_students(path: Path) -> None:
+    biology, history = two_courses()
+    with closing(open_storage(path)) as db:
+        save_in_two_courses(db, biology, history)
+
+        answered = load_every_answer(db, [biology, history], "kim")
+
+    assert [(a.nickname, course) for a, _, course in answered] == [("kim", "test-history")]
+
+
+def test_every_answer_skips_a_course_not_given(path: Path) -> None:
+    biology, history = two_courses()
+    with closing(open_storage(path)) as db:
+        save_in_two_courses(db, biology, history)
+
+        answered = load_every_answer(db, [history], "sam")
+
+    assert [course for _, _, course in answered] == ["test-history"]
+
+
+def test_every_answer_skips_steps_that_changed_skill_or_are_gone(path: Path) -> None:
+    biology, history = two_courses()
+    with closing(open_storage(path)) as db:
+        save_in_two_courses(db, biology, history)
+        # Since then, biology's step now practices another skill, and history's
+        # problem is gone.
+        biology.skills.append(biology.skills[0].model_copy(update={"id": "s_new"}))
+        biology.problems[0].steps[0].skill = "s_new"
+        history.problems = []
+
+        assert load_every_answer(db, [biology, history], "sam") == []

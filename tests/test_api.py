@@ -44,7 +44,15 @@ def clock() -> Clock:
 
 @pytest.fixture
 def client(tmp_path: Path, clock: Clock) -> TestClient:
-    return TestClient(create_app(COURSE, tmp_path / "practice.db", clock=clock))
+    return TestClient(
+        create_app(COURSE, tmp_path / "practice.db", clock=clock, data_folder=no_others(tmp_path))
+    )
+
+
+def no_others(tmp_path: Path) -> Path:
+    """An empty data folder, so these tests never read the real one (the other courses
+    only matter for abilities, tested in test_abilities_across_courses.py)."""
+    return tmp_path / "no-other-courses"
 
 
 def opened(client: TestClient, problem_id: str = "push_cart") -> str:
@@ -250,12 +258,12 @@ def test_a_miss_makes_a_follow_up_that_names_the_missed_step(client: TestClient)
 
 def test_a_returning_student_keeps_their_mastery(tmp_path: Path, clock: Clock) -> None:
     saved = tmp_path / "practice.db"
-    first = TestClient(create_app(COURSE, saved, clock=clock))
+    first = TestClient(create_app(COURSE, saved, clock=clock, data_folder=no_others(tmp_path)))
     first.post("/api/start", json={"nickname": "kiwi"})
     answer(first, PRINCIPLE)
     known = first.post("/api/start", json={"nickname": "kiwi"}).json()["mastery"]
 
-    reopened = TestClient(create_app(COURSE, saved, clock=clock))
+    reopened = TestClient(create_app(COURSE, saved, clock=clock, data_folder=no_others(tmp_path)))
     again = reopened.post("/api/start", json={"nickname": "kiwi"}).json()
 
     assert again["mastery"] == known
@@ -454,7 +462,9 @@ def test_any_subject_works_the_same_way(tmp_path: Path, clock: Clock) -> None:
     }
     path = tmp_path / "music.json"
     path.write_text(json.dumps(music), encoding="utf-8")
-    music_client = TestClient(create_app(path, tmp_path / "music.db", clock=clock))
+    music_client = TestClient(
+        create_app(path, tmp_path / "music.db", clock=clock, data_folder=no_others(tmp_path))
+    )
 
     first = music_client.post(
         "/api/lesson/next", json={"nickname": "kiwi", "lesson_id": "rests_lesson"}
@@ -569,7 +579,7 @@ def test_a_formula_that_gives_no_ordinary_number_is_wrong_not_a_crash(client: Te
 
 def test_opening_the_page_saves_no_picks(tmp_path: Path, clock: Clock) -> None:
     saved = tmp_path / "practice.db"
-    client = TestClient(create_app(COURSE, saved, clock=clock))
+    client = TestClient(create_app(COURSE, saved, clock=clock, data_folder=no_others(tmp_path)))
 
     client.post("/api/start", json={"nickname": "kiwi"})
     client.post("/api/start", json={"nickname": "kiwi"})

@@ -335,6 +335,11 @@ details[open] > .step-summary::before { content: "▾" / ""; }
 .continue-card h2 { margin: 0 0 0.2rem; }
 .continue-card p { margin: 0; }
 .home-units { display: grid; gap: 1rem; }
+/* Abilities that go with you: small and calm, under Continue */
+.home-abilities { margin-bottom: 1.25rem; }
+.home-abilities h2 { font-size: 1rem; margin: 0 0 0.25rem; }
+.home-abilities .mastery { margin-top: 0.5rem; }
+.ability-where { margin: 0.15rem 0 0; }
 .home-unit h2 { font-size: 1rem; margin-bottom: 0.5rem; }
 .home-lessons { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
 .home-lesson {
