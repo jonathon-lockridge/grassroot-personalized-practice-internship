@@ -1,0 +1,83 @@
+{
+  "about": "Abilities: things a student can do, in any course. Every step practices one course skill (what to know) and may also practice one ability (what the student is doing). Draft list, 2026-12-21, after my mentor meeting of 2026-12-17; grouped like the College Board's own cross-course practices (science practices, historical thinking skills and reasoning processes).",
+  "abilities": [
+    {
+      "id": "pick_the_idea",
+      "name": "Pick the idea that fits",
+      "means": "Decide which principle, rule or idea applies to a situation before working it out.",
+      "examples": ["Physics: energy or momentum for this collision?", "Biology: is this diffusion or active transport?", "Economics: is this a shift of supply or of demand?"]
+    },
+    {
+      "id": "write_a_relation",
+      "name": "Turn a situation into an equation",
+      "means": "Write the equation or formula that links the quantities in a situation.",
+      "examples": ["Physics: derive v in terms of m, g and h", "Chemistry: write the rate law from the data", "Math: write the equation for a word problem"]
+    },
+    {
+      "id": "work_it_out",
+      "name": "Work a calculation through",
+      "means": "Carry a calculation to a number, with the right units and sign.",
+      "examples": ["Physics: the speed in m/s", "Chemistry: the moles in a sample", "Economics: the percent change in price"]
+    },
+    {
+      "id": "read_a_graph",
+      "name": "Read a graph, table or chart",
+      "means": "Get a value, a trend or an area out of a graph, table or chart.",
+      "examples": ["Physics: work as the area under a force graph", "Biology: where an enzyme works fastest", "History: what a population chart shows changed"]
+    },
+    {
+      "id": "read_a_picture",
+      "name": "Read a diagram, map or picture",
+      "means": "Use what a diagram, map, cartoon or photo shows to answer a question.",
+      "examples": ["Biology: where blood goes in a heart diagram", "History: who a cartoon is mocking", "Geography: which alliance a map shows surrounded"]
+    },
+    {
+      "id": "predict_a_change",
+      "name": "Predict what happens when one thing changes",
+      "means": "Say how a result changes when one part of the situation changes.",
+      "examples": ["Physics: twice the mass, same push: how does the speed change?", "Economics: a tax on sellers: what happens to price?", "Biology: less oxygen: what happens to the cell?"]
+    },
+    {
+      "id": "check_an_answer",
+      "name": "Check that an answer makes sense",
+      "means": "Test an answer or a model: units, size, a second method, or where a simple rule breaks.",
+      "examples": ["Physics: why mgh fails far from Earth", "Chemistry: do the atoms balance on both sides?", "Math: plug the answer back in"]
+    },
+    {
+      "id": "order_events",
+      "name": "Put events or stages in order",
+      "means": "Put the stages of a process or the events of a period in the order they happen.",
+      "examples": ["Physics: collision, then swing up", "History: Stamp Act, Boston Tea Party, Lexington", "Biology: the stages of mitosis"]
+    },
+    {
+      "id": "infer_from_text",
+      "name": "Make an inference from a text",
+      "means": "Work out what a text means or implies but does not say outright.",
+      "examples": ["History: what a letter shows the writer feared", "English: what a character's choice says about them", "Science: what an experiment's write-up assumes"]
+    },
+    {
+      "id": "judge_a_source",
+      "name": "Judge a source",
+      "means": "Use who made a source, when, why and for whom to judge what it can tell you.",
+      "examples": ["History: why a governor's report might play down a riot", "Science: who paid for a study", "English: an author's purpose"]
+    },
+    {
+      "id": "explain_causes",
+      "name": "Explain causes and effects",
+      "means": "Say what led to something, or what it led to, and why.",
+      "examples": ["History: why the Seven Years' War led to new taxes", "Biology: why a blocked artery cuts blood flow", "Economics: why a shortage raises prices"]
+    },
+    {
+      "id": "compare",
+      "name": "Compare and contrast",
+      "means": "Say how two things are alike and how they differ, in the way that matters for the question.",
+      "examples": ["History: Federalists and Anti-Federalists on a strong central government", "Biology: plant and animal cells", "Physics: elastic and inelastic collisions"]
+    },
+    {
+      "id": "back_a_claim",
+      "name": "Back a claim with evidence",
+      "means": "Choose the evidence that best supports, or weakens, a claim.",
+      "examples": ["History: which line best supports the claim that colonists wanted rights as Englishmen", "Biology: which result supports the hypothesis", "English: which quote supports a reading"]
+    }
+  ]
+}
