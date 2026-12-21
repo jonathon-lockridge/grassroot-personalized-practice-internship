@@ -39,6 +39,14 @@ Run it from the repo folder:
 
     python -m practice_engine.simulate --students 50 --seed 1
 
+Step T11f adds a transfer test of the head start (mastery.head_start_for): do
+students who arrive strong at some abilities from another course do better when
+the engine starts their skills a little higher? It runs the engine with the head
+start off and on, on students whose abilities truly carry over and on students
+whose abilities do not carry over at all, and gives a verdict:
+
+    python -m practice_engine.simulate --transfer --seeds 1 7
+
 The same seed always prints the same report. The numbers below were set once,
 before the first run, and were not changed afterwards to help the engine win.
 
@@ -50,7 +58,7 @@ with named fields. Nothing here knows about physics or math.
 
 import argparse
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
@@ -58,7 +66,13 @@ from pathlib import Path
 
 import numpy as np
 
-from practice_engine.mastery import new_mastery_state, update_mastery
+from practice_engine.mastery import (
+    START_MASTERY,
+    head_start,
+    new_mastery_state,
+    skill_abilities,
+    update_mastery,
+)
 from practice_engine.models import Course, MasteryState, Step, StepAnswer, load_course
 from practice_engine.selection import MAX_BATCH_SKILLS, Pick, next_problems
 from practice_engine.selection import _general as general_skills
@@ -108,11 +122,38 @@ CURVE_START = -3.0  # starting strength: knowledge about 0.05
 CURVE_LEARN = (0.5, 1.0)  # strength gained per step practiced, drawn per student
 # The share of that gain kept while some prerequisite of the skill is not known.
 CURVE_LEARN_WITHOUT_PREREQUISITE = 0.5
-# Strength lost per day a skill is left alone (never below the starting strength).
+# Strength lost per day a skill is left alone (never below the starting strength,
+# which is raised for a student who arrives knowing some of it; see TRUE_TRANSFERS).
 CURVE_FORGET_PER_DAY = 0.1
 # Strength taken off, for one answer, per prerequisite the student does not know:
 # a student is less likely to get a step right when the basics under it are shaky.
 CURVE_PREREQUISITE_PENALTY = 1.0
+
+
+# The transfer test (T11f). Each simulated student arrives having practiced the
+# course's abilities in another course. These numbers were set once, before the
+# first run, and were not changed afterwards to help the head start win.
+# (decided 2026-12-21)
+
+# How much of an ability's strength truly carries over into a skill's starting
+# knowledge here. The skill's true starting knowledge rises by this share of how far
+# the average strength of its abilities (step-weighted, like the engine) is above
+# START_MASTERY. 0: abilities don't carry over at all, so a head start can only be a
+# wrong guess. 0.25: small but real transfer; a skill whose abilities have strength
+# 0.9 starts 0.2 more likely to be known (BKT-like) or 0.2 higher (learning-curve).
+TRUE_TRANSFERS = (0.0, 0.25)
+# Each ability's hidden strength from the other course, drawn per student and per
+# ability the course uses, evenly from this range: from a beginner to a strong student.
+ABILITY_STRENGTH = (START_MASTERY, 0.95)
+# The engine never sees a strength. It sees the ability number it would have worked
+# out from the other course's answers; here that is the strength plus random noise
+# with this spread (standard deviation), kept between 0 and 1.
+ABILITY_READ_NOISE = 0.1
+# Added to the student's seed for these draws, so they never use the student's own
+# random numbers or the random order's (that one uses RANDOM_ORDER_SEED_OFFSET).
+TRANSFER_SEED_MARK = 2
+# The highest true starting knowledge a raised start can give a learning-curve student.
+CURVE_MOST_KNOWN_AT_START = 0.99
 
 
 @dataclass(frozen=True)
@@ -197,9 +238,16 @@ class BktStudent(_Student):
     """Knows each skill or does not, and may learn it on each step practiced."""
 
     def __init__(
-        self, course: Course, rng: np.random.Generator, profile: StudentProfile = DEFAULT_PROFILE
+        self,
+        course: Course,
+        rng: np.random.Generator,
+        profile: StudentProfile = DEFAULT_PROFILE,
+        true_rise: Mapping[str, float] | None = None,
     ):
+        """`true_rise` (transfer test) is skill id -> how much more likely the skill
+        is already known at the start; none for the usual student."""
         super().__init__(course, profile.patience)
+        rise = true_rise or {}
         self._rng = rng
         self._forget = profile.bkt_forget_per_day
         # The same draws in the same order for every profile, so the usual student
@@ -207,7 +255,11 @@ class BktStudent(_Student):
         self._learn = rng.uniform(*profile.bkt_learn)  # `*` passes the two ends of the range
         self._guess = rng.uniform(*profile.guess)
         self._slip = rng.uniform(*profile.slip)
-        self._known = {skill_id: rng.random() < BKT_START_KNOWN for skill_id in self._skills}
+        # One draw per skill, as before; a rise only moves the bar the draw must pass.
+        self._known = {
+            skill_id: rng.random() < BKT_START_KNOWN + rise.get(skill_id, 0.0)
+            for skill_id in self._skills
+        }
         self._forgot_until: datetime | None = None  # forgetting is worked out up to here
 
     def answer(self, step: Step, now: datetime) -> bool:
@@ -252,15 +304,26 @@ class CurveStudent(_Student):
     """Gets a little better with each step, slower without the basics, and forgets."""
 
     def __init__(
-        self, course: Course, rng: np.random.Generator, profile: StudentProfile = DEFAULT_PROFILE
+        self,
+        course: Course,
+        rng: np.random.Generator,
+        profile: StudentProfile = DEFAULT_PROFILE,
+        true_rise: Mapping[str, float] | None = None,
     ):
+        """`true_rise` (transfer test) is skill id -> how much higher the skill's
+        knowledge is at the start; none for the usual student."""
         super().__init__(course, profile.patience)
+        rise = true_rise or {}
         self._rng = rng
         self._forget = profile.curve_forget_per_day
         self._learn = rng.uniform(*profile.curve_learn)
         self._guess = rng.uniform(*profile.guess)
         self._slip = rng.uniform(*profile.slip)
-        self._strength = {skill_id: CURVE_START for skill_id in self._skills}
+        # Each skill's starting strength, also the lowest it can fade to.
+        self._start = {
+            skill_id: _raised_strength(rise.get(skill_id, 0.0)) for skill_id in self._skills
+        }
+        self._strength = dict(self._start)
         self._last_practiced: dict[str, datetime] = {}
 
     def answer(self, step: Step, now: datetime) -> bool:
@@ -286,7 +349,7 @@ class CurveStudent(_Student):
         if now is None or last is None:
             return strength
         days = max(0.0, (now - last) / timedelta(days=1))
-        return max(CURVE_START, strength - self._forget * days)
+        return max(self._start[skill_id], strength - self._forget * days)
 
 
 class ScriptedStudent(_Student):
@@ -336,6 +399,16 @@ ALL_STUDENT_TYPES = _every_kind()
 def _logistic(strength: float) -> float:
     """The S-shaped curve: any number in, a number from 0 to 1 out."""
     return 1 / (1 + math.exp(-strength))
+
+
+def _raised_strength(rise: float) -> float:
+    """The starting strength of a learning-curve student whose starting knowledge is
+    `rise` above the usual: the strength the S-shaped curve turns into that knowledge.
+    No rise gives exactly CURVE_START."""
+    if rise <= 0:
+        return CURVE_START
+    known = min(CURVE_MOST_KNOWN_AT_START, _logistic(CURVE_START) + rise)
+    return math.log(known / (1 - known))  # the curve worked backward
 
 
 # The three orders.
@@ -462,12 +535,14 @@ def run_student(
     max_steps: float,
     start: datetime,
     max_batches: int | None = None,
+    starts: Mapping[str, float] | None = None,
 ) -> RunResult:
     """Let `student` practice `course` in the order `policy` gives, until `max_steps`
     steps are answered (a problem already begun is finished) or `max_batches` batches
-    are done, or until the student quits. Only first tries, never a hint."""
+    are done, or until the student quits. Only first tries, never a hint. `starts` is
+    the engine's head start (skill id -> starting number), if it has one."""
     result = RunResult(patience=student.patience)
-    state = new_mastery_state(course, "sim")
+    state = new_mastery_state(course, "sim", starts)
     history: list[StepAnswer] = []
     problems = {problem.id: problem for problem in course.problems}
     general = general_skills(course)
@@ -796,6 +871,189 @@ def _longest_run(items: list[str]) -> int:
     return longest
 
 
+# The transfer test of the head start (T11f).
+
+HEAD_START_SETTINGS = ("off", "on")
+
+
+def ability_draws(course: Course, seed: int | tuple) -> tuple[dict[str, float], dict[str, float]]:
+    """One student's hidden ability strengths from another course, and the ability
+    numbers the engine reads for them (strength plus noise, kept between 0 and 1),
+    for every ability the course's steps name. The same seed gives the same draws."""
+    parts = seed if isinstance(seed, tuple) else (seed,)
+    rng = np.random.default_rng([*parts, TRANSFER_SEED_MARK])
+    used = sorted({s.ability for p in course.problems for s in p.steps if s.ability is not None})
+    strengths = {ability: float(rng.uniform(*ABILITY_STRENGTH)) for ability in used}
+    readings = {
+        ability: float(np.clip(strength + rng.normal(0, ABILITY_READ_NOISE), 0, 1))
+        for ability, strength in strengths.items()
+    }
+    return strengths, readings
+
+
+def true_rise(course: Course, strengths: Mapping[str, float], transfer: float) -> dict[str, float]:
+    """Skill id -> how much the student's true starting knowledge rises: `transfer`
+    times how far its abilities' average strength is above START_MASTERY, each step
+    counted once (the same weighting as mastery.head_start). A skill whose steps name
+    no ability does not rise."""
+    rise = {}
+    for skill_id, counts in skill_abilities(course).items():
+        steps = sum(counts.values())
+        above = sum(
+            n * (strengths.get(a, START_MASTERY) - START_MASTERY) for a, n in counts.items()
+        )
+        rise[skill_id] = transfer * max(0.0, above / steps) if steps else 0.0
+    return rise
+
+
+def compare_transfer(
+    course: Course,
+    students: int,
+    seed: int,
+    max_steps: int,
+    start: datetime | None = None,
+    transfers: tuple[float, ...] = TRUE_TRANSFERS,
+) -> dict[tuple[str, float, str], list[RunResult]]:
+    """Run `students` students of each of the usual two kinds with the engine, head
+    start off and on, for each true transfer. The same student (the same seed, the
+    same strengths) is used every time. Gives back (student kind, true transfer,
+    "off" or "on") -> one result per student."""
+    start = start or DEFAULT_START
+    results: dict[tuple[str, float, str], list[RunResult]] = {}
+    for kind_number, (kind, make_student) in enumerate(STUDENT_TYPES.items()):
+        for number in range(students):
+            student_seed, _ = _seeds(seed, kind_number, number)
+            strengths, readings = ability_draws(course, student_seed)
+            engine_starts = head_start(course, readings)
+            for transfer in transfers:
+                rise = true_rise(course, strengths, transfer)
+                for setting in HEAD_START_SETTINGS:
+                    starts = engine_starts if setting == "on" else None
+                    rng = np.random.default_rng(student_seed)
+                    student = make_student(course, rng, true_rise=rise)
+                    run = run_student(
+                        course, student, engine_policy, max_steps, start, starts=starts
+                    )
+                    results.setdefault((kind, transfer, setting), []).append(run)
+    return results
+
+
+def format_transfer_report(results: dict[tuple[str, float, str], list[RunResult]]) -> str:
+    """The transfer test as plain text tables: head start off and on, side by side."""
+    lines: list[str] = []
+    groups = list(dict.fromkeys((kind, transfer) for kind, transfer, _ in results))
+    checkpoint_heads = "".join(f"{f'Known @{steps}':>12}" for steps in CHECKPOINTS)
+    for kind, transfer in groups:
+        count = len(results[(kind, transfer, "off")])
+        lines.append(f"{kind} students, true transfer {transfer} ({count} of them)")
+        lines.append(
+            f"  {'Head start':<12}{'Finished':>10}{'Median steps':>14}"
+            f"{checkpoint_heads}{'Over-practice':>15}"
+        )
+        for setting in HEAD_START_SETTINGS:
+            runs = results[(kind, transfer, setting)]
+            median = _median_steps([r.steps_to_all_known for r in runs])
+            known = "".join(f"{_checkpoint(runs, steps):>12}" for steps in CHECKPOINTS)
+            over = _over_practice_share(runs)
+            lines.append(
+                f"  {setting.capitalize():<12}{f'{_finished(runs)} of {count}':>10}"
+                f"{median:>14}{known}{over:>15.0%}"
+            )
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _over_practice_share(runs: list[RunResult]) -> float:
+    """The share of steps, before finishing, spent on a skill already truly known."""
+    counted = sum(r.counted_steps for r in runs)
+    return sum(r.over_practice for r in runs) / counted if counted else 0.0
+
+
+# The decision rule, written before the first run (decided 2026-12-21). Knowledge is
+# compared as printed, to 2 decimals, and a drop of up to this much is a tie.
+TRANSFER_TIE = 0.01
+
+
+def _costs(off: list[RunResult], on: list[RunResult]) -> list[str]:
+    """How head start on did worse than off: fewer finished, or lower knowledge at a
+    checkpoint by more than a tie. Empty if it did no worse."""
+    costs = []
+    if _finished(on) < _finished(off):
+        costs.append(f"fewer finished ({_finished(off)} to {_finished(on)})")
+    for steps in CHECKPOINTS:
+        before, after = _mean_checkpoint(off, steps), _mean_checkpoint(on, steps)
+        if before is None or after is None:
+            continue
+        if round(round(before, 2) - round(after, 2), 2) > TRANSFER_TIE:
+            costs.append(f"lower Known @{steps} ({before:.2f} to {after:.2f})")
+    return costs
+
+
+def _gains(off: list[RunResult], on: list[RunResult]) -> list[str]:
+    """How head start on did better than off: more finished, higher knowledge at a
+    checkpoint by more than a tie, or less over-practice by more than a tie."""
+    gains = []
+    if _finished(on) > _finished(off):
+        gains.append(f"more finished ({_finished(off)} to {_finished(on)})")
+    for steps in CHECKPOINTS:
+        before, after = _mean_checkpoint(off, steps), _mean_checkpoint(on, steps)
+        if before is None or after is None:
+            continue
+        if round(round(after, 2) - round(before, 2), 2) > TRANSFER_TIE:
+            gains.append(f"higher Known @{steps} ({before:.2f} to {after:.2f})")
+    over_off, over_on = _over_practice_share(off), _over_practice_share(on)
+    if round(round(over_off, 2) - round(over_on, 2), 2) > TRANSFER_TIE:
+        gains.append(f"less over-practice ({over_off:.0%} to {over_on:.0%})")
+    return gains
+
+
+def transfer_verdict(
+    results_by_seed: Mapping[int, dict[tuple[str, float, str], list[RunResult]]],
+) -> tuple[bool, list[str]]:
+    """The decision rule for the head start, over every seed run: (on by default?,
+    plain lines saying why).
+
+    On by default only if both hold, for every seed and both kinds of student:
+    - harmless: with no true transfer, head start on costs nothing measurable (no
+      fewer finished, no lower knowledge at any checkpoint beyond a 0.01 tie);
+    - helps: with true transfer, it costs nothing and is better on at least one
+      measure (more finished, higher knowledge, or less over-practice).
+    Otherwise it stays available but off by default, the safer choice."""
+    lines: list[str] = []
+    harmless = helps = True
+    for seed, results in results_by_seed.items():
+        groups = list(dict.fromkeys((kind, transfer) for kind, transfer, _ in results))
+        for kind, transfer in groups:
+            off, on = results[(kind, transfer, "off")], results[(kind, transfer, "on")]
+            costs, gains = _costs(off, on), _gains(off, on)
+            where = f"Seed {seed}, {kind} students, true transfer {transfer}"
+            if costs:
+                lines.append(f"  {where}: head start costs: {'; '.join(costs)}.")
+            elif transfer == 0:
+                lines.append(f"  {where}: head start costs nothing measurable.")
+            elif gains:
+                lines.append(f"  {where}: head start helps: {'; '.join(gains)}.")
+            else:
+                lines.append(f"  {where}: no measurable help.")
+            if transfer == 0:
+                harmless = harmless and not costs
+            else:
+                helps = helps and not costs and bool(gains)
+    if harmless and helps:
+        lines.append(
+            "Verdict: head start helps when abilities carry over and costs nothing when "
+            "they don't, so the rule allows it on by default."
+        )
+    else:
+        why = []
+        if not helps:
+            why.append("it does not clearly help when abilities carry over")
+        if not harmless:
+            why.append("it costs something when they don't")
+        lines.append(f"Verdict: keep head start available but OFF by default: {' and '.join(why)}.")
+    return harmless and helps, lines
+
+
 # Fixed scenarios. Printed, not pass/fail, because the next-problem rules are still
 # changing; they show what the engine does in two cases reviewers worried about.
 
@@ -882,12 +1140,23 @@ def main(argv: list[str] | None = None) -> None:
         default="default",
         help="default: the two usual kinds of student; all: also the step T10 kinds",
     )
+    parser.add_argument(
+        "--transfer",
+        action="store_true",
+        help="run the transfer test of the head start (step T11f) instead",
+    )
+    parser.add_argument(
+        "--seeds", type=int, nargs="+", help="with --transfer: one or more seeds, judged together"
+    )
     args = parser.parse_args(argv)
     if args.students < 1 or args.max_steps < 1:
         parser.error("--students and --max-steps must be at least 1")
     if args.students > MAX_STUDENTS:
         parser.error(f"--students must be at most {MAX_STUDENTS:,}")
     course = load_course(args.course)
+    if args.transfer:
+        _main_transfer(course, args.students, args.seeds or [args.seed], args.max_steps)
+        return
     print(f"Course {course.id}: {len(course.skills)} skills, {len(course.problems)} problems.")
     print(
         f"Each student answers up to {args.max_steps} steps, first tries only, no hints, "
@@ -914,6 +1183,31 @@ def main(argv: list[str] | None = None) -> None:
         print(format_summary(results))
         print()
     print(format_scenarios(course, SCENARIO_ROUNDS))
+
+
+def _main_transfer(course: Course, students: int, seeds: list[int], max_steps: int) -> None:
+    """Print the transfer test for each seed, then the verdict over all of them."""
+    print(f"Course {course.id}: {len(course.skills)} skills, {len(course.problems)} problems.")
+    print(
+        f"Transfer test of the head start (T11f): the engine with head start off and on. "
+        f"Up to {max_steps} steps per student."
+    )
+    print(
+        f"Each student arrives with ability strengths from {ABILITY_STRENGTH[0]} to "
+        f"{ABILITY_STRENGTH[1]}; the engine reads them with noise {ABILITY_READ_NOISE}."
+    )
+    print(
+        "True transfer: how much of that strength truly carries into a skill here (0: none at all)."
+    )
+    print("Finished, Known @N and Over-practice mean the same as in the usual report.")
+    print()
+    by_seed = {}
+    for seed in seeds:
+        print(f"Seed {seed}")
+        by_seed[seed] = compare_transfer(course, students, seed, max_steps)
+        print(format_transfer_report(by_seed[seed]))
+    _, lines = transfer_verdict(by_seed)
+    print("\n".join(lines))
 
 
 if __name__ == "__main__":
