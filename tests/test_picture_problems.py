@@ -805,3 +805,32 @@ def test_saved_problems_are_not_held_to_the_caption_rule(tmp_path) -> None:
 
     loaded, skipped = load_generated(course, path, folder=with_file(tmp_path))
     assert skipped == [] and loaded[0].id == "read_the_leaf"
+
+
+def test_the_reviewer_asks_for_a_new_step_never_a_new_title() -> None:
+    # Real run (2026-12-17): the reviewer asked to rename "Atherosclerosis diagram",
+    # which no rewrite can do, so every rewrite was wasted.
+    wording = PICTURE_RUBRIC["picture_needed"]
+    assert "never ask to change the title" in wording and "change the step" in wording
+
+
+def test_the_writer_reads_the_caption_exactly_as_the_page_prints_it(tmp_path) -> None:
+    course = leaf_course()
+    ai = FakeAI({"write": [problem_to_reply(picture_problem())]})
+    idea = Idea.model_validate(idea_reply())
+
+    write_problem(ai, course, lesson(course), idea, set(), folder=with_file(tmp_path))
+
+    user = ai.calls[0][1]
+    caption = f"{PICTURE['title']} · {PICTURE['author']} ({PICTURE['date']}) · {PICTURE['licence']}"
+    assert f'Under it every student reads: "{caption}"' in user
+    assert "names or implies" in user
+
+
+def test_the_brainstorm_hears_that_each_pictures_title_is_printed_under_it(tmp_path) -> None:
+    course = leaf_course()
+    ai = FakeAI({"ideas": [{"ideas": [idea_reply()]}]})
+
+    brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
+
+    assert "Each picture's title is printed under it" in ai.calls[0][1]

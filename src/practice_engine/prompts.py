@@ -107,12 +107,16 @@ RUBRIC = {
 # Asked as well about a problem built on a picture (decided 2026-12-16): the reviewer
 # sees the picture too, and what was read on it.
 PICTURE_RUBRIC = {
+    # The reviewer once asked to rename a picture, which no rewrite can do (real run,
+    # 2026-12-17), so it asks for a new step instead (decided 2026-12-21).
     "picture_needed": (
         "Does every step that uses the picture need it to answer, and does the text agree "
         "with what the picture shows in every version: no number, label or detail that "
         "differs from it, and nothing the picture shows given away in words or in its title? "
         "Does each such step ask the student to reason from what the picture shows, not "
-        "only finding a label?"
+        "only finding a label? The caption (title, maker, date) is fixed and always shown: "
+        "if it names or implies a step's answer, the writer must change the step (say "
+        "which one); never ask to change the title, the description or the alt text."
     ),
     # A student who cannot see the picture hears its alt text and its full description
     # (review and real run, 2026-12-16).

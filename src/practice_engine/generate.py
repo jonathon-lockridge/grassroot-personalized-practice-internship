@@ -201,6 +201,12 @@ def _pictures_text(course: Course, pictures: list[Picture]) -> str:
     return "\n".join(lines)
 
 
+def _caption(picture: Picture) -> str:
+    """The caption the page prints under a picture: title, maker (date) and licence."""
+    who = f"{picture.author} ({picture.date})" if picture.date else picture.author
+    return f"{picture.title} · {who} · {picture.licence}"
+
+
 def _idea_data(idea: Idea) -> dict:
     """An idea as JSON data for a prompt; an idea with no picture reads as before."""
     return idea.model_dump(exclude=set() if idea.picture else {"picture"})
@@ -316,7 +322,9 @@ def brainstorm(
             " an effect, a comparison, what would happen in a new case), so the student"
             " reasons from it. An idea"
             " names a source or a picture, never both, and practices only the lesson"
-            " skills its picture suits, where the picture names them."
+            " skills its picture suits, where the picture names them. Each picture's title"
+            " is printed under it, so every student reads it: build no idea on what its"
+            " title already says or implies (decided 2026-12-21)."
         )
         if course.source_based:
             user += (
@@ -554,7 +562,14 @@ def write_problem(
             "",
             "The picture this problem is built around is attached. The page shows it above "
             "the problem, and its title is shown under it with its credit, so no step may be "
-            "answerable from the title alone. Every step that uses it must need the picture to "
+            "answerable from the title alone.",
+            f'Under it every student reads: "{_caption(picture)}"',
+            # Real run (2026-12-17): "Atherosclerosis diagram" named a disease, and so
+            # its cause, which the steps asked for (decided 2026-12-21).
+            "Treat what this caption names or implies as already known to the student (a "
+            "disease named in the title tells them its cause): ask nothing it answers or "
+            "hints at. The caption comes from Commons and can never change.",
+            "Every step that uses it must need the picture to "
             "answer: ask what it shows. Never say in words what the picture shows (its "
             "labels, numbers, shapes or message). A student who cannot see the picture hears "
             "its alt text and full description (shows) instead, so ask only about details "
