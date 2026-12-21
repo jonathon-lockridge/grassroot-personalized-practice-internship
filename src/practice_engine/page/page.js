@@ -96,6 +96,7 @@ const state = {
   stepStarted: 0, // when the current try started, in milliseconds
   results: [], // per step: {firstTryRight, firstHint, firstGiven, outcome, shown}
   levelsBefore: {}, // skill name -> {level, mastery} when the problem started
+  abilities: null, // [{id, name, means, mastery, first_tries, courses}], or null until loaded
 };
 
 // ---------- small helpers ----------
@@ -433,6 +434,7 @@ function showHome() {
   renderMastery(state.mastery);
   renderHome();
   show("home-view");
+  loadAbilities(state.visit); // not waited for: the home and Continue show at once
 }
 
 function renderHome() {
@@ -503,6 +505,75 @@ function renderHome() {
       ),
     ),
   );
+  renderAbilities();
+}
+
+// ---------- abilities that go with you (T11e) ----------
+
+// The student's abilities from every course, asked for each time the home opens. If the
+// request fails, the section stays as it was (hidden at first) and the home works on.
+async function loadAbilities(visit) {
+  let reply;
+  try {
+    reply = await api("/api/abilities", { nickname: state.nickname });
+  } catch (error) {
+    return;
+  }
+  if (!stillHere(visit)) return; // the student left the home meanwhile
+  state.abilities = reply.abilities;
+  if (!$("home-view").hidden) renderAbilities();
+}
+
+// "AP US History" from "AP US History: Period 3, 1754–1800", so the line stays short.
+function shortTitle(title) {
+  return title.split(":")[0].trim();
+}
+
+// "A", "A and B", "A, B and C"
+function joinTitles(titles) {
+  if (titles.length < 2) return titles.join("");
+  return `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
+}
+
+function renderAbilities() {
+  const box = $("home-abilities");
+  if (!state.abilities) {
+    box.hidden = true;
+    return;
+  }
+  const heading = el("h2", { id: "abilities-heading", text: "Abilities that go with you" });
+  if (!state.abilities.length) {
+    box.replaceChildren(
+      heading,
+      el("p", { class: "small muted", text: "Your abilities show up here once you practice. They go with you to every course." }),
+    );
+    box.hidden = false;
+    return;
+  }
+  // Abilities have no streak rule, so they show "Learning" or "Almost there", never
+  // "Mastered" (decided 2026-12-21).
+  const row = (ability) => {
+    const fill = el("span");
+    fill.style.width = percent(ability.mastery);
+    return el(
+      "li",
+      { class: "skill-row" },
+      el(
+        "div",
+        { class: "skill-top" },
+        el("span", { class: "skill-name", title: ability.means, text: asLabel(ability.name) }),
+        el("span", { class: "skill-level", text: ability.mastery >= ALMOST ? "Almost there" : "Learning" }),
+      ),
+      el("div", { class: "bar", "aria-hidden": "true" }, fill),
+      el("p", {
+        class: "small muted ability-where",
+        title: ability.courses.join(" · "),
+        text: `Practiced in ${joinTitles(ability.courses.map(shortTitle))}`,
+      }),
+    );
+  };
+  box.replaceChildren(heading, el("ul", { class: "mastery" }, ...state.abilities.map(row)));
+  box.hidden = false;
 }
 
 function renderLessonNav() {

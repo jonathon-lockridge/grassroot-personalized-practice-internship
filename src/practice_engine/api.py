@@ -43,6 +43,12 @@ The requests:
   nothing fresh left today. With no lesson_id, the whole course is the lesson.
   With an AI set up, it also starts writing a problem one ahead (live.py, T7g).
 - GET /api/live: whether problems are being written live, and what it has done.
+- POST /api/abilities {nickname}: the abilities the student has practiced, in any
+  course (PRD decision 19), in the order of the shared list (data/abilities.json):
+  each with its id, name, what it means, its number from 0 to 1, how many first
+  tries practiced it, and the titles of the courses it was practiced in. Only
+  abilities with at least one first try are listed. The other courses (courses.py)
+  are loaded once, on the first such request, so starting the server stays quick.
 - POST /api/report {nickname, problem_id, reason, note}: a student reports a problem
   (T7i). From then on it is not picked for anyone, and live writing does not count it
   as a fresh problem, until someone checks it and clears the report
@@ -56,6 +62,7 @@ into Grassroot would add sign-in and server-side sessions (see PRD.md).
 
 import os
 import random
+import threading
 from collections.abc import Callable, Mapping
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -69,16 +76,19 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from practice_engine import __version__
+from practice_engine.abilities import load_abilities
 from practice_engine.ai import AIClient, AIConfigError, client_from_env, read_env_file
 from practice_engine.checking import can_read, check_answer, why_unreadable
+from practice_engine.courses import DATA, load_every_course
 from practice_engine.formulas import pretty, show_number, to_latex
 from practice_engine.generate import picture_saved
 from practice_engine.live import LiveWriter, load_generated
-from practice_engine.mastery import is_mastered
+from practice_engine.mastery import ability_mastery, is_mastered
 from practice_engine.models import (
     PICTURE_FILE,
     PICTURE_MIMES,
     TEMPLATE_VARIANTS,
+    Course,
     Picture,
     Step,
     StepAnswer,
@@ -91,6 +101,7 @@ from practice_engine.models import (
 from practice_engine.selection import READY_MASTERY, Pick, next_problem, next_problems
 from practice_engine.storage import (
     MAX_NOTE_LENGTH,
+    load_every_answer,
     load_history,
     load_mastery,
     load_tries,
@@ -160,6 +171,7 @@ def create_app(
     generated_path: str | Path | None = None,
     live_options: dict | None = None,
     live_off_because: str = "No AI is set up (see .env.example).",
+    data_folder: str | Path = DATA,
 ) -> FastAPI:
     """Build the web app for one course file and one saved file.
 
@@ -167,6 +179,8 @@ def create_app(
     `generated_path` is the file of problems an AI wrote earlier: they are checked
     again and added to the course. With `ai` too, new problems are written one ahead
     while students practice, and kept in that file (`live_options` go to LiveWriter).
+    `data_folder` holds every course (data/<folder>/course.json), so the student's
+    abilities count their answers in the other courses too.
     Stops with a ValueError if the course file has faults.
     """
     course = load_course(course_path)
@@ -306,6 +320,22 @@ def create_app(
         """The course as it is now. Live writing adds problems by putting in a new
         list, so one request works on one unchanging list from start to end."""
         return course.model_copy(update={"problems": list(course.problems)})
+
+    # The courses in the data folder, loaded on the first abilities request (not at
+    # start, so starting the app stays quick; decided 2026-12-21). The lock makes two
+    # first requests at once load them only once.
+    loaded: dict[str, list[Course]] = {}
+    loading = threading.Lock()
+
+    def every_course() -> list[Course]:
+        """This course as it is now, then every other course in the data folder."""
+        with loading:
+            if "courses" not in loaded:
+                loaded["courses"], lines = load_every_course(data_folder)
+                for line in lines:
+                    print(line)
+        others = [other for other in loaded["courses"] if other.id != course.id]
+        return [snapshot(), *others]
 
     def next_batch(db, nickname: str) -> list[dict]:
         moment = now()
@@ -457,6 +487,32 @@ def create_app(
         if pick is None:
             return {"pick": None, "writing": writing}
         return {"pick": pick_view(pick, {p.id: p for p in fixed.problems})}
+
+    @app.post("/api/abilities")
+    def abilities_view(request: StartRequest) -> dict:
+        try:
+            listed = load_abilities()
+        except ValueError:
+            raise HTTPException(503, "The list of abilities can't be read right now.") from None
+        courses = every_course()
+        titles = {known.id: known.title for known in courses}
+        with closing(open_storage(db_path)) as db:
+            answered = load_every_answer(db, courses, request.nickname)
+        numbers = ability_mastery(request.nickname, answered)
+        return {
+            "abilities": [
+                {
+                    "id": ability.id,
+                    "name": ability.name,
+                    "means": ability.means,
+                    "mastery": round(numbers[ability.id].mastery, 4),
+                    "first_tries": numbers[ability.id].first_tries,
+                    "courses": [titles[course_id] for course_id in numbers[ability.id].courses],
+                }
+                for ability in listed
+                if ability.id in numbers
+            ]
+        }
 
     @app.post("/api/report")
     def report(request: ReportRequest) -> dict:
