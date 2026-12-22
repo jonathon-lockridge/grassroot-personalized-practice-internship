@@ -5,8 +5,11 @@ Every test uses its own data folder and saved file in a temporary folder (pytest
 `tmp_path`) and tiny courses (ability_courses.py), never the real data folder.
 """
 
+import os
 import re
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -17,8 +20,10 @@ from test_api import Clock
 from practice_engine.abilities import ability_ids, load_abilities
 from practice_engine.api import PAGE, create_app
 from practice_engine.courses import load_every_course
+from practice_engine.live import read_generated, save_problems
 from practice_engine.mastery import START_MASTERY
-from practice_engine.models import load_course
+from practice_engine.models import Problem, StepAnswer, generated_file, load_course
+from practice_engine.storage import open_storage, save_answer
 
 BIOLOGY = tiny_course("test-biology", "Test biology", "read_a_graph")
 HISTORY = tiny_course("test-history", "Test history", "read_a_graph", skill="s_two")
@@ -64,13 +69,30 @@ def abilities(client: TestClient, nickname: str = "sam") -> list[dict]:
     return reply.json()["abilities"]
 
 
+def written_problem(problem_id: str, title: str = "Written") -> Problem:
+    """A sound problem for test-history, as an AI might write it. Two choice steps: a
+    written problem's numbers must change (a house rule)."""
+    first = HISTORY.problems[0]
+    again = first.steps[0].model_copy(
+        update={
+            "prompt": "Is this one wrong?",
+            "answer": "No",
+            "feedback": {"Yes": "Look again.", "Maybe": "Pick one."},
+            "hint": "Look once more.",
+        }
+    )
+    steps = [first.steps[0], again]
+    changes = {"id": problem_id, "title": title, "steps": steps, "generated": True}
+    return first.model_copy(update=changes, deep=True)
+
+
 # ---------- knowing every course ----------
 
 
 def test_every_course_in_the_data_folder_is_loaded(data: Path) -> None:
     courses, lines = load_every_course(data)
 
-    assert [course.id for course in courses] == ["test-biology", "test-history"]
+    assert [known.course.id for known in courses] == ["test-biology", "test-history"]
     assert lines == []
 
 
@@ -81,7 +103,7 @@ def test_a_broken_course_is_left_out_with_one_line(data: Path) -> None:
 
     courses, lines = load_every_course(data)
 
-    assert [course.id for course in courses] == ["test-biology", "test-history"]
+    assert [known.course.id for known in courses] == ["test-biology", "test-history"]
     assert len(lines) == 2
     assert "'broken'" in lines[0] and "not valid JSON" in lines[0]
     assert "'faulty'" in lines[1] and "not_an_ability" in lines[1]
@@ -93,7 +115,7 @@ def test_a_course_id_used_twice_is_kept_once(data: Path) -> None:
 
     courses, lines = load_every_course(data)
 
-    assert [course.title for course in courses] == ["Test biology", "Test history"]
+    assert [known.course.title for known in courses] == ["Test biology", "Test history"]
     assert len(lines) == 1 and "'zz-copy'" in lines[0]
 
 
@@ -130,26 +152,12 @@ def test_an_empty_or_missing_data_folder_has_no_courses(tmp_path: Path) -> None:
 
 def test_written_problems_are_part_of_a_course(data: Path) -> None:
     first = HISTORY.problems[0]
-    # Two choice steps: a written problem's numbers must change (a house rule).
-    again = first.steps[0].model_copy(
-        update={
-            "prompt": "Is this one wrong?",
-            "answer": "No",
-            "feedback": {"Yes": "Look again.", "Maybe": "Pick one."},
-            "hint": "Look once more.",
-        }
-    )
-    choices = {"steps": [first.steps[0], again], "generated": True}
-    written = first.model_copy(update={"id": "written_one", "title": "Written"} | choices)
-    copied = first.model_copy(update={"id": "written_two"} | choices)  # same title: skipped
-    folder = data / "generated" / "history"
-    folder.mkdir(parents=True)
-    saved = f"[{written.model_dump_json()}, {copied.model_dump_json()}]"
-    (folder / "problems.json").write_text(saved, encoding="utf-8")
+    copied = written_problem("written_two", first.title)  # same title: skipped
+    save_problems(generated_file(data, "history"), [written_problem("written_one"), copied])
 
     courses, lines = load_every_course(data)
 
-    history = next(course for course in courses if course.id == "test-history")
+    history = next(k.course for k in courses if k.course.id == "test-history")
     assert [problem.id for problem in history.problems] == ["first", "written_one"]
     assert lines == ["Course in 'history': 1 written problem skipped."]
 
@@ -161,7 +169,7 @@ def test_written_problems_that_cant_be_read_leave_the_course_in(data: Path) -> N
 
     courses, lines = load_every_course(data)
 
-    history = next(course for course in courses if course.id == "test-history")
+    history = next(k.course for k in courses if k.course.id == "test-history")
     assert [problem.id for problem in history.problems] == ["first"]
     assert len(lines) == 1 and "'history'" in lines[0] and "\n" not in lines[0]
 
@@ -373,6 +381,165 @@ def test_the_served_course_counts_even_from_outside_the_data_folder(
     assert abilities(chemistry)[0]["courses"] == ["Test chemistry"]
     # The data folder's courses don't know it, so it is not counted from there.
     assert abilities(app_for(data, "history", clock)) == []
+
+
+# ---------- problems written while the server runs ----------
+
+
+def answer_written(data: Path, clock: Clock, problem_id: str) -> None:
+    """Sam gets step 1 of a written history problem right, on another server."""
+    with closing(open_storage(data.parent / "practice.db")) as db:
+        history = HISTORY.model_copy(update={"problems": [written_problem(problem_id)]})
+        given = StepAnswer(
+            nickname="sam",
+            problem_id=problem_id,
+            step_position=1,
+            correct=True,
+            seconds=20,
+            hints_used=0,
+            answered_at=clock(),
+        )
+        save_answer(db, history, given, RIGHT_CHOICE)
+
+
+def tries_counted(client: TestClient) -> int:
+    return sum(ability["first_tries"] for ability in abilities(client))
+
+
+def test_a_problem_written_after_the_start_counts_without_a_restart(data: Path) -> None:
+    clock = Clock()
+    biology = app_for(data, "biology", clock)
+    assert tries_counted(biology) == 0
+
+    # Another program writes a problem for history, and Sam answers it there.
+    save_problems(generated_file(data, "history"), [written_problem("written_one")])
+    answer_written(data, clock, "written_one")
+    assert tries_counted(biology) == 1
+
+    save_problems(generated_file(data, "history"), [written_problem("written_two", "Another")])
+    answer_written(data, clock, "written_two")
+    assert tries_counted(biology) == 2
+
+
+def test_with_head_start_a_problem_written_after_the_start_counts_too(data: Path) -> None:
+    clock = Clock()
+    db = data.parent / "practice.db"
+    biology = TestClient(
+        create_app(data / "biology/course.json", db, clock, data_folder=data, head_start=True)
+    )
+    plain = app_for(data, "biology", clock)
+    save_problems(generated_file(data, "history"), [written_problem("written_one")])
+    for _ in range(5):
+        answer_written(data, clock, "written_one")
+    answer_first_step(biology)
+
+    raised, usual = (
+        client.post("/api/start", json={"nickname": "sam"}).json()["mastery"][0]["mastery"]
+        for client in (biology, plain)
+    )
+
+    assert raised > usual
+
+
+@pytest.mark.parametrize("broken", [b'[{"id": "written_', b"\xff\xfe not text", b'{"not": 1}'])
+def test_a_broken_file_keeps_the_last_good_problems(
+    data: Path, broken: bytes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = Clock()
+    file = generated_file(data, "history")
+    save_problems(file, [written_problem("written_one")])
+    biology = app_for(data, "biology", clock)
+    answer_written(data, clock, "written_one")
+    whole = file.read_bytes()
+
+    file.write_bytes(broken)
+    assert [tries_counted(biology) for _ in range(3)] == [1, 1, 1]
+    printed = capsys.readouterr().out
+    assert printed.count("'history'") == 1 and "read before" in printed  # said once
+
+    file.write_bytes(whole)  # mended
+    save_problems(file, [written_problem("written_two", "Another")])
+    answer_written(data, clock, "written_two")
+    assert tries_counted(biology) == 2
+
+
+def test_a_file_broken_at_the_start_counts_once_it_is_mended(data: Path) -> None:
+    clock = Clock()
+    file = generated_file(data, "history")
+    file.parent.mkdir(parents=True)
+    file.write_text("[{ not json", encoding="utf-8")
+    biology = app_for(data, "biology", clock)
+    answer_written(data, clock, "written_one")
+    assert tries_counted(biology) == 0
+
+    save_problems(file, [written_problem("written_one")])
+
+    assert tries_counted(biology) == 1
+
+
+def test_a_written_problem_taken_out_stops_counting(data: Path) -> None:
+    clock = Clock()
+    file = generated_file(data, "history")
+    save_problems(file, [written_problem("written_one"), written_problem("written_two", "Two")])
+    biology = app_for(data, "biology", clock)
+    answer_written(data, clock, "written_one")
+    answer_written(data, clock, "written_two")
+    assert tries_counted(biology) == 2
+
+    file.write_text(f"[{written_problem('written_two', 'Two').model_dump_json()}]")
+    assert tries_counted(biology) == 1
+    file.unlink()
+    assert tries_counted(biology) == 0
+
+
+def test_a_file_that_has_not_changed_is_not_read_again(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = generated_file(data, "history")
+    save_problems(file, [written_problem("written_one")])
+    reads = []
+
+    def counting(path):
+        reads.append(path)
+        return read_generated(path)
+
+    monkeypatch.setattr("practice_engine.courses.read_generated", counting)
+    biology = app_for(data, "biology", Clock())
+    abilities(biology)
+    abilities(biology)
+    assert reads == [file]  # at the start only
+
+    # The same size, and its time put back: a new file is still noticed.
+    before = file.stat()
+    save_problems(file, [written_problem("written_one", "Wrixxen")])
+    os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert file.stat().st_size == before.st_size
+    abilities(biology)
+    assert reads == [file, file]
+
+
+def test_requests_at_the_same_time_each_see_a_whole_course(data: Path) -> None:
+    file = generated_file(data, "history")
+    save_problems(file, [written_problem("written_0", "Title 0")])
+    [_, history], _ = load_every_course(data)
+    seen: list[list[str]] = []
+
+    def look(_: int) -> None:
+        history.refresh()
+        seen.append([problem.id for problem in history.course.problems])
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        looks = []
+        for number in range(1, 15):
+            looks += [pool.submit(look, n) for n in range(10)]
+            save_problems(file, [written_problem(f"written_{number}", f"Title {number}")])
+        for each in looks:
+            each.result()  # raises here if a look failed
+
+    everything = ["first", *(f"written_{number}" for number in range(15))]
+    assert all(ids == everything[: len(ids)] and len(ids) >= 2 for ids in seen)
+    history.refresh()
+    assert [problem.id for problem in history.course.problems] == everything
 
 
 # ---------- the page: "Abilities that go with you" on the course home ----------

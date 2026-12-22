@@ -313,6 +313,17 @@ def test_a_saved_ability_no_longer_on_the_list_is_left_off(tmp_path) -> None:
     ]
 
 
+@pytest.mark.parametrize("broken", [b"[{ not json", b"\xff\xfe not text", b'{"not": "a list"}'])
+def test_a_saved_file_that_cannot_be_read_is_one_line_not_a_crash(tmp_path, broken) -> None:
+    path = tmp_path / "problems.json"
+    path.write_bytes(broken)
+
+    loaded, skipped = load_generated(real_course(), path)
+
+    assert loaded == []
+    assert len(skipped) == 1 and "problems.json could not be read" in skipped[0]
+
+
 def test_a_missing_saved_file_is_no_problems(tmp_path) -> None:
     assert load_generated(real_course(), tmp_path / "none.json") == ([], [])
 

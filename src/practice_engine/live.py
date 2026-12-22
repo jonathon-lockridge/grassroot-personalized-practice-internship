@@ -84,17 +84,39 @@ def load_generated(
     problems written before 2026-12-21, which name no ability, keep working; an
     ability no longer on the list is left off, with a plain line, never a reason to
     skip the problem (decided 2026-12-21)."""
+    try:
+        items = read_generated(path)
+    except ValueError as error:
+        return [], [f"{error}; no written problems loaded."]
+    return check_generated(course, items, folder)
+
+
+def read_generated(path: str | Path) -> list:
+    """What is saved at `path`, not checked yet. A missing file means none yet. Stops
+    with a plain ValueError if the file is not a whole JSON list (half-written, say)."""
     path = Path(path)
     if not path.is_file():
-        return [], []
+        return []
     try:
         items = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
-        return [], [f"{path.name} could not be read ({error.msg}); no written problems loaded."]
+        raise ValueError(f"{path.name} could not be read ({error.msg})") from None
+    except UnicodeDecodeError:
+        raise ValueError(f"{path.name} could not be read (it is not text)") from None
+    if not isinstance(items, list):
+        raise ValueError(f"{path.name} could not be read (it is not a list of problems)")
+    return items
+
+
+def check_generated(
+    course: Course, items: list, folder: str | Path | None = None
+) -> tuple[list[Problem], list[str]]:
+    """The sound problems among `items`, and one plain line per problem skipped (see
+    load_generated). `course` holds its own problems only."""
     kept: list[Problem] = []
     skipped: list[str] = []
     taken = {problem.id for problem in course.problems}
-    for item in items if isinstance(items, list) else []:
+    for item in items:
         try:
             problem = Problem.model_validate(item)
         except ValueError:

@@ -48,8 +48,9 @@ The requests:
   each with its id, name, what it means, its number from 0 to 1, how many first
   tries practiced it, and the titles of the courses it was practiced in. Only
   abilities with at least one first try are listed. The other courses (courses.py)
-  and the list are loaded once, when the server starts; if the list can't be read then,
-  this request is refused (503) and everything else works.
+  and the list are loaded once, when the server starts, but problems written for the
+  other courses since then count too; if the list can't be read at the start, this
+  request is refused (503) and everything else works.
 - POST /api/report {nickname, problem_id, reason, note}: a student reports a problem
   (T7i). From then on it is not picked for anyone, and live writing does not count it
   as a fresh problem, until someone checks it and clears the report
@@ -239,6 +240,7 @@ def create_app(
         )
     # Every other course in the data folder, loaded once here, so a student's answers
     # there count toward their abilities (T11d). A broken one is left out with a line.
+    # Problems written for them later are picked up as they come (other_courses).
     others, left_out = load_every_course(data_folder, course, course_path)
     for line in left_out:
         print(line)
@@ -289,7 +291,7 @@ def create_app(
         history = load_history(db, fixed, nickname)
         if not head_start:
             return load_mastery(db, fixed, nickname), history
-        answered = load_every_answer(db, others, nickname)
+        answered = load_every_answer(db, other_courses(), nickname)
         starts = head_start_for(fixed, nickname, answered, history)
         return load_mastery(db, fixed, nickname, starts), history
 
@@ -359,9 +361,14 @@ def create_app(
         list, so one request works on one unchanging list from start to end."""
         return course.model_copy(update={"problems": list(course.problems)})
 
-    def every_course() -> list[Course]:
-        """This course as it is now, then every other course in the data folder."""
-        return [snapshot(), *others]
+    def other_courses() -> list[Course]:
+        """Every other course in the data folder, with the problems written for it so
+        far, by another server or the writing command too. Cheap: a file is read again
+        only when it has changed."""
+        for known in others:
+            for line in known.refresh():
+                print(line)
+        return [known.course for known in others]
 
     def next_batch(db, nickname: str) -> list[dict]:
         moment = now()
@@ -516,7 +523,7 @@ def create_app(
     def abilities_view(request: StartRequest) -> dict:
         if listed is None:  # it could not be read when the server started
             raise HTTPException(503, "The list of abilities can't be read right now.")
-        courses = every_course()
+        courses = [snapshot(), *other_courses()]
         titles = {known.id: known.title for known in courses}
         with closing(open_storage(db_path)) as db:
             answered = load_every_answer(db, courses, request.nickname)
