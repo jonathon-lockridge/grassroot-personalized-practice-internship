@@ -18,6 +18,7 @@ from practice_engine.abilities import ability_ids, load_abilities
 from practice_engine.api import PAGE, create_app
 from practice_engine.courses import load_every_course
 from practice_engine.mastery import START_MASTERY
+from practice_engine.models import load_course
 
 BIOLOGY = tiny_course("test-biology", "Test biology", "read_a_graph")
 HISTORY = tiny_course("test-history", "Test history", "read_a_graph", skill="s_two")
@@ -94,6 +95,32 @@ def test_a_course_id_used_twice_is_kept_once(data: Path) -> None:
 
     assert [course.title for course in courses] == ["Test biology", "Test history"]
     assert len(lines) == 1 and "'zz-copy'" in lines[0]
+
+
+def test_the_served_course_is_not_loaded_again(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    read = []
+
+    def counting(path):
+        read.append(Path(path).parent.name)
+        return load_course(path)
+
+    monkeypatch.setattr("practice_engine.courses.load_course", counting)
+    app_for(data, "biology", Clock())
+
+    assert read == ["history"]
+
+
+def test_another_folder_with_the_served_courses_id_is_left_out_with_a_line(
+    data: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_course(data, "a-copy", tiny_course("test-biology", "Copy", "read_a_graph"))
+    clock = Clock()
+    biology = app_for(data, "biology", clock)
+    answer_first_step(biology)
+
+    assert [a["courses"] for a in abilities(biology)] == [["Test biology"]]
+    printed = capsys.readouterr().out
+    assert "'a-copy'" in printed and "'biology'" not in printed
 
 
 def test_an_empty_or_missing_data_folder_has_no_courses(tmp_path: Path) -> None:
@@ -291,9 +318,9 @@ def test_the_other_courses_are_loaded_once_at_start(
 ) -> None:
     calls = []
 
-    def counting(folder):
+    def counting(folder, *served):
         calls.append(folder)
-        return load_every_course(folder)
+        return load_every_course(folder, *served)
 
     monkeypatch.setattr("practice_engine.api.load_every_course", counting)
     client = app_for(data, "biology", Clock())

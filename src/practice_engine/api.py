@@ -239,10 +239,9 @@ def create_app(
         )
     # Every other course in the data folder, loaded once here, so a student's answers
     # there count toward their abilities (T11d). A broken one is left out with a line.
-    every_other, left_out = load_every_course(data_folder)
+    others, left_out = load_every_course(data_folder, course, course_path)
     for line in left_out:
         print(line)
-    others = [other for other in every_other if other.id != course.id]
     lessons = {lesson.id: lesson for unit in course.units for lesson in unit.lessons}
     # Lesson id -> the skills taught up to and including it, in curriculum order.
     taught_by: dict[str, set[str]] = {}

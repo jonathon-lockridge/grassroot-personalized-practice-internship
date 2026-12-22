@@ -20,9 +20,15 @@ from practice_engine.models import Course, generated_file, load_course, validate
 DATA = Path(__file__).resolve().parents[2] / "data"
 
 
-def load_every_course(data_folder: str | Path = DATA) -> tuple[list[Course], list[str]]:
+def load_every_course(
+    data_folder: str | Path = DATA,
+    served: Course | None = None,
+    served_path: str | Path | None = None,
+) -> tuple[list[Course], list[str]]:
     """Every course in `data_folder`, in folder-name order, and one plain line for each
-    course or batch of written problems left out.
+    course or batch of written problems left out. A server gives the course it serves,
+    already loaded from `served_path`, to get only the others, so it is not loaded and
+    checked a second time.
 
     A course that can't be read or has faults is left out, never a crash (decided
     2026-12-21), since a student's answers in the other courses still count. If two
@@ -32,13 +38,16 @@ def load_every_course(data_folder: str | Path = DATA) -> tuple[list[Course], lis
     data_folder = Path(data_folder)
     courses: list[Course] = []
     lines: list[str] = []
+    taken = {served.id} if served is not None else set()
     for path in sorted(data_folder.glob("*/course.json")):
+        if served_path is not None and path.exists() and path.samefile(served_path):
+            continue
         folder = path.parent
         course, problem = _checked_course(path)
         if problem:
             lines.append(f"Course in '{folder.name}' was left out of abilities: {problem}")
             continue
-        if any(known.id == course.id for known in courses):
+        if course.id in taken:
             lines.append(
                 f"Course in '{folder.name}' was left out of abilities: another folder "
                 f"already has a course with the id '{course.id}'."
@@ -59,6 +68,7 @@ def load_every_course(data_folder: str | Path = DATA) -> tuple[list[Course], lis
             lines.append(f"Course in '{folder.name}': {count} skipped.")
         course.problems = [*course.problems, *written]
         courses.append(course)
+        taken.add(course.id)
     return courses, lines
 
 
