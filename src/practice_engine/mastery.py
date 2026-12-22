@@ -39,7 +39,7 @@ one version of each:
 - has_mastery_streak(first_tries): the streak half of is_mastered, for a list of
   one skill's first tries that the caller already has.
 - learns_fast(first_tries, steps): True once the student's answers show that they pick
-  up new skills quickly (T13; used only when that trial idea is on).
+  up new skills quickly (T13; selection.py then lets them start the next skill sooner).
 - counts_as_right(answer): right with no hint. right_after_hint(answer): right, but
   after a hint.
 - find_step(course, problem_id, step_position): one step, or a plain ValueError.
@@ -109,7 +109,7 @@ MASTERED = 0.95
 # after a hint is left out of the streak: it neither adds to it nor breaks it.
 MASTERY_STREAK = 3
 
-# Noticing a fast learner (T13, trial idea notice_fast_learner, see learns_fast). Set
+# Noticing a fast learner (T13, notice_fast_learner, see learns_fast). Set
 # before the first trial run and not changed since, but not blindly: FAST_LEARNER_SHARE
 # was picked from the scores each simulated kind was expected to get, so new simulated
 # students cannot show that it is right for real ones. A student of usual speed who
@@ -285,7 +285,7 @@ def is_mastered(
     return has_mastery_streak(first_tries)
 
 
-# Trial idea notice_fast_learner (T13); selection.py, ready_number, uses it.
+# For notice_fast_learner (T13); selection.py, ready_number, uses it.
 def learns_fast(first_tries: list[StepAnswer], steps: Mapping[tuple[str, int], Step]) -> bool:
     """True once the student's answers show that they pick up new skills quickly.
 

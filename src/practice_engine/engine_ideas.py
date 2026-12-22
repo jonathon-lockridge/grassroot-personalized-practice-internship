@@ -5,15 +5,19 @@ one idea for fixing that. An idea is tried in the simulation first:
 
     python -m practice_engine.simulate --ideas notice_fast_learner --students 200 --seeds 1 7 11
 
-and stays off unless it passes the fixed rule in idea_trials.py. With every switch off
-the engine picks exactly what it picked before the switches existed.
+(add --lessons to practice as the page does) and stays off unless it passes the fixed
+rule in idea_trials.py both ways, on seeds nobody looked at while building it. With every
+switch off the engine picks exactly what it picked before the switches existed.
 
 The engine never knows what kind of student it has. An idea may use only what the
 engine already sees: the student's answers and the course.
 
 Where each idea's code is:
 
-- notice_fast_learner: selection.py, ready_number, with mastery.py, learns_fast
+- notice_fast_learner: selection.py, ready_number, with mastery.py, learns_fast. On
+  since 2026-12-22 (the numbers are at READY_MASTERY_FAST in selection.py). The gain is
+  small, and on the page very small: practicing one lesson, its skills may always be
+  started, so only about 3 in 100 fast learners get different problems.
 
 Tried and taken out on 2026-12-22, on seeds 1, 7 and 11, so nobody repeats them without
 a new reason:
@@ -54,5 +58,5 @@ class EngineIdeas:
 
 
 # What the engine uses when nobody says otherwise, so what students get. An idea that
-# passes its trial is turned on here, in one place.
-LIVE_IDEAS = EngineIdeas()
+# passes its trial is turned on here, in one place. To switch it off, set it to False.
+LIVE_IDEAS = EngineIdeas(notice_fast_learner=True)

@@ -66,9 +66,8 @@ Throughout:
   2026-11-29; before, the engine counted the skills in every problem).
 - A skill is "ready" only when every skill it builds on is known well enough. A
   skill that is not ready is not picked by rules 3 and 5. A course with no
-  prerequisites at all switches this off. "Well enough" is READY_MASTERY, or a little
-  less for a student whose answers show that they learn fast, while the trial idea
-  notice_fast_learner is on (T13, see ready_number).
+  prerequisites at all switches this off. "Well enough" is READY_MASTERY, or less for a
+  student whose answers show that they learn fast (T13, see ready_number).
 - Not too hard: a problem the student is predicted to get less than SUCCESS_FLOOR
   (50 percent) of steps right on never beats one at or above it (review board,
   2026-11-22): mostly-wrong practice is discouraging and teaches little.
@@ -204,14 +203,18 @@ from practice_engine.models import (
 # A skill is ready when every skill it builds on has at least this mastery: known
 # well enough to build on, though not yet "mastered".
 READY_MASTERY = 0.85
-# The same for a student noticed as a fast learner (T13, trial idea notice_fast_learner):
-# from a new student's start, 2 right number steps in a row reach it, instead of 3. What
-# counts as "mastered" is the same for everyone.
-# Measured 2026-12-22 on seeds 1, 7 and 11 (T13): fast learners finish 12 steps (BKT-like)
-# and 6 steps (learning-curve) sooner, and the usual learning-curve students are almost
-# never noticed. Using 0.6 for everyone could cost those students (up to 3 fewer in 100
-# finish) and slow learners knew less, so the noticing matters. Also asking less for
-# "mastered" (0.85 and 2 in a row) added about 1 step, so it was left out; clearing a miss
+# The same for a student noticed as a fast learner (T13, notice_fast_learner in
+# engine_ideas.py): from a new student's start, 2 right number steps in a row reach it,
+# instead of 3. What counts as "mastered" is the same for everyone.
+# Measured 2026-12-22 on new students (seeds 101 to 106, run once): learning-curve fast
+# learners finish 1.6 steps sooner in batches (0.0 to 3.1; 3.1 steps on the seeds used for
+# building it). Lesson by lesson, as on the page, they know 0.0004 more after 100 steps and
+# 0.004 more after 300, since few of their problems change. No cost to the usual or the
+# experienced students. BKT-like fast learners gain 7 steps, but those students never need
+# one skill for another, so that is no evidence that starting sooner is safe.
+# Tried on the way, on seeds 1, 7 and 11: 0.6 for everyone could cost usual students (up
+# to 3 fewer in 100 finish) and slow learners knew less, so the noticing matters. Also
+# asking less for "mastered" (0.85 and 2 in a row) added about 1 step; clearing a miss
 # after 1 right answer instead of 2 made learning-curve fast learners 7 steps slower.
 READY_MASTERY_FAST = 0.6
 # The gaps, in days, before a mastered skill comes back for review. A right first try
@@ -662,7 +665,7 @@ def ready_number(
     ideas: EngineIdeas = LIVE_IDEAS,
 ) -> float:
     """The mastery a skill needs before the skills that build on it are ready for this
-    student: READY_MASTERY, or less for a fast learner while that trial idea (T13) is on.
+    student: READY_MASTERY, or less for a fast learner while notice_fast_learner (T13) is on.
 
     `first_tries` is the student's first tries on every skill of the course, oldest
     first, and `steps` is step_table(course). The server asks here too, so the page and
