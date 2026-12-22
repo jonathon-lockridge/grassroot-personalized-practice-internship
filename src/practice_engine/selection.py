@@ -677,7 +677,9 @@ def _easy_win(
     problem's first QUICK_WIN_STEPS steps, rounded to 0.1 so that a tiny difference never
     outweighs the usual rules. Without a run it is 0 for every problem, which changes
     nothing, so it ends with the next right answer. It only chooses between problems for
-    a skill the rules already picked, so the reason the student reads stays true.
+    a skill the rules already picked, so the reason the student reads stays true, and it
+    never beats the rules on topics not taught yet, today's problems, unseen problems
+    first (PRD decision 11) or SUCCESS_FLOOR.
     """
     run = first_tries[-MISS_RUN:]
     if len(run) < MISS_RUN or any(answer.correct for answer in run):
@@ -702,8 +704,9 @@ def ready_number(
 
     `first_tries` is the student's first tries on every skill of the course, oldest
     first, and `steps` is step_table(course). The server asks here too, so the page and
-    the picks agree on which skills can be started. A miss on a harder skill still
-    brings it back, so starting it a little soon is put right.
+    the picks agree on which skills can be started. After a miss on a harder skill, what
+    it builds on is practiced first until it is at READY_MASTERY, as for everyone, so
+    starting a little soon is put right.
     """
     if ideas.notice_fast_learner and learns_fast(first_tries, steps):
         return READY_MASTERY_FAST
@@ -819,11 +822,13 @@ class _Selector:
         A miss still steps down to a weak prerequisite (see _follow_up_target)."""
         return (self.focus is not None and skill_id in self.focus) or self.is_ready(skill_id)
 
-    def is_ready(self, skill_id: str) -> bool:
-        """Every prerequisite is at self.ready_at or above (always true if switched off)."""
+    def is_ready(self, skill_id: str, number: float | None = None) -> bool:
+        """Every prerequisite is at `number` or above: self.ready_at if not given (always
+        true if switched off)."""
         if not self.uses_prerequisites:
             return True
-        return all(self.mastery[p] >= self.ready_at for p in self.prerequisites_of[skill_id])
+        number = self.ready_at if number is None else number
+        return all(self.mastery[p] >= number for p in self.prerequisites_of[skill_id])
 
     def watch_list(self) -> list[tuple[StepAnswer, int]]:
         """The skills on the watch list, newest miss first: for each, its latest first
@@ -929,11 +934,13 @@ class _Selector:
         # from going round forever.
         target = missed_skill
         seen = {target}
-        while not self.is_ready(target):
+        while not self.is_ready(target, READY_MASTERY):
+            # The usual number for everyone, so a fast learner (T13) who started a skill
+            # early still goes back to a shaky prerequisite after a miss.
             unready = [
                 p
                 for p in self.prerequisites_of[target]
-                if self.mastery[p] < self.ready_at and p not in self.general
+                if self.mastery[p] < READY_MASTERY and p not in self.general
             ]
             if not unready:
                 break
@@ -1195,9 +1202,10 @@ class _Selector:
         def fit(problem: Problem) -> tuple:
             order = self._fit(problem, previous, target.skill, challenge)
             if self.ideas.easy_wins_first:
-                # After items 0 and 1 (taught, and the 24-hour rule), before the rest.
+                # After items 0 to 3 (taught, the 24-hour rule, unseen first and
+                # SUCCESS_FLOOR), before the rest.
                 win = _easy_win(self.state, problem, self.first_tries, self.now)
-                order = (*order[:2], -win, *order[2:])
+                order = (*order[:4], -win, *order[4:])
             return order
 
         # min() keeps the first of equal problems, so course order breaks ties.

@@ -1244,6 +1244,11 @@ def main(argv: list[str] | None = None) -> None:
         "--together", action="store_true", help="with --ideas: turn them all on at once"
     )
     parser.add_argument(
+        "--lessons",
+        action="store_true",
+        help="with --ideas: practice one problem at a time, lesson by lesson, as on the page",
+    )
+    parser.add_argument(
         "--held-out",
         action="store_true",
         help="with --ideas: allow the seeds kept for the final check",
@@ -1258,8 +1263,9 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--seeds works only with --transfer or --ideas; use --seed otherwise")
     if args.ideas and args.transfer:
         parser.error("--ideas and --transfer are two different tests; run one at a time")
-    if not args.ideas and (args.together or args.held_out or args.processes is not None):
-        parser.error("--together, --held-out and --processes work only with --ideas")
+    only_ideas = args.together or args.lessons or args.held_out or args.processes is not None
+    if only_ideas and not args.ideas:
+        parser.error("--together, --lessons, --held-out and --processes work only with --ideas")
     if args.processes is not None and args.processes < 1:
         parser.error("--processes must be at least 1")
     if args.students < 1 or args.max_steps < 1:
@@ -1285,6 +1291,7 @@ def main(argv: list[str] | None = None) -> None:
             seeds,
             args.max_steps,
             args.processes or idea_trials.PROCESSES,
+            idea_trials.LESSONS if args.lessons else idea_trials.BATCHES,
         )
         return
     course = load_course(args.course)

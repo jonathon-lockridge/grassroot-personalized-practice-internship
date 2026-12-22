@@ -7,8 +7,9 @@ where one is needed. The one idea written so far, easy_wins_first, has a part of
 
 import hashlib
 from dataclasses import FrozenInstanceError, fields, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -17,11 +18,17 @@ from test_simulate import COURSE, START, step_on, tiny_course
 from practice_engine import idea_trials, selection
 from practice_engine.engine_ideas import EngineIdeas
 from practice_engine.idea_trials import (
+    BATCHES,
+    EXPERIENCED,
     IDEAS,
+    LESSONS,
     MAIN_MEASURES,
     MIN_JUDGED,
+    NAMED,
     OWN_KIND,
+    PROTECTED,
     TOLERANCES,
+    TRIAL_KINDS,
     USUAL_FACTOR,
     USUAL_REALISTIC,
     Outcome,
@@ -32,7 +39,7 @@ from practice_engine.idea_trials import (
     run_trials,
 )
 from practice_engine.mastery import new_mastery_state, update_mastery
-from practice_engine.models import Course, MasteryState, StepAnswer
+from practice_engine.models import Course, Lesson, MasteryState, StepAnswer, Unit
 from practice_engine.selection import next_problem, next_problems
 from practice_engine.simulate import (
     ALL_STUDENT_TYPES,
@@ -191,11 +198,64 @@ def test_a_right_answer_ends_the_easy_wins():
     )
 
 
-def test_an_easy_win_never_repeats_a_problem_from_today_while_another_is_left():
-    # p2 was answered minutes ago; "gentle" is as easy a win and was not.
+def easy_pick(wins: dict[str, float], monkeypatch, *, days: float = 0, taught=None, **mastery):
+    """What the engine picks after three misses on "c" when `_easy_win` gives these numbers
+    (0 for a problem not named), `days` after the misses."""
     course = misses_course()
     _, state, history, now = after_misses("000")
-    assert next_problems(course, state, history, now, ideas=EASY)[0].problem_id == "gentle"
+    state = state.model_copy(update={"mastery": {**state.mastery, **mastery}})
+    monkeypatch.setattr(selection, "_easy_win", lambda s, problem, *rest: wins.get(problem.id, 0.0))
+    now += timedelta(days=days)
+    return next_problems(course, state, history, now, 1, ideas=EASY)[0].problem_id, course
+
+
+def test_an_easy_win_never_brings_back_a_problem_from_today(monkeypatch):
+    # p2 was answered minutes ago. Even as a much easier win it stays behind new problems.
+    picked, _ = easy_pick({"p2": 1.0}, monkeypatch)
+    assert picked in ("hard", "gentle")
+
+
+def test_an_easy_win_never_brings_back_a_seen_problem_while_a_new_one_is_left(monkeypatch):
+    # Two days later p2, the problem they missed, may come back, but not before a new one
+    # (PRD decision 11).
+    picked, _ = easy_pick({"p2": 1.0}, monkeypatch, days=2)
+    assert picked in ("hard", "gentle")
+
+
+def test_an_easy_win_is_never_a_problem_predicted_mostly_wrong(monkeypatch):
+    # "gentle" is predicted at least half right, "hard" is not, so "hard" cannot win.
+    picked, course = easy_pick({"hard": 1.0}, monkeypatch, a=0.95, c=0.3)
+    state = MasteryState(
+        nickname="sim", course_id=course.id, mastery={"a": 0.95, "b": 0.05, "c": 0.3}
+    )
+    shares = {p.id: selection._predicted_share(state, p) for p in course.problems}
+    assert shares["hard"] < selection.SUCCESS_FLOOR <= shares["gentle"]
+    assert picked == "gentle"
+
+
+def test_an_easy_win_never_lands_on_a_topic_not_taught_yet(monkeypatch):
+    course = misses_course()
+    b = step_on(course, "b")
+    ahead = course.problems[1].model_copy(
+        update={"id": "ahead", "steps": [b, step_on(course, "c")]}
+    )
+    course = course.model_copy(update={"problems": [*course.problems, ahead]})
+    _, state, history, now = after_misses("000")
+    monkeypatch.setattr(selection, "_easy_win", lambda s, problem, *_: float(problem.id == "ahead"))
+    pick = next_problem(course, state, history, now, {"c"}, {"a", "c"}, ideas=EASY)
+    assert pick.problem_id in ("hard", "gentle")
+
+
+def test_the_run_of_misses_is_timed_across_a_clock_change():
+    # From 1:30 before the clocks go back to 12:00 the same day is 11.5 hours, not 10.5.
+    chicago = ZoneInfo("America/Chicago")
+    began = datetime(2027, 11, 7, 0, 30, tzinfo=chicago)
+    course, state, _, _ = after_misses("000")
+    history = answers(course, "c", "000", began)
+    problem = course.problems[0]
+    # 11:45 on the clock is 12 hours 15 minutes later: a later sitting.
+    assert selection._easy_win(state, problem, history, began.replace(hour=11, minute=45)) == 0
+    assert selection._easy_win(state, problem, history, began.replace(hour=11, minute=0)) > 0
 
 
 # The same students, off and on
@@ -240,9 +300,9 @@ def test_an_idea_that_changes_nothing_gives_no_difference_and_is_dropped(monkeyp
     monkeypatch.setattr(selection, "_easy_win", lambda *rest: 0.0)
     arms = arms_for(["easy_wins_first"])
     trials = run_trials(tiny_course(), arms, students=20, seeds=[1], max_steps=120, processes=1)
-    assert set(trials) == set(ALL_STUDENT_TYPES)
+    assert set(trials) == set(TRIAL_KINDS)
     for kind, pairs in trials.items():
-        assert len(pairs) == (20 * USUAL_FACTOR if kind == USUAL_REALISTIC else 20)
+        assert len(pairs) == (20 * USUAL_FACTOR if kind in PROTECTED else 20)
         assert all(pair["off"] == pair["easy_wins_first"] for pair in pairs)
 
 
@@ -281,6 +341,95 @@ def test_stopping_early_changes_nothing_that_is_measured():
         )
 
 
+# Lesson by lesson, as on the page
+
+
+def lesson_course() -> Course:
+    """The tiny course with a lesson on "c" and then one on "b"."""
+    lessons = [Lesson(id="l_c", title="C", skills=["c"]), Lesson(id="l_b", title="B", skills=["b"])]
+    return tiny_course().model_copy(update={"units": [Unit(title="Unit 1", lessons=lessons)]})
+
+
+def lessons_asked(monkeypatch, course, state, history, now, times: int = 1) -> list[set[str]]:
+    """The lesson skills the policy asks next_problem for, over `times` picks in a row."""
+    asked = []
+
+    def spy(course, state, history, now, focus=None, taught=None, **rest):
+        asked.append((focus, taught))
+        return next_problem(course, state, history, now, focus, taught, **rest)
+
+    monkeypatch.setattr(idea_trials, "next_problem", spy)
+    policy = idea_trials.lesson_policy(course, OFF)
+    for _ in range(times):
+        policy(course, state, history, now)
+    return asked
+
+
+def test_a_lesson_is_practiced_until_it_is_mastered_then_the_next_one(monkeypatch):
+    course = lesson_course()
+    later = START + timedelta(days=2)
+    state = new_mastery_state(course, "sim")
+    assert lessons_asked(monkeypatch, course, state, [], START) == [({"c"}, {"c"})]
+    history = answers(course, "c", "111")
+    known = state.model_copy(update={"mastery": {"a": 0.9, "b": 0.1, "c": 0.97}})
+    assert lessons_asked(monkeypatch, course, known, history, later) == [({"b"}, {"b", "c"})]
+
+
+def test_a_lesson_with_nothing_left_today_gives_way_to_the_next(monkeypatch):
+    course = lesson_course()
+    # Every problem with a step on "c" was done minutes ago; only p1 and p3 are left.
+    history = [
+        answer.model_copy(update={"problem_id": problem_id})
+        for problem_id in ("p2", "p4", "p5")
+        for answer in answers(course, "a", "1")
+    ]
+    state = state_after(course, history)
+    asked = lessons_asked(monkeypatch, course, state, history, START + timedelta(hours=1), 2)
+    # It stays on the lesson it moved to.
+    assert [focus for focus, _ in asked] == [{"c"}, {"b"}, {"b"}]
+
+
+def test_a_fast_learner_is_offered_the_next_lesson_sooner(monkeypatch):
+    # The page asks ready_number which lesson can start, so the trial does as well.
+    course = lesson_course()
+    history = answers(course, "c", "111")
+    state = new_mastery_state(course, "sim")
+    state = state.model_copy(update={"mastery": {"a": 0.7, "b": 0.1, "c": 0.97}})
+    seen = []
+    monkeypatch.setattr(
+        idea_trials, "ready_number", lambda tries, steps, ideas: seen.append(ideas) or 0.6
+    )
+    # The picks get the same ideas.
+    monkeypatch.setattr(idea_trials, "next_problem", lambda *_, ideas: seen.append(ideas))
+    monkeypatch.setattr(idea_trials, "next_problems", lambda *_, ideas: seen.append(ideas) or [])
+    on = EngineIdeas(notice_fast_learner=True)
+    idea_trials.lesson_policy(course, on)(course, state, history, START + timedelta(days=1))
+    assert len(seen) > 2 and all(ideas == on for ideas in seen)
+
+
+def test_the_lesson_trial_runs_every_kind_and_differs_from_batches():
+    arms = arms_for(["easy_wins_first"])
+    course = lesson_course()
+    found = {
+        way: run_trials(course, arms, 2, [1], max_steps=60, processes=1, way=way)
+        for way in (BATCHES, LESSONS)
+    }
+    assert set(found[LESSONS]) == set(TRIAL_KINDS)
+    assert found[LESSONS] != found[BATCHES]
+    pairs = [pair for pairs in found[LESSONS].values() for pair in pairs]
+    assert not any(outcome.rule_breaks for pair in pairs for outcome in pair.values())
+
+
+def test_an_experienced_student_starts_out_knowing_about_half_the_skills():
+    course = tiny_course()
+    known = []
+    for number in range(300):
+        student = TRIAL_KINDS[EXPERIENCED](course, np.random.default_rng(number))
+        known += student.knowledge().values()
+    assert np.mean([value > 0.5 for value in known]) == pytest.approx(0.5, abs=0.06)
+    assert all(value < 0.06 or 0.5 < value < 0.9 for value in known)
+
+
 # The verdict rule
 
 
@@ -298,15 +447,15 @@ def trial(on: dict[str, list[Outcome]], count: int = 300) -> dict:
             {"off": outcome(), "easy_wins_first": on.get(kind, [outcome()] * count)[number]}
             for number in range(count)
         ]
-        for kind in ALL_STUDENT_TYPES
+        for kind in TRIAL_KINDS
     }
 
 
 OWN = "Learning-curve, impatient"
 
 
-def verdict(on, count=300):
-    return judge(trial(on, count), "easy_wins_first", ["easy_wins_first"])
+def verdict(on, count=300, way=BATCHES):
+    return judge(trial(on, count), "easy_wins_first", ["easy_wins_first"], way)
 
 
 def test_the_interval_is_the_average_paired_difference_and_its_spread():
@@ -327,6 +476,32 @@ def test_fewer_steps_and_fewer_quits_count_as_better():
     assert not verdict({OWN: [outcome(steps=410.0)] * 300}).keep
 
 
+def test_only_the_measure_named_beforehand_counts_as_help():
+    # Knowing more, or quitting less, is not what easy_wins_first is judged on in batches.
+    knows_more = {OWN: [outcome(known={100: 0.5, 200: 0.7, 300: 0.9})] * 300}
+    assert not verdict(knows_more).keep
+    # Lesson by lesson it is judged on quitting, and there steps do not count.
+    sooner = {OWN: [outcome(steps=300.0)] * 300}
+    assert verdict(sooner).keep and not verdict(sooner, way=LESSONS).keep
+
+
+def test_help_with_the_simpler_model_alone_is_not_help():
+    assert not verdict({"BKT-like, impatient": [outcome(steps=300.0)] * 300}).keep
+
+
+def test_any_loss_is_listed_and_a_real_one_for_a_learning_curve_kind_drops_it():
+    helps = {OWN: [outcome(steps=300.0)] * 300}
+    slow = "Learning-curve, slow-learning"
+    small = verdict({**helps, slow: [outcome(steps=401.0)] * 300})
+    assert small.keep
+    assert f"worse by any amount: Steps to finish ({slow})" in " ".join(small.lines)
+    large = verdict({**helps, slow: [outcome(steps=410.0)] * 300})
+    assert not large.keep
+    # The simpler model's students do not decide, but are listed too.
+    bkt = verdict({**helps, "BKT-like, slow-learning": [outcome(steps=410.0)] * 300})
+    assert bkt.keep and "BKT-like, slow-learning" in " ".join(bkt.lines)
+
+
 def test_no_help_is_dropped():
     assert not verdict({}).keep
 
@@ -345,14 +520,15 @@ def test_a_help_that_could_be_chance_is_dropped():
     assert not verdict({OWN: mixed}).keep
 
 
+@pytest.mark.parametrize("kind", PROTECTED)
 @pytest.mark.parametrize("measure", ["finished", "steps", "known"])
-def test_a_real_cost_to_the_usual_realistic_students_drops_it(measure):
+def test_a_real_cost_to_a_protected_kind_drops_it(measure, kind):
     cost = {
         "finished": outcome(finished=0.0),
         "steps": outcome(steps=410.0),
         "known": outcome(known={100: 0.4, 200: 0.58, 300: 0.8}),
     }[measure]
-    found = verdict({OWN: [outcome(steps=300.0)] * 300, USUAL_REALISTIC: [cost] * 300})
+    found = verdict({OWN: [outcome(steps=300.0)] * 300, kind: [cost] * 300})
     assert not found.keep
     assert "(worse)" in " ".join(found.lines)
 
@@ -393,7 +569,9 @@ def test_ideas_tried_together_must_each_help_their_own_kind():
 
 
 def test_every_idea_has_its_own_kind_and_every_main_measure_a_tolerance():
-    assert set(OWN_KIND) == set(IDEAS)
+    assert set(OWN_KIND) == set(NAMED) == set(IDEAS)
+    for named in NAMED.values():
+        assert set(named) == {BATCHES, LESSONS} and set(named.values()) <= set(MAIN_MEASURES)
     assert set(OWN_KIND.values()) <= set(PROFILES)
     assert set(TOLERANCES) == set(MAIN_MEASURES)
     assert "over" not in MAIN_MEASURES
@@ -401,7 +579,7 @@ def test_every_idea_has_its_own_kind_and_every_main_measure_a_tolerance():
 
 def test_the_report_shows_every_kind_and_measure():
     text = format_trial(trial({OWN: [outcome(steps=390.0)] * 300}), "easy_wins_first")
-    for kind in ALL_STUDENT_TYPES:
+    for kind in TRIAL_KINDS:
         assert f"{kind} students (300 of them)" in text
     for words in ("Finished", "Steps to finish", "Known @100", "Over-practice", "Quit", "better"):
         assert words in text
@@ -431,6 +609,14 @@ def test_the_command_runs_the_trial_and_gives_a_verdict(capsys):
     assert "Learning-curve, impatient students (4 of them)" in printed
 
 
+def test_the_command_can_practice_lesson_by_lesson(capsys):
+    main(
+        "--ideas easy_wins_first --students 1 --seeds 1 --max-steps 30 --processes 1".split()
+        + ["--lessons", "--course", str(COURSE)]
+    )
+    assert "lesson by lesson, as on the page" in capsys.readouterr().out
+
+
 def test_several_ideas_are_tried_one_by_one_or_together():
     both = ["easy_wins_first", "notice_fast_learner"]
     assert list(arms_for(both)) == ["off", *both]
@@ -448,6 +634,7 @@ def test_several_ideas_are_tried_one_by_one_or_together():
         "--ideas easy_wins_first --seed 103",
         "--ideas easy_wins_first --processes 0",
         "--together",
+        "--lessons",
         "--held-out",
     ],
 )

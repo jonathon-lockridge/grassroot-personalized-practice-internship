@@ -1,18 +1,17 @@
 """Checks for the trial idea notice_fast_learner (step T13): who counts as a fast
 learner (mastery.learns_fast), and what it changes (selection.ready_number)."""
 
-from datetime import datetime, timedelta
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from test_simulate import COURSE
 
 from practice_engine import api
 from practice_engine.engine_ideas import LIVE_IDEAS, EngineIdeas
 from practice_engine.mastery import (
     EARLY_TRIES,
     EARLY_TRIES_NEEDED,
-    START_MASTERY,
     is_mastered,
     learns_fast,
     new_mastery_state,
@@ -26,6 +25,7 @@ from practice_engine.selection import (
     next_problems,
     ready_number,
 )
+from practice_engine.storage import open_storage, save_answer
 
 START = datetime(2027, 1, 4, 16, 0)
 OFF, ON = EngineIdeas(), EngineIdeas(notice_fast_learner=True)
@@ -162,6 +162,25 @@ def test_a_fast_learner_starts_the_next_skill_sooner_only_when_the_idea_is_on():
     assert not is_mastered(state, answered, "base", a_course)
 
 
+def test_a_fast_learner_still_goes_back_to_a_shaky_basic_after_a_miss():
+    # Starting "next" early is put right: a miss on it practices "base" first, as for
+    # everyone, because "base" is not yet at the usual number.
+    a_course = course()
+    day = START + timedelta(days=1)
+    answered = history("011111") + tries("base", "011", day)
+    answered += tries("next", "0", day + timedelta(minutes=5))
+    state = new_mastery_state(a_course, "sim")
+    for answer in answered:
+        state = update_mastery(state, answer, a_course)
+    assert READY_MASTERY_FAST <= state.mastery["base"] < READY_MASTERY
+    for ideas in (OFF, ON):
+        first = next_problems(a_course, state, answered, day + timedelta(hours=1), 1, ideas=ideas)[
+            0
+        ]
+        assert (first.rule, first.target_skill) == ("follow_up", "base")
+        assert "builds on The base" in first.reason
+
+
 @pytest.mark.parametrize(
     ("marks", "ideas", "expected"),
     [
@@ -186,14 +205,46 @@ def test_an_answer_to_a_step_no_longer_in_the_course_is_left_out():
     assert not learns_fast(gone + history("011111", SKILLS_NEEDED - 1), steps)
 
 
-def test_the_page_asks_for_the_same_ready_number_as_the_picks(tmp_path, monkeypatch):
-    def ready_skills() -> set[str]:
-        client = TestClient(
-            api.create_app(COURSE, tmp_path / "practice.db", data_folder=tmp_path / "none")
+def test_the_page_shows_the_same_skills_ready_as_the_picks_use(tmp_path, monkeypatch):
+    # Real saved answers, with second tries among them: the page must work out "fast
+    # learner" from the first tries only, as the picks do, or the two would disagree.
+    a_course = course()
+    folder = tmp_path / "fast"
+    folder.mkdir()
+    (folder / "course.json").write_text(a_course.model_dump_json())
+    db_path = tmp_path / "practice.db"
+    day = START + timedelta(days=1)
+    # Just enough right: counting the second tries as well would tip it the other way.
+    first_tries = [
+        answer.model_copy(update={"answered_at": answer.answered_at.replace(tzinfo=UTC)})
+        for answer in history("001111") + tries("base", "011", day)
+    ]
+    second_tries = [
+        answer.model_copy(
+            update={
+                "attempt": 2,
+                "correct": False,
+                "answered_at": answer.answered_at + timedelta(seconds=30),
+            }
         )
-        start = client.post("/api/start", json={"nickname": "sam"}).json()
-        return {skill["id"] for skill in start["mastery"] if skill["ready"]}
+        for answer in first_tries
+        if not answer.correct
+    ]
+    answered = sorted(first_tries + second_tries, key=lambda answer: answer.answered_at)
+    with closing(open_storage(db_path)) as db:
+        for answer in answered:
+            save_answer(db, a_course, answer, 1 if answer.correct else 2)
 
-    usual = ready_skills()
-    monkeypatch.setattr(api, "ready_number", lambda *given: START_MASTERY)
-    assert usual < ready_skills()
+    def ready(ideas: EngineIdeas) -> bool:
+        """Whether the page shows "next" as ready with these ideas on."""
+        monkeypatch.setattr(
+            api, "ready_number", lambda tries, steps: ready_number(tries, steps, ideas)
+        )
+        client = TestClient(
+            api.create_app(folder / "course.json", db_path, data_folder=tmp_path / "none")
+        )
+        view = client.post("/api/start", json={"nickname": "sim"}).json()["mastery"]
+        return {skill["id"]: skill["ready"] for skill in view}["next"]
+
+    assert not ready(OFF)
+    assert ready(ON)
