@@ -61,14 +61,37 @@ _POWER_OF_TEN = re.compile(
     r"(?:(?:\^|\*\*)\s*(?:([+-]?[0-9]{1,3})|\(\s*([+-]?[0-9]{1,3})\s*\))"
     r"|([\u207b]?[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]{1,3}))"
 )
-# Like ASKS_A_YEAR in generate.py, which uses this file and so can't be used here.
-_ASKS_A_YEAR = re.compile(r"\b(?:what|which) year\b", re.IGNORECASE)
+# A question whose answer is a year; generate.py makes such an answer match exactly. "In
+# the year 1790" and "the year's rainfall" name a year without asking for one.
+ASKS_A_YEAR = re.compile(
+    r"\b(?:what|which) (?:(?:calendar|exact) )?year\b"
+    r"|\b(?:give|name|state|type|enter|write|find|is|was) the (?:(?:calendar|exact) )?year\b"
+    r"(?![-'\u2019]| [0-9])",
+    re.IGNORECASE,
+)
+# Two years written together, like 1763/64 or 1763/1764.
+_TWO_YEARS = re.compile(r"([0-9]{4})\s*[/\u2044]\s*(?:[0-9]{2}|[0-9]{4})")
+_YEARS = range(1000, 2101)
 
-# A question that says how to round. "A round track" or "the nearest star" does not.
+# A question that says how to round. "A round track" or "the distance to the nearest
+# star" does not, but "the distance to the nearest meter" does. When in doubt it counts,
+# since silence is better than telling a student two opposite things.
+_A_FEW = r"(?:[0-9]+|one|two|three|four|five|six)"
+_UNITS = (
+    r"(?:(?:kilo|centi|milli|micro|nano|mega|giga)?(?:met(?:er|re)|gram|newton|joule|watt|volt"
+    r"|amp|ampere|ohm|coulomb|pascal|hertz|second|lit(?:er|re))|degree|radian|kelvin|minute|hour"
+    r"|day|week|month|year|decade|century|inch|foot|yard|mile|acre|pound|ounce|ton|tonne|cent"
+    r"|penny|dollar|euro|percent|unit|number|mm|cm|km|m|mg|g|kg|n|j|kj|w|kw|s|ms|m/s|km/h)s?"
+)
 SAYS_ROUNDING = re.compile(
-    r"\bsignificant (?:figure|digit)|\bsig\.? figs?\b|\bdecimals?\b|\bexact (?:value|answer|number)"
-    r"|\bnearest (?:whole|integer|one|ten|hundred|thousand|[0-9])"
-    r"|\bround(?:ed|ing)? (?:your|the answer|it|to|off|up|down)\b",
+    r"\bsignificant (?:figure|digit)|\bsig\.? figs?\b|\b[0-9]+ ?s\.? ?f\b|\bdecimals?\b"
+    r"|\bexact (?:value|answer|number|fraction)|\bas an? (?:\w+ )?fraction\b(?! of)"
+    r"|\bwhole[- ]numbers?\b|\bintegers?\b"
+    r"|\bnearest (?:whole|one|ten|hundred|thousand|[0-9])"
+    rf"|\bnearest {_UNITS}\b|(?<!\bdistance )(?<!\bfar )(?<!\bit )(?<!\bway )\bto the nearest\b"
+    rf"|\b(?:to|give|keep) (?:at least )?{_A_FEW} (?:figures?|digits?)\b"
+    r"|\bround(?:ed|ing)? (?:your|the answer|it|to|off|up|down)\b"
+    rf"|\bround(?:ed|ing)?\b[^.?!]{{0,40}}\bto {_A_FEW}\b",
     re.IGNORECASE,
 )
 # Three figures is what the blind solver is told too (prompts.py). A step that allows
@@ -157,14 +180,16 @@ def _check_number(step: Step, given: object) -> bool:
 
 
 def _number_for(step: Step, given: object) -> float | None:
-    """The number given as an answer to this step. Where a year is asked for, 1763/64
-    means two years, so it is asked again, not worked out."""
-    if (
-        isinstance(given, str)
-        and re.search(r"[/\u2044]", given)
-        and _ASKS_A_YEAR.search(step.prompt)
-    ):
-        return None
+    """The number given as an answer to this step. Where the answer is a year, 1763/64
+    means two years, so it is asked again, not worked out. The question may not say
+    "year" ("When was it signed?"), so an answer that could be one counts too: worked
+    out, 1763/64 is far below any year, so nobody loses a right answer."""
+    if isinstance(given, str) and re.search(r"[/\u2044]", given):
+        two_years = _TWO_YEARS.fullmatch(given.strip())
+        if ASKS_A_YEAR.search(step.prompt) or (
+            two_years and int(two_years[1]) in _YEARS and step.answer in _YEARS
+        ):
+            return None
     return read_number(given)
 
 
@@ -232,7 +257,7 @@ def figures_to_keep(step: Step, problem_prompt: str) -> int | None:
         return None
     if step.tolerance is None and float(answer).is_integer():
         return None
-    if _ASKS_A_YEAR.search(step.prompt) or SAYS_ROUNDING.search(f"{problem_prompt} {step.prompt}"):
+    if ASKS_A_YEAR.search(step.prompt) or SAYS_ROUNDING.search(f"{problem_prompt} {step.prompt}"):
         return None
     for figures in range(_FEWEST_FIGURES, _MOST_FIGURES):
         if check_answer(step, rounded(answer, figures)):

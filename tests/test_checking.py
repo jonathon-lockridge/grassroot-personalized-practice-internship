@@ -7,6 +7,7 @@ import pytest
 from plain_course import COURSE
 
 from practice_engine.checking import (
+    ASKS_A_YEAR,
     can_read,
     check_answer,
     figures_to_keep,
@@ -257,6 +258,49 @@ def test_two_years_with_a_slash_are_not_a_fraction_when_a_year_is_asked() -> Non
     assert can_read(step, "1763") and check_answer(step, "1763")
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Give the year the treaty was signed.",
+        "What was the year of the treaty?",
+        "In what calendar year did it end?",
+        "When was the treaty signed?",  # no "year" at all: the answer shows it is one
+    ],
+)
+@pytest.mark.parametrize("given", ["1763/64", "1763/1764", "1763 / 64"])
+def test_two_years_cost_no_try_however_the_year_is_asked_for(question: str, given: str) -> None:
+    step = Step(prompt=question, kind="number", answer=1763, hint="h", skill="s")
+
+    assert not can_read(step, given)
+
+
+def test_a_fraction_is_still_read_where_the_answer_is_no_year() -> None:
+    assert check_answer(made_up_step("number", 87.5), "1750/20")
+    assert check_answer(made_up_step("number", 1200), "2400/2")  # a value, not two years
+    assert can_read(made_up_step("number", 1500), "15/2")  # wrong, but it can be read
+
+
+@pytest.mark.parametrize(
+    ("question", "asks"),
+    [
+        ("In what year did it end?", True),
+        ("Which year came first?", True),
+        ("Give the year the treaty was signed.", True),
+        ("What was the year of the treaty?", True),
+        ("In what calendar year did it end?", True),
+        ("How many people lived there in the year 1790?", False),
+        ("What was the year's total rainfall, in mm?", False),
+        ("How far does it move in the year after launch?", False),
+        ("Work out what a year of rent costs.", False),
+    ],
+)
+def test_a_question_that_asks_for_a_year_is_told_from_one_that_names_one(
+    question: str, asks: bool
+) -> None:
+    # generate.py uses the same pattern to make a year match exactly.
+    assert bool(ASKS_A_YEAR.search(question)) is asks
+
+
 # How precisely to answer, said only where it matters (agent test run, 2026-12-22).
 
 
@@ -303,6 +347,21 @@ def test_a_step_with_a_small_allowance_asks_for_more_figures() -> None:
         "Give your answer to two decimal places.",
         "Answer to 1 decimal.",
         "Give the exact value.",
+        # Wordings the first version missed, so the page gave two opposite instructions.
+        "Answer to the nearest degree.",
+        "Find the distance to the nearest meter.",
+        "Find the distance, to the nearest cm.",
+        "Give the cost to the nearest cent.",
+        "Give the length to the nearest acre-foot.",
+        "Round the final answer to 2 figures.",
+        "Round the speed to two figures.",
+        "Round answers to one place.",
+        "Give 2 s.f.",
+        "Give 3 figures.",
+        "Give a whole number.",
+        "Answer as an integer.",
+        "Give the exact fraction.",
+        "Give your answer as a fraction.",
     ],
 )
 def test_a_question_that_says_how_to_round_is_left_alone(words: str) -> None:
@@ -313,7 +372,20 @@ def test_a_question_that_says_how_to_round_is_left_alone(words: str) -> None:
     assert rounding_note(made_up_step("number", 5.4772, tolerance=0.1), words) is None
 
 
-@pytest.mark.parametrize("words", ["A round track.", "The nearest star.", "A significant drop."])
+@pytest.mark.parametrize(
+    "words",
+    [
+        "A round track.",
+        "The nearest star.",
+        "A significant drop.",
+        "The distance to the nearest star.",
+        "How far is it to the nearest town?",
+        "It goes round the bend to the right.",
+        "What fraction of the energy is lost?",
+        "Give the loss as a fraction of the starting energy.",
+        "The two figures show the cart.",
+    ],
+)
 def test_an_ordinary_word_does_not_hide_the_note(words: str) -> None:
     assert rounding_note(made_up_step("number", 5.4772, tolerance=0.1), words) is not None
 
