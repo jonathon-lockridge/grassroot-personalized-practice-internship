@@ -741,11 +741,11 @@ def head_start_on(settings: Mapping[str, str]) -> bool:
 
 
 def _app_from_settings() -> FastAPI:
-    """The app `uvicorn practice_engine.api:app` serves. Problems written earlier are
-    kept in data/generated/<course folder>/problems.json. Live writing is on when the
-    .env file has an OpenAI key (see .env.example) and LIVE_WRITING is not "off"; a
-    wrong setting is said in one sentence, and practice runs without it. The head
-    start is on only with HEAD_START=on."""
+    """The app `uvicorn practice_engine.api:app` serves (see __getattr__ below). Problems
+    written earlier are kept in data/generated/<course folder>/problems.json. Live
+    writing is on when the .env file has an OpenAI key (see .env.example) and
+    LIVE_WRITING is not "off"; a wrong setting is said in one sentence, and practice
+    runs without it. The head start is on only with HEAD_START=on."""
     # The .env file's settings, with the shell's winning; os.environ is left as it is.
     settings = {**read_env_file(REPO / ".env"), **os.environ}
     course_path = Path(settings.get("PRACTICE_COURSE") or DEFAULT_COURSE)
@@ -768,4 +768,11 @@ def _app_from_settings() -> FastAPI:
     )
 
 
-app = _app_from_settings()
+def __getattr__(name: str) -> object:
+    """Python calls this when this file is asked for a name it does not have. The `app`
+    uvicorn serves is built here, the first time it is asked for, so a test or a command
+    that only imports this file never loads the real courses or reads the .env file."""
+    if name != "app":
+        raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
+    app = globals()["app"] = _app_from_settings()
+    return app
