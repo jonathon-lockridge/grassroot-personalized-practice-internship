@@ -15,6 +15,7 @@ from practice_engine.models import (
     NumberRange,
     fill_problem,
     general_skills,
+    generated_file,
     is_template,
     load_course,
     validate_course,
@@ -281,6 +282,15 @@ def test_physics_course_lessons_follow_the_curriculum() -> None:
     assert lesson_of["gravitational_energy"].startswith("6.6")
     assert lesson_of["center_of_mass"].startswith("2.1")
     assert all(lesson.notes for unit in course.units for lesson in unit.lessons)
+
+
+# Where written problems are kept: one place, for the server and the writing command.
+
+
+def test_written_problems_are_kept_in_the_data_folder_by_course_folder(tmp_path) -> None:
+    kept = tmp_path / "generated" / "test-history" / "problems.json"
+
+    assert generated_file(tmp_path, "test-history") == kept
 
 
 # General skills (decided 2026-11-29): the course file says which skills are

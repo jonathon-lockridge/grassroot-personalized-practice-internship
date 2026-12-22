@@ -32,6 +32,8 @@ This file describes those shapes and offers these helpers:
   (A step may also name an ability from the shared list; see abilities.py.)
 - picture_path(folder, picture) and read_picture(folder, picture): where a course's
   saved picture is, and its bytes and kind (None when the file is missing).
+- generated_file(data_folder, folder_name): where the problems an AI wrote for a
+  course are kept, so the server and the writing command use the same place.
 
 How to read this file: `name: str` means the field holds text, `int` a whole
 number, `float` a number with a decimal point, `list[str]` a list of texts,
@@ -617,6 +619,11 @@ def read_picture(folder: Path | None, picture: Picture) -> tuple[bytes, str] | N
     except (ValueError, OSError):
         return None
     return data, PICTURE_MIMES[path.suffix.lstrip(".")]
+
+
+def generated_file(data_folder: str | Path, folder_name: str) -> Path:
+    """Where the problems an AI wrote for the course in data/<folder_name> are kept."""
+    return Path(data_folder) / "generated" / folder_name / "problems.json"
 
 
 def _check_pictures(course: Course) -> list[str]:

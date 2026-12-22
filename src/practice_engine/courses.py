@@ -5,12 +5,8 @@ every course (PRD decision 19). To read those answers, the engine needs each
 course's steps, so this loads them all: every data/<folder>/course.json, plus the
 problems an AI wrote for it earlier (data/generated/<folder>/problems.json).
 
-Two helpers:
-
-- load_every_course(data_folder): the courses that load and pass the course check,
-  and one plain line for each one left out. A broken course never stops the others.
-- generated_file(data_folder, folder_name): where a course's written problems are
-  kept, so the served course and this file always read the same place.
+load_every_course(data_folder) gives the courses that load and pass the course check,
+and one plain line for each one left out. A broken course never stops the others.
 
 Nothing here knows about any subject, and nothing here touches the web server or
 stored data.
@@ -19,7 +15,7 @@ stored data.
 from pathlib import Path
 
 from practice_engine.live import load_generated
-from practice_engine.models import Course, load_course, validate_course
+from practice_engine.models import Course, generated_file, load_course, validate_course
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 
@@ -64,11 +60,6 @@ def load_every_course(data_folder: str | Path = DATA) -> tuple[list[Course], lis
         course.problems = [*course.problems, *written]
         courses.append(course)
     return courses, lines
-
-
-def generated_file(data_folder: str | Path, folder_name: str) -> Path:
-    """Where the problems an AI wrote for the course in data/<folder_name> are kept."""
-    return Path(data_folder) / "generated" / folder_name / "problems.json"
 
 
 def _checked_course(path: Path) -> tuple[Course | None, str]:
