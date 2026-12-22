@@ -48,6 +48,11 @@ def test_a_misspelled_field_stops_with_a_plain_message(tmp_path) -> None:
         load_abilities(path)
 
 
+def test_a_missing_file_stops_with_a_plain_message(tmp_path) -> None:
+    with pytest.raises(ValueError, match="no-such-abilities.json could not be read"):
+        load_abilities(tmp_path / "no-such-abilities.json")
+
+
 def test_every_physics_step_names_an_ability_on_the_list() -> None:
     from plain_course import REAL_COURSE
 

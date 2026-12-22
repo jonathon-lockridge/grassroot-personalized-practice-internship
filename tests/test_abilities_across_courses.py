@@ -6,6 +6,7 @@ Every test uses its own data folder and saved file in a temporary folder (pytest
 """
 
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from ability_courses import RIGHT_CHOICE, WRONG_CHOICE, tiny_course, write_cours
 from fastapi.testclient import TestClient
 from test_api import Clock
 
-from practice_engine.abilities import load_abilities
+from practice_engine.abilities import ability_ids, load_abilities
 from practice_engine.api import PAGE, create_app
 from practice_engine.courses import load_every_course
 from practice_engine.mastery import START_MASTERY
@@ -228,6 +229,61 @@ def test_a_missing_list_of_abilities_is_a_plain_503(
     reply = app_for(data, "biology", Clock()).post("/api/abilities", json={"nickname": "sam"})
 
     assert reply.status_code == 503
+
+
+def test_the_list_of_abilities_is_read_once_at_start(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads = []
+
+    def counting() -> list:
+        reads.append(1)
+        return load_abilities()
+
+    monkeypatch.setattr("practice_engine.api.load_abilities", counting)
+    client = app_for(data, "biology", Clock())
+    assert len(reads) == 1  # at start, before any request
+    abilities(client)
+    abilities(client)
+
+    assert len(reads) == 1
+
+
+@pytest.fixture(params=["missing", "broken"])
+def no_list(
+    request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """The shared list can't be read by anyone: its file is missing, or not JSON."""
+    path = tmp_path / "abilities.json"
+    if request.param == "broken":
+        path.write_text("{ not json", encoding="utf-8")
+    monkeypatch.setattr(load_abilities, "__defaults__", (path,))
+    ability_ids.cache_clear()
+    yield
+    ability_ids.cache_clear()
+
+
+def test_an_unreadable_list_never_stops_the_page(
+    data: Path, no_list: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = app_for(data, "biology", Clock())  # its first step names an ability
+    answer_first_step(client)
+
+    assert client.get("/").status_code == 200
+    picked = client.post("/api/lesson/next", json={"nickname": "sam"})
+    assert picked.status_code == 200
+    assert client.post("/api/abilities", json={"nickname": "sam"}).status_code == 503
+    assert "abilities.json" in capsys.readouterr().out  # said once, for whoever runs it
+
+
+def test_an_unreadable_list_hides_no_other_fault(data: Path, no_list: None) -> None:
+    faulty = tiny_course("test-faulty", "Test faulty", "read_a_graph")
+    faulty.problems[0].title = " "
+    write_course(data, "faulty", faulty)
+
+    with pytest.raises(ValueError, match="title") as stopped:
+        app_for(data, "faulty", Clock())
+    assert "list of abilities" not in str(stopped.value)
 
 
 def test_the_other_courses_are_loaded_once_at_start(

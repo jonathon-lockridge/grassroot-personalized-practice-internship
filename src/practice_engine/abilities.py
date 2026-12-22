@@ -56,6 +56,8 @@ def load_abilities(path: str | Path = ABILITIES_FILE) -> list[Ability]:
     path = Path(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except OSError as error:  # like a missing file
+        raise ValueError(f"{path.name} could not be read: {error.strerror}.") from None
     except json.JSONDecodeError as error:
         raise ValueError(
             f"{path.name} is not valid JSON: {error.msg} at line {error.lineno}."

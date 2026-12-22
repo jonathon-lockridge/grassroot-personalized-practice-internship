@@ -48,7 +48,8 @@ The requests:
   each with its id, name, what it means, its number from 0 to 1, how many first
   tries practiced it, and the titles of the courses it was practiced in. Only
   abilities with at least one first try are listed. The other courses (courses.py)
-  are loaded once, when the server starts.
+  and the list are loaded once, when the server starts; if the list can't be read then,
+  this request is refused (503) and everything else works.
 - POST /api/report {nickname, problem_id, reason, note}: a student reports a problem
   (T7i). From then on it is not picked for anyone, and live writing does not count it
   as a fresh problem, until someone checks it and clears the report
@@ -190,11 +191,18 @@ def create_app(
     head start from those abilities (T11f); off, mastery is exactly as without it.
     Stops with a ValueError if the course file has faults.
     """
+    # The shared list of abilities, read once here. If it can't be read, practice goes
+    # on without it: only the page's abilities are missing until a restart.
+    try:
+        listed = load_abilities()
+    except ValueError as error:
+        listed = None
+        print(f"The list of abilities could not be read, so none are shown: {error}")
     course = load_course(course_path)
     # The course's folder: its saved pictures are in folder/pictures (decided 2026-12-16).
     folder = Path(course_path).parent
     # Problems may still be on their way: written lesson by lesson, or live.
-    faults = validate_course(course, growing=True)
+    faults = validate_course(course, growing=True, check_abilities=listed is not None)
     if faults:
         raise ValueError("The course file has faults:\n" + "\n".join(faults))
     # A course problem on a picture whose saved copy is missing cannot be answered, so
@@ -507,10 +515,8 @@ def create_app(
 
     @app.post("/api/abilities")
     def abilities_view(request: StartRequest) -> dict:
-        try:
-            listed = load_abilities()
-        except (OSError, ValueError):  # missing, unreadable or not a sound list
-            raise HTTPException(503, "The list of abilities can't be read right now.") from None
+        if listed is None:  # it could not be read when the server started
+            raise HTTPException(503, "The list of abilities can't be read right now.")
         courses = every_course()
         titles = {known.id: known.title for known in courses}
         with closing(open_storage(db_path)) as db:

@@ -503,13 +503,17 @@ def fill_problem(problem: Problem, variant: int | None) -> Problem:
     )
 
 
-def validate_course(course: Course, growing: bool = False) -> list[str]:
+def validate_course(
+    course: Course, growing: bool = False, check_abilities: bool = True
+) -> list[str]:
     """Check a course against the rules every course must follow.
 
     Returns one plain-English complaint per fault, saying where it is. An empty
     list means the course is sound. A `growing` course, whose problems are still
     being written (by an AI, lesson by lesson), may have no problems yet and skills
-    no problem practices yet; every other rule holds (decided 2026-12-14).
+    no problem practices yet; every other rule holds (decided 2026-12-14). With
+    `check_abilities` off, steps are not held to the shared list of abilities, for a
+    server that has to start while that list can't be read.
     """
     complaints = []
     if not course.skills:
@@ -527,7 +531,8 @@ def validate_course(course: Course, growing: bool = False) -> list[str]:
     complaints += _check_step_kinds(course)
     complaints += _check_sources(course)
     complaints += _check_pictures(course)
-    complaints += _check_abilities(course)
+    if check_abilities:
+        complaints += _check_abilities(course)
     return complaints
 
 
