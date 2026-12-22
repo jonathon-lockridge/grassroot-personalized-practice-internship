@@ -15,6 +15,7 @@ from practice_engine.models import (
     NumberRange,
     fill_problem,
     general_skills,
+    generated_file,
     is_template,
     load_course,
     validate_course,
@@ -283,6 +284,15 @@ def test_physics_course_lessons_follow_the_curriculum() -> None:
     assert all(lesson.notes for unit in course.units for lesson in unit.lessons)
 
 
+# Where written problems are kept: one place, for the server and the writing command.
+
+
+def test_written_problems_are_kept_in_the_data_folder_by_course_folder(tmp_path) -> None:
+    kept = tmp_path / "generated" / "test-history" / "problems.json"
+
+    assert generated_file(tmp_path, "test-history") == kept
+
+
 # General skills (decided 2026-11-29): the course file says which skills are
 # practiced across lessons, instead of the engine counting which are in every problem.
 
@@ -295,7 +305,7 @@ def test_a_general_skill_needs_no_lesson() -> None:
 
 
 def test_an_ordinary_skill_outside_every_lesson_is_refused() -> None:
-    course = load_course(REAL_COURSE)
+    course = load_course(COURSE)
     next(s for s in course.skills if s.id == "choose_principle").general = False
 
     assert any("choose_principle" in c for c in validate_course(course))
@@ -495,7 +505,7 @@ def test_a_blank_in_a_fixed_problems_hint_is_refused() -> None:
 
 
 def test_a_template_number_step_with_a_list_answer_is_a_complaint_not_a_crash() -> None:
-    course = load_course(REAL_COURSE)
+    course = load_course(COURSE)
     template = next(p for p in course.problems if is_template(p))
     number_step = next(s for s in template.steps if s.kind == "number")
     number_step.answer = ["1", "2"]
@@ -511,7 +521,7 @@ def test_a_template_number_step_with_a_list_answer_is_a_complaint_not_a_crash() 
     ],
 )
 def test_a_graph_must_have_labels_and_points(change, expected_words: str) -> None:
-    course = load_course(REAL_COURSE)
+    course = load_course(COURSE)
     problem = next(p for p in course.problems if p.graph is not None)
     change(problem.graph)
 

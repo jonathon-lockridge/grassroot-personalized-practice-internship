@@ -32,6 +32,8 @@ This file describes those shapes and offers these helpers:
   (A step may also name an ability from the shared list; see abilities.py.)
 - picture_path(folder, picture) and read_picture(folder, picture): where a course's
   saved picture is, and its bytes and kind (None when the file is missing).
+- generated_file(data_folder, folder_name): where the problems an AI wrote for a
+  course are kept, so the server and the writing command use the same place.
 
 How to read this file: `name: str` means the field holds text, `int` a whole
 number, `float` a number with a decimal point, `list[str]` a list of texts,
@@ -501,13 +503,17 @@ def fill_problem(problem: Problem, variant: int | None) -> Problem:
     )
 
 
-def validate_course(course: Course, growing: bool = False) -> list[str]:
+def validate_course(
+    course: Course, growing: bool = False, check_abilities: bool = True
+) -> list[str]:
     """Check a course against the rules every course must follow.
 
     Returns one plain-English complaint per fault, saying where it is. An empty
     list means the course is sound. A `growing` course, whose problems are still
     being written (by an AI, lesson by lesson), may have no problems yet and skills
-    no problem practices yet; every other rule holds (decided 2026-12-14).
+    no problem practices yet; every other rule holds (decided 2026-12-14). With
+    `check_abilities` off, steps are not held to the shared list of abilities, for a
+    server that has to start while that list can't be read.
     """
     complaints = []
     if not course.skills:
@@ -525,7 +531,8 @@ def validate_course(course: Course, growing: bool = False) -> list[str]:
     complaints += _check_step_kinds(course)
     complaints += _check_sources(course)
     complaints += _check_pictures(course)
-    complaints += _check_abilities(course)
+    if check_abilities:
+        complaints += _check_abilities(course)
     return complaints
 
 
@@ -617,6 +624,11 @@ def read_picture(folder: Path | None, picture: Picture) -> tuple[bytes, str] | N
     except (ValueError, OSError):
         return None
     return data, PICTURE_MIMES[path.suffix.lstrip(".")]
+
+
+def generated_file(data_folder: str | Path, folder_name: str) -> Path:
+    """Where the problems an AI wrote for the course in data/<folder_name> are kept."""
+    return Path(data_folder) / "generated" / folder_name / "problems.json"
 
 
 def _check_pictures(course: Course) -> list[str]:

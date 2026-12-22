@@ -1017,6 +1017,22 @@ def test_mixing_times_with_and_without_a_time_zone_is_refused() -> None:
 
 # Never empty.
 
+# A small course with a general skill, "idea", that most problems start with, a skill
+# that builds on another, and an easy and a harder problem on each.
+MIXED_COURSE = (
+    {"idea": [], "a": [], "b": ["a"], "c": []},
+    [
+        ("a_plain", 1, ["a"]),
+        ("a_easy", 1, ["idea", "a"]),
+        ("a_hard", 3, ["idea", "a", "a"]),
+        ("b_easy", 1, ["idea", "b"]),
+        ("b_hard", 2, ["idea", "a", "b"]),
+        ("c_easy", 1, ["idea", "c"]),
+        ("c_hard", 2, ["idea", "c", "c"]),
+    ],
+    {"idea"},
+)
+
 
 def test_one_skill_course_still_fills_the_batch() -> None:
     course = tiny_course({"a": []}, [("p1", 1, ["a"]), ("p2", 2, ["a"]), ("p3", 3, ["a"])])
@@ -1028,7 +1044,7 @@ def test_one_skill_course_still_fills_the_batch() -> None:
 
 
 def test_never_empty_when_every_problem_was_done_today() -> None:
-    course = load_course(COURSE)
+    course = tiny_course(*MIXED_COURSE)
     history = [answer(problem.id, 1, True) for problem in course.problems]
 
     picks = next_problems(course, new_mastery_state(course, "sam"), history, NOW)
@@ -1145,15 +1161,12 @@ def test_real_course_never_targets_choose_principle() -> None:
 def test_a_general_skill_is_never_the_target_even_if_some_problems_skip_it() -> None:
     # AI-written problems won't all start with "choose the principle" (decided
     # 2026-11-29), so the course file marks it general instead of it being counted.
-    course = load_course(COURSE)
-    course.problems[0].steps = [
-        s for s in course.problems[0].steps if s.skill != "choose_principle"
-    ]
+    course = tiny_course(*MIXED_COURSE)
     state = new_mastery_state(course, "kiwi")
 
     picks = next_problems(course, state, [], NOW)
 
-    assert all(pick.target_skill != "choose_principle" for pick in picks)
+    assert picks and all(pick.target_skill != "idea" for pick in picks)
 
 
 def test_real_course_new_student_is_not_given_a_hard_problem_first() -> None:
@@ -1974,7 +1987,7 @@ def test_a_right_answer_in_the_problem_of_the_miss_does_not_count_toward_clearin
 
 
 def test_every_pick_says_whether_it_is_solid_or_stretch() -> None:
-    course = load_course(COURSE)
+    course = tiny_course(*MIXED_COURSE)
     student = new_mastery_state(course, "sam")
     history: list[StepAnswer] = []
     when = LAST_WEEK
@@ -1993,7 +2006,7 @@ def test_every_pick_says_whether_it_is_solid_or_stretch() -> None:
 
 
 def test_starting_check_picks_predicted_below_the_target_say_stretch() -> None:
-    course = load_course(COURSE)
+    course = tiny_course(*MIXED_COURSE)
     student = new_mastery_state(course, "sam")
 
     picks = next_problems(course, student, [], NOW)
@@ -2005,7 +2018,7 @@ def test_starting_check_picks_predicted_below_the_target_say_stretch() -> None:
 
 
 def test_a_pick_says_solid_only_when_predicted_inside_the_target_or_easier() -> None:
-    course = load_course(COURSE)
+    course = tiny_course(*MIXED_COURSE)
     student = new_mastery_state(course, "sam")
     history: list[StepAnswer] = []
     when = LAST_WEEK

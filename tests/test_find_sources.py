@@ -227,6 +227,7 @@ def course_folder(tmp_path: Path, **changes) -> Path:
 def test_the_command_saves_sources_for_lessons_that_have_none(tmp_path, capsys) -> None:
     folder = course_folder(tmp_path)
     ai = FakeAI({"sources": [suggest("A Letter on Liberty")], "excerpt": [excerpt()]})
+    ai.unanswered = 1
 
     code = main(["test-history"], ai, FakeArchive(page()), tmp_path)
 
@@ -236,7 +237,9 @@ def test_the_command_saves_sources_for_lessons_that_have_none(tmp_path, capsys) 
     assert validate_course(course, growing=True) == []
     saved = json.loads((folder / "sources.json").read_text(encoding="utf-8"))
     assert saved == [s.model_dump(mode="json") for s in course.sources]
-    assert "1_1_protest: 1 source" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert "1_1_protest: 1 source" in shown
+    assert "Spent $0.00, plus 1 request with no reply (cost unknown)." in shown
 
     # Run again: the lesson has its source now, so nothing is asked.
     quiet = FakeAI({})

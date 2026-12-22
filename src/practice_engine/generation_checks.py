@@ -3,7 +3,8 @@
 A problem is checked in four ways, cheapest first (decided 2026-11-29):
 (a) the course checker, validate_course in models.py, never relaxed;
 (c) the house rules, checked by code here: rule_faults, and, for a newly written
-    problem, ability_faults (every step names an ability);
+    problem, ability_faults (every step names an ability) and caption_faults (no
+    step is answered by the caption under its picture);
 (b) a blind re-solve by a second AI: resolve_faults (T7d);
 (d) a quality review by an AI against a written rubric: review_faults (T7e).
 A problem built around a source or a picture must also need it: source_needed_faults
@@ -23,6 +24,7 @@ How to read this file: see models.py.
 
 import json
 import re
+from collections.abc import Set
 
 from practice_engine import prompts
 from practice_engine.ai import AIClient, Image
@@ -131,6 +133,167 @@ def ability_faults(problem: Problem) -> list[str]:
         for position, step in enumerate(problem.steps, start=1)
         if not step.ability
     ]
+
+
+# Words in a picture's caption that name its kind, not its content, so they never
+# give an answer away (decided 2026-12-21).
+CAPTION_PLAIN_WORDS = frozenset(
+    "diagram picture cartoon photo photograph chart drawing illustration image version "
+    "figure multilingual english labelled labeled unlabelled unlabeled svg png jpg jpeg "
+    "with from that this showing unknown".split()
+)
+# Little words an option may have and the caption lack ("It is a stoma" beside "Stoma
+# diagram"). Never "no" or "not", which change what an option says.
+_SMALL_WORDS = frozenset("a an and at in is it its of on or the to was".split())
+# Scripts written without spaces between words (Chinese, Japanese, Thai).
+_UNSPACED = re.compile(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]")
+
+
+def caption_faults(problem: Problem, picture: Picture | None) -> list[str]:
+    """Steps the picture's caption answers. The page prints the picture's title, maker
+    and date under it, so every student reads them, and the caption cannot change
+    (Commons gives it). Sharing a word with the caption is no fault: the caption must
+    name the whole answer, and the problem's own words must not name it already.
+
+    - A choice step fails when the title names its right option and no wrong one: the
+      option is in the title as a phrase, or every word that sets it apart from the
+      wrong options is in the title (or is the date's year). The maker's name counts
+      only when the option is that name.
+    - A number step with a fixed answer fails when the title, or the date's year, gives
+      exactly that number. Numbers that only label a file or figure do not count.
+    - An order step fails when the title lists all its items in the right order.
+
+    A formula, a number written as a word ("four chambers"), another form of a word
+    (artery, arteries) and a caption that only implies the answer are left to the
+    solve without the picture and the reviewer. A template is checked in every variant.
+    For newly written problems only, like ability_faults (decided 2026-12-21, after
+    "Atherosclerosis diagram" gave a heart problem away; reworked in review 2026-12-22,
+    when one shared word refused good steps and exact titles passed)."""
+    if picture is None:
+        return []
+    title = _words(_spaced(picture.title))
+    years = {_words(year)[0] for year in _numbers_in(picture.date) if len(year) >= 3}
+    numbers = _caption_numbers(picture)
+    found: dict[int, str] = {}  # step position -> the answer the caption names
+    for variant in range(1, TEMPLATE_VARIANTS + 1) if is_template(problem) else [None]:
+        try:
+            filled = fill_problem(problem, variant)
+        except FormulaError:
+            return []  # the hint check reports a problem that cannot be filled in
+        for position, step in enumerate(filled.steps, start=1):
+            if position in found:
+                continue
+            said = f"{filled.title} {filled.prompt} {step.prompt}"
+            if step.kind == "choice":
+                named = _picks_out(step, title, years) or _is_maker(step, picture.author)
+                named = named and not _picks_out(step, _words(said))
+            elif step.kind == "number":
+                # A template's answer that changes with its numbers is never the caption's.
+                fixed = type(problem.steps[position - 1].answer) in (int, float)
+                named = fixed and step.answer in numbers
+                named = named and step.answer not in _numbers_in(said).values()
+            else:
+                named = step.kind == "order" and _in_order(step, title)
+                named = named and not _in_order(step, _words(said))
+            if named:
+                found[position] = _stored(step)
+    return [
+        f"step {position}: the picture's caption, shown under it ('{picture.title}'), "
+        f"names the right answer ('{found[position]}'), so a student can answer without "
+        "reading the picture. Ask something the caption does not say; the caption cannot "
+        "change."
+        for position in sorted(found)
+    ]
+
+
+def _spaced(title: str) -> str:
+    """A picture's title with spaces for underscores: some are file names."""
+    return title.replace("_", " ")
+
+
+def _words(text: str) -> list[str]:
+    """A text's words for comparing with a caption: lowercase, and without one "s" or
+    "'s" on the end, so "stomas" and "stoma" match."""
+    words = [word.removesuffix("'s") for word in _plain(text).split()]
+    return [word[:-1] if len(word) > 4 and word.endswith("s") else word for word in words]
+
+
+def _core(option: str) -> list[str]:
+    """An option's words without the little ones it starts with ("The Sun" -> sun)."""
+    words = _words(option)
+    while len(words) > 1 and words[0] in _SMALL_WORDS:
+        words = words[1:]
+    return words
+
+
+def _telling(word: str) -> bool:
+    """Whether a caption word says something about the picture: not its kind, and not
+    a short number, which only labels the file or a part."""
+    return word not in CAPTION_PLAIN_WORDS and not (word.isdigit() and len(word) < 3)
+
+
+def _holds(words: list[str], phrase: list[str]) -> bool:
+    """Whether `phrase` is in `words`, in a row."""
+    text, wanted = " ".join(words), " ".join(phrase)
+    return wanted in text if _UNSPACED.search(wanted) else f" {wanted} " in f" {text} "
+
+
+def _picks_out(step: Step, words: list[str], years: Set[str] = frozenset()) -> bool:
+    """Whether a text (its `words`, and a caption's `years`) names a choice step's
+    right option and no wrong one. A wrong option that is only part of the right one
+    ("ventricle" beside "right ventricle") is not named by it."""
+    if not isinstance(step.answer, str):
+        return False
+    options = step.options or []
+    telling = {word for word in words if _telling(word)} | years
+
+    def named(option: str) -> bool:
+        phrase = _core(option)
+        # A lettered part "A" is not named by the "a" of "Diagram of a leaf".
+        says = any(_telling(word) and word not in _SMALL_WORDS for word in phrase)
+        if says and _holds(words, phrase):
+            return True
+        others = {word for other in options if other != option for word in _words(other)}
+        apart = set(phrase) - others - _SMALL_WORDS
+        return bool(apart) and apart <= telling
+
+    right = _core(step.answer)
+    wrong = [o for o in options if o != step.answer and not _holds(right, _core(o))]
+    return named(step.answer) and not any(named(option) for option in wrong)
+
+
+def _is_maker(step: Step, author: str) -> bool:
+    """Whether a choice step's right option is the picture's maker: the whole name, or
+    the surname that ends it."""
+    if not isinstance(step.answer, str):
+        return False
+    return f" {_plain(author)}".endswith(f" {_plain(step.answer)}")
+
+
+def _in_order(step: Step, words: list[str]) -> bool:
+    """Whether a text lists every item of an order step, in the right order."""
+    text, at = f" {' '.join(words)} ", 0
+    for item in step.answer if isinstance(step.answer, list) else [""]:
+        at = text.find(f" {' '.join(_core(item))} ", at)
+        if at < 0:
+            return False
+        at += 1
+    return True
+
+
+def _caption_numbers(picture: Picture) -> set[float]:
+    """The numbers a caption tells a student: the date's year, and the title's numbers,
+    but not ones that only label the file or figure (after "Figure", with a zero in
+    front, or under 100 with no word after it to count)."""
+    numbers = {value for value in _numbers_in(picture.date).values() if value >= 100}
+    title = _spaced(picture.title)
+    for match in _NUMBER.finditer(title):
+        value = float(match.group().replace(",", "").replace("−", "-"))
+        label = re.search(r"\bfig(?:ure|\.)?\s*$", title[: match.start()], re.IGNORECASE)
+        counts = value >= 100 or re.match(r"\s+[^\W\d]", title[match.end() :])
+        if counts and not label and not re.match(r"0\d", match.group()):
+            numbers.add(value)
+    return numbers
 
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
@@ -475,8 +638,9 @@ def source_needed_faults(ai: AIClient, problem: Problem, source: Source | None) 
     """Check b for sources: more than half the steps must need the source, or the
     problem practices recall, not reading it. A step needs it when the blind solver,
     trying the problem NO_SOURCE_TRIES times with the source taken away, gets it wrong
-    at least once, or when its explanation quotes the source's words that show the
-    answer. The quote counts too because the solver knows famous documents by heart:
+    at least once or only ever guesses it, or when its explanation quotes the source's
+    words that show the answer. The quote counts too because the solver knows famous
+    documents by heart:
     it answered "According to Article II, which powers does each state keep?" with no
     source, which a student cannot (found in the first US History run, 2026-12-14)."""
     if source is None:
@@ -512,9 +676,10 @@ def picture_needed_faults(ai: AIClient, problem: Problem, picture: Picture | Non
     problem NO_SOURCE_TRIES times with the picture taken away (no image, alt text or
     what was seen in it), but with the caption a student reads under it (its title,
     maker and date), so a step answered from the caption alone counts as not needing
-    the picture (review, 2026-12-16). A step it gets right every time does not need
-    the picture. More than half the steps must need it, or the text gives away what
-    the picture shows (decided 2026-12-16). As with sources, a step whose explanation
+    the picture (review, 2026-12-16). A step it gets right every time, and knows at
+    least once, does not need the picture. When more than half the steps do not, the
+    text gives away what the picture shows, or asks what a student knows anyway
+    (decided 2026-12-16). As with sources, a step whose explanation
     quotes the words written on the picture needs it too: the solver knows famous
     cartoons by heart (real run, 2026-12-16)."""
     if picture is None:
@@ -537,12 +702,23 @@ def picture_needed_faults(ai: AIClient, problem: Problem, picture: Picture | Non
     if len(needless) * 2 <= len(problem.steps):
         return []
     listed = ", ".join(map(str, needless))
+    # Only words long enough to count can be quoted: a one-word label cannot.
+    quotable = any(
+        len(_WORD.findall(words)) >= PICTURE_QUOTE_WORDS for words in _QUOTED.findall(picture.shows)
+    )
+    quote = (
+        " Where the picture's words show the answer, quote the ones that do in the step's "
+        "explanation."
+        if quotable
+        else ""
+    )
     return [
         f"problem: a solver who never saw the picture still got steps {listed} right, so "
-        "they do not need the picture. Ask about what the picture shows (its labels, "
-        "numbers, places, shapes or details), and do not give those in the text or in "
-        "anything the picture's title says. Where the picture has words on it, quote "
-        "the ones that show the answer in the step's explanation."
+        "they do not need the picture. Make each answer rest on a detail only the picture "
+        "shows: point to a part by its mark or place (the part marked 4, the figure on the "
+        "left), never by its name, and ask something whose answer changes with which part "
+        "it is. Do not give that detail in the text, in another step, or in anything the "
+        "picture's title says." + quote
     ]
 
 
@@ -550,17 +726,21 @@ def _right_every_time(
     ai: AIClient, problem: Problem, ask: str, picture: Picture | None = None
 ) -> list[bool]:
     """For each step, whether the solver got it right on every one of NO_SOURCE_TRIES
-    tries, seeing the problem with no source, and with only the caption of `picture`
-    (never the picture itself). `ask` opens the request."""
+    tries, and knew it at least once, seeing the problem with no source, and with only
+    the caption of `picture` (never the picture itself). `ask` opens the request. The
+    solver is told to answer even when it cannot tell, so a lucky guess proves nothing
+    (review, 2026-12-22); one that does not say it guessed is taken to know."""
     template = is_template(problem)
     right_every_time = [True] * len(problem.steps)
+    known = [False] * len(problem.steps)
     for variant in SOLVE_VARIANTS[:NO_SOURCE_TRIES]:
         filled = fill_problem(problem, variant if template else None)
         view = student_view(filled)
         if picture is not None:
             view["picture"] = picture_view(picture) | {"note": "The picture itself is not shown."}
-        user = ask + "\n\nProblem:\n" + json.dumps(view, ensure_ascii=False, indent=1)
-        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema())
+        user = f"{ask} {prompts.BASIS_RULE}\n\nProblem:\n"
+        user += json.dumps(view, ensure_ascii=False, indent=1)
+        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema(basis=True))
         given = reply.get("steps") if isinstance(reply, dict) else None
         given = given if isinstance(given, list) else []
         for index, step in enumerate(filled.steps):
@@ -568,7 +748,9 @@ def _right_every_time(
             answer = entry.get("answer") if isinstance(entry, dict) else None
             if answer is None or not (can_read(step, answer) and check_answer(step, answer)):
                 right_every_time[index] = False
-    return right_every_time
+            elif entry.get("basis") != "guessed":
+                known[index] = True
+    return [right and knew for right, knew in zip(right_every_time, known, strict=True)]
 
 
 def source_view(source: Source | None) -> dict | None:
@@ -645,6 +827,7 @@ def resolve_faults(
     student's (checking.py), so an answer in an odd form is a fault, not a crash."""
     template = is_template(problem)
     images = [image] if picture is not None and image is not None else []
+    saw = "the question and its picture" if images else "the question"
     faults = []
     for number, variant in enumerate(SOLVE_VARIANTS, start=1):
         filled = fill_problem(problem, variant if template else None)
@@ -666,7 +849,7 @@ def resolve_faults(
             if can_read(step, answer) and check_answer(step, answer):
                 continue
             fault = (
-                f"{where}, step {position}: a solver who saw only the question answered "
+                f"{where}, step {position}: a solver who saw only {saw} answered "
                 f"{_shown(answer)}; the stored answer is {_stored(step)}."
             )
             work = str(entry.get("work") or "").strip()

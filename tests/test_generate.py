@@ -11,6 +11,7 @@ from ai_fakes import assert_strict, real_course, real_problem, right_answers, wo
 from practice_engine import prompts
 from practice_engine.abilities import ability_ids, load_abilities
 from practice_engine.ai import BudgetExceeded, FakeAI
+from practice_engine.checking import check_answer
 from practice_engine.generate import (
     MAX_REWRITES,
     GenerationFault,
@@ -233,6 +234,37 @@ def test_a_tight_tolerance_on_a_template_step_is_dropped_for_the_two_percent_rul
             assert step.tolerance == pytest.approx(abs(step.answer) * 0.02)
 
 
+def written_number_step(question: str, answer: str, tolerance: float | None):
+    """A number step as it is kept after the writer sends it in a problem of fixed numbers."""
+    reply = problem_to_reply(real_problem("car_hits_truck"))
+    at = next(i for i, s in enumerate(reply["steps"]) if s["kind"] == "number")
+    reply["steps"][at] |= {"prompt": question, "answer": answer, "tolerance": tolerance}
+    return written(reply).steps[at]
+
+
+@pytest.mark.parametrize(
+    ("question", "tolerance", "exact"),
+    [
+        ("In which year did the war begin?", None, True),  # caught even if the writer forgets
+        ("In what year did the war begin?", 30, True),
+        ("How many seats does the assembly have?", 0, True),  # the writer says it is exact
+        ("How many years did it stand?", None, False),
+        ("How far does the cart roll, in m?", None, False),
+    ],
+)
+def test_a_year_or_an_exact_count_must_match_exactly(question, tolerance, exact) -> None:
+    # Within 2%, 1880 counted as right for 1914 (review, 2026-12-22).
+    step = written_number_step(question, "1914", tolerance)
+    assert check_answer(step, "1914")
+    assert check_answer(step, "1912") is not exact
+    assert (step.tolerance is None) is exact
+
+
+def test_a_measured_number_is_never_exact_even_if_the_writer_says_so() -> None:
+    step = written_number_step("How fast is it, in m/s?", "12.25", 0)
+    assert check_answer(step, "12.3")
+
+
 def test_a_fixed_step_keeps_a_wide_tolerance_but_never_one_under_two_percent() -> None:
     reply = problem_to_reply(real_problem("car_hits_truck"))
     numbers = [i for i, s in enumerate(reply["steps"]) if s["kind"] == "number"]
@@ -422,7 +454,7 @@ def test_the_list_of_abilities_is_read_once(monkeypatch) -> None:
         return load_abilities()
 
     prompts.abilities_text.cache_clear()
-    monkeypatch.setattr(prompts, "load_abilities", counted)
+    monkeypatch.setattr(prompts, "shared_abilities", counted)
     try:
         assert prompts.abilities_text() == prompts.abilities_text()
         assert len(reads) == 1
