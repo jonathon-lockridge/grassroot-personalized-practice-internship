@@ -77,6 +77,7 @@ from practice_engine.models import (
     Problem,
     Source,
     general_skills,
+    generated_file,
     is_template,
     load_course,
     picture_path,
@@ -1013,7 +1014,7 @@ def main(
             f"{args.course} --lesson {lesson.id}"
         )
         return 2
-    save_to = data / "generated" / args.course / "problems.json"
+    save_to = generated_file(data, args.course)
     report_to = save_to.with_name("report.jsonl")
     written, skipped = load_generated(course, save_to, folder=folder)
     course.problems = [*course.problems, *written]

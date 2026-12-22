@@ -100,6 +100,14 @@ def tiny_course() -> Course:
     )
 
 
+@pytest.fixture
+def tiny_file(tmp_path: Path) -> str:
+    """The tiny course as a file, abilities named, for the command's --course."""
+    path = tmp_path / "course.json"
+    path.write_text(ability_course().model_dump_json(), encoding="utf-8")
+    return str(path)
+
+
 def step_on(course: Course, skill_id: str) -> Step:
     """The first step of the course that practices `skill_id`."""
     return next(
@@ -522,8 +530,8 @@ def test_the_usual_report_has_no_new_kinds_and_no_quitting():
     assert "fast learners" not in report
 
 
-def test_the_command_runs_every_kind(capsys):
-    main(["--types", "all", "--students", "1", "--max-steps", "50", "--course", str(COURSE)])
+def test_the_command_runs_every_kind(capsys, tiny_file):
+    main(["--types", "all", "--students", "1", "--max-steps", "50", "--course", tiny_file])
     printed = capsys.readouterr().out
     assert "Learning-curve, impatient" in printed
     assert "Beats Random" in printed
@@ -621,8 +629,8 @@ def test_the_kind_names_read_well_before_the_word_students():
         assert not kind.endswith("s"), kind  # not "fast learners students"
 
 
-def test_the_note_on_quitting_matches_the_code(capsys):
-    main(["--types", "all", "--students", "1", "--max-steps", "20", "--course", str(COURSE)])
+def test_the_note_on_quitting_matches_the_code(capsys, tiny_file):
+    main(["--types", "all", "--students", "1", "--max-steps", "20", "--course", tiny_file])
     printed = capsys.readouterr().out
     assert "quits before knowing every skill does not count as finished" in printed
 
@@ -831,10 +839,10 @@ def test_the_transfer_report_shows_off_and_on_for_each_model_and_transfer():
     assert report.count("  Off ") == report.count("  On ") == 2 * len(TRUE_TRANSFERS)
 
 
-def test_the_transfer_command_runs_and_gives_a_verdict(capsys):
+def test_the_transfer_command_runs_and_gives_a_verdict(capsys, tiny_file):
     main(
         ["--transfer", "--seeds", "1", "2", "--students", "1", "--max-steps", "30"]
-        + ["--course", str(COURSE)]
+        + ["--course", tiny_file]
     )
     printed = capsys.readouterr().out
 
