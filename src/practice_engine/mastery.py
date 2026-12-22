@@ -38,9 +38,11 @@ one version of each:
   answer; the method itself, shared by update_mastery and ability_mastery.
 - has_mastery_streak(first_tries, needed): the streak half of is_mastered, for a list
   of one skill's first tries that the caller already has.
-- mastery_bar(first_tries, skill_tries, steps, ideas): the number and the streak that
+- mastery_bar(skill_tries, steps, ideas): the number and the streak that
   count as mastered, usually MASTERED and MASTERY_STREAK; a trial idea (T13,
   engine_ideas.py) may move them.
+- learns_fast(first_tries, steps): True once the student's answers show that they pick
+  up new skills quickly (T13; used only when that trial idea is on).
 - counts_as_right(answer): right with no hint. right_after_hint(answer): right, but
   after a hint.
 - find_step(course, problem_id, step_position): one step, or a plain ValueError.
@@ -110,6 +112,16 @@ MASTERED = 0.95
 # in case the numbers above are off (research report, change 2). A right first try
 # after a hint is left out of the streak: it neither adds to it nor breaks it.
 MASTERY_STREAK = 3
+
+# Noticing a fast learner (T13, trial idea notice_fast_learner, see learns_fast). Set
+# before the first trial run and not changed since.
+# How fast a student learns shows in a skill's early tries: its 2nd to 6th first tries.
+# The 1st shows what they knew before; after the 6th most students know it anyway.
+EARLY_TRIES = (2, 6)
+# The student's first this many early tries, over all skills, decide it once and for all.
+EARLY_TRIES_NEEDED = 30
+# A fast learner knew at least this share of them, with what luck gives taken off.
+FAST_LEARNER_SHARE = 0.7
 
 # Head start (T11f, PRD decision 19). In a new course, a skill the student has not
 # tried yet may start a little above START_MASTERY when the abilities its steps name
@@ -268,23 +280,22 @@ def is_mastered(
     """
     _check_course(state, course)
     number = state.mastery.get(skill_id, START_MASTERY)
-    # Only notice_fast_learner may lower the number asked for, so without it a low
-    # number is answered here, before looking at the history.
-    if number < MASTERED and not ideas.notice_fast_learner:
+    # No idea lowers the number asked for, so a low number is answered here, before
+    # looking at the history.
+    if number < MASTERED:
         return False
     by_time = _oldest_first(history, lambda answer: answer.answered_at)
     steps = step_table(course)
-    # The student's first tries, oldest first, on every skill and then on this one. A
-    # step no longer in the course gives None, so it is left out.
-    first_tries = [
+    # The student's first tries on this skill, oldest first. A step no longer in the
+    # course gives None, so it is left out.
+    skill_tries = [
         answer
         for answer in by_time
         if answer.nickname == state.nickname
         and answer.attempt == 1
-        and _skill_in(steps, answer) is not None
+        and _skill_in(steps, answer) == skill_id
     ]
-    skill_tries = [answer for answer in first_tries if _skill_in(steps, answer) == skill_id]
-    bar = mastery_bar(first_tries, skill_tries, steps, ideas)
+    bar = mastery_bar(skill_tries, steps, ideas)
     return number >= bar.number and has_mastery_streak(skill_tries, bar.streak)
 
 
@@ -300,34 +311,49 @@ USUAL_BAR = MasteryBar(MASTERED, MASTERY_STREAK)
 
 
 def mastery_bar(
-    first_tries: list[StepAnswer],
     skill_tries: list[StepAnswer],
     steps: Mapping[tuple[str, int], Step],
     ideas: EngineIdeas = LIVE_IDEAS,
 ) -> MasteryBar:
     """What one skill needs to count as mastered, for this student at this moment.
 
-    `first_tries` is the student's first tries on every skill of the course, and
-    `skill_tries` those on this skill, both oldest first; `steps` is step_table(course).
+    `skill_tries` is the student's first tries on this skill, oldest first; `steps` is
+    step_table(course).
     USUAL_BAR, unless a trial idea (T13) that is on moves it. is_mastered and the rules
     in selection.py both ask here, so the page and the picks always agree.
     """
     bar = USUAL_BAR
-    if ideas.notice_fast_learner:
-        bar = _fast_learner_bar(bar, first_tries, steps)
     if ideas.extra_check_when_guessable:
         bar = _guessable_bar(bar, skill_tries, steps)
     return bar
 
 
-# Trial idea notice_fast_learner (T13): its code goes here.
-def _fast_learner_bar(
-    bar: MasteryBar, first_tries: list[StepAnswer], steps: Mapping[tuple[str, int], Step]
-) -> MasteryBar:
-    """What this student needs before a skill counts as mastered, given `bar`, the usual
-    need. `first_tries` is their first tries on every skill, oldest first. Not written
-    yet: gives `bar` back."""
-    return bar
+# Trial idea notice_fast_learner (T13); selection.py, ready_number, uses it.
+def learns_fast(first_tries: list[StepAnswer], steps: Mapping[tuple[str, int], Step]) -> bool:
+    """True once the student's answers show that they pick up new skills quickly.
+
+    `first_tries` is their first tries on every skill, oldest first. Only early tries
+    count (EARLY_TRIES), and only the first EARLY_TRIES_NEEDED of them: before that many
+    it is False, and after that the answer never changes, so the page does not flicker.
+    Each right one counts 1 and each other one 0 (a right one after a hint too), on a
+    scale where a student who only guesses scores about 0 and one who knows every step,
+    but slips now and then, about 1. So on steps that are easier to guess, more of them
+    must be right. A step no longer in the course is left out.
+    """
+    tried: Counter = Counter()  # skill id -> first tries on it so far
+    scores = []
+    for answer in first_tries:
+        step = steps.get((answer.problem_id, answer.step_position))
+        if step is None:
+            continue
+        tried[step.skill] += 1
+        if not EARLY_TRIES[0] <= tried[step.skill] <= EARLY_TRIES[1]:
+            continue
+        luck = _guess_chance(step)
+        scores.append((counts_as_right(answer) - luck) / (1 - SLIP_CHANCE - luck))
+        if len(scores) == EARLY_TRIES_NEEDED:
+            return sum(scores) / len(scores) >= FAST_LEARNER_SHARE
+    return False
 
 
 class AbilityNumber(NamedTuple):

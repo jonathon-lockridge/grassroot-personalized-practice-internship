@@ -115,22 +115,15 @@ def state_after(course, history):
     return state
 
 
-@pytest.mark.parametrize(
-    ("idea", "function"),
-    [
-        ("notice_fast_learner", "_fast_learner_bar"),
-        ("extra_check_when_guessable", "_guessable_bar"),
-    ],
-)
-def test_the_mastery_ideas_move_the_mastered_bar_only_when_on(monkeypatch, idea, function):
+def test_the_guessable_idea_moves_the_mastered_bar_only_when_on(monkeypatch):
     course = tiny_course()
     history = answers(course, "c", "11111")
     state = state_after(course, history)
     assert is_mastered(state, history, "c", course, OFF)
     monkeypatch.setattr(
-        mastery, function, lambda bar, *rest: MasteryBar(bar.number, bar.streak + 9)
+        mastery, "_guessable_bar", lambda bar, *rest: MasteryBar(bar.number, bar.streak + 9)
     )
-    on = replace(OFF, **{idea: True})
+    on = EngineIdeas(extra_check_when_guessable=True)
     assert is_mastered(state, history, "c", course, OFF)
     assert not is_mastered(state, history, "c", course, on)
     # The picker agrees: a skill that is not mastered is partway, not due for review.
@@ -139,30 +132,17 @@ def test_the_mastery_ideas_move_the_mastered_bar_only_when_on(monkeypatch, idea,
     assert next_problems(course, state, history, later, ideas=on)[0].rule == "partway"
 
 
-def test_a_lower_bar_masters_a_skill_sooner(monkeypatch):
-    course = tiny_course()
-    history = answers(course, "c", "11")
-    state = state_after(course, history)
-    monkeypatch.setattr(mastery, "_fast_learner_bar", lambda bar, *rest: MasteryBar(0.5, 2))
-    assert not is_mastered(state, history, "c", course, OFF)
-    assert is_mastered(state, history, "c", course, EngineIdeas(notice_fast_learner=True))
-    later = START + timedelta(days=2)
-    on = EngineIdeas(notice_fast_learner=True)
-    assert next_problems(course, state, history, later, ideas=OFF)[0].rule == "partway"
-    assert next_problems(course, state, history, later, ideas=on)[0].rule == "review"
-
-
 def test_the_bar_in_the_review_replay_sees_only_the_answers_up_to_then(monkeypatch):
     course = tiny_course()
     history = answers(course, "c", "11111")
     lengths = []
 
-    def note(bar, first_tries, steps):
-        lengths.append(len(first_tries))
+    def note(bar, skill_tries, steps):
+        lengths.append(len(skill_tries))
         return bar
 
-    monkeypatch.setattr(mastery, "_fast_learner_bar", note)
-    ideas = EngineIdeas(notice_fast_learner=True)
+    monkeypatch.setattr(mastery, "_guessable_bar", note)
+    ideas = EngineIdeas(extra_check_when_guessable=True)
     next_problems(course, state_after(course, history), history, START, ideas=ideas)
     assert {1, 2, 3} <= set(lengths)
 

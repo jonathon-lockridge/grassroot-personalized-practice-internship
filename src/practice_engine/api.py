@@ -87,7 +87,13 @@ from practice_engine.courses import DATA, generated_file, load_every_course
 from practice_engine.formulas import pretty, show_number, to_latex
 from practice_engine.generate import picture_saved
 from practice_engine.live import LiveWriter, load_generated
-from practice_engine.mastery import START_MASTERY, ability_mastery, head_start_for, is_mastered
+from practice_engine.mastery import (
+    START_MASTERY,
+    ability_mastery,
+    head_start_for,
+    is_mastered,
+    step_table,
+)
 from practice_engine.models import (
     PICTURE_FILE,
     PICTURE_MIMES,
@@ -102,7 +108,7 @@ from practice_engine.models import (
     picture_path,
     validate_course,
 )
-from practice_engine.selection import READY_MASTERY, Pick, next_problem, next_problems
+from practice_engine.selection import Pick, next_problem, next_problems, ready_number
 from practice_engine.storage import (
     MAX_NOTE_LENGTH,
     load_every_answer,
@@ -295,6 +301,9 @@ def create_app(
             and answer.problem_id in problems
             and answer.step_position <= len(problems[answer.problem_id].steps)
         }
+        # The same number the picks use, so the page never offers a skill they hold back.
+        first_tries = [answer for answer in history if answer.attempt == 1]
+        ready_at = ready_number(first_tries, step_table(course))
         return [
             {
                 "id": skill.id,
@@ -311,7 +320,7 @@ def create_app(
                 "mastered": is_mastered(state, history, skill.id, course),
                 "tried": skill.id in tried,
                 # Every skill it builds on is known well enough to start it now.
-                "ready": all(state.mastery[p] >= READY_MASTERY for p in skill.prerequisites),
+                "ready": all(state.mastery[p] >= ready_at for p in skill.prerequisites),
             }
             for skill in course.skills
         ]
