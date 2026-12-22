@@ -247,8 +247,12 @@ WATCH_LATER_HOURS = 12
 # When practicing one lesson, after this many problems in a row only on the lesson, the
 # next is a review from outside it, if one is due: about 1 in 4 (decided 2026-11-26).
 LESSON_RUN = 3
-# For the trial idea easy_wins_first (T13), set before it was tried: this many first
-# tries wrong in a row ...
+# For the trial idea easy_wins_first (T13), set before it was tried. A weak pass, measured
+# 2026-12-22 on seeds 1, 7 and 11: impatient learning-curve students finish 2 steps sooner
+# (0.1 to 4.1), but quitting is not clearly lower, and 1 in 100 fewer slow learning-curve
+# students finish. Most quit in the starting check, which it does not touch. Two ways of
+# making the first 20 steps easier did not lower quitting either; one slowed fast learners.
+# This many first tries wrong in a row ...
 MISS_RUN = 3
 # ... make the next problem one likely to give a right answer in this many steps.
 QUICK_WIN_STEPS = 3
