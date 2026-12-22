@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from ai_fakes import real_course, right_answers, view_in, work_lesson
+from ai_fakes import assert_strict, real_course, right_answers, view_in, work_lesson
 from test_pictures import PICTURE, PNG, SOURCE
 
 from practice_engine import prompts
@@ -981,3 +981,67 @@ def test_a_caption_that_lists_an_order_steps_items_in_order_is_a_fault() -> None
     assert len(caption_faults(ordered, captioned(title))) == 1
     other = one_step("order", ["Metaphase", "Prophase", "Anaphase"])
     assert caption_faults(other, captioned(title)) == []
+
+
+# A guess is no proof that a step does not need its picture (review, 2026-12-22).
+
+
+def on_basis(*bases: str):
+    """A solver without the picture that lands on every right answer, saying each time
+    how it got there: the first basis on its first try, and so on."""
+    left = list(bases)
+
+    def solve(user: str) -> dict:
+        basis = left.pop(0)
+        return {"steps": [answer | {"basis": basis} for answer in RIGHT]}
+
+    return FakeAI({"solve": solve})
+
+
+def test_a_lucky_guess_does_not_count_as_not_needing_the_picture() -> None:
+    picture = leaf_course().pictures[0]
+
+    ai = on_basis("guessed", "guessed")
+    assert picture_needed_faults(ai, picture_problem(), picture) == []
+
+    step = ai.schemas[0]["properties"]["steps"]["items"]
+    assert step["properties"]["basis"]["enum"] == ["known", "guessed"]
+    assert list(step["properties"]) == ["work", "basis", "answer"]  # said before answering
+    assert_strict(ai.schemas[0])
+    assert '"basis"' in ai.calls[0][1] and "ruling out" in ai.calls[0][1]
+
+
+def test_an_answer_known_even_once_does_not_need_the_picture() -> None:
+    picture = leaf_course().pictures[0]
+    for bases in (("known", "guessed"), ("guessed", "known"), ("known", "known")):
+        assert len(picture_needed_faults(on_basis(*bases), picture_problem(), picture)) == 1
+    # A solver that does not say how it knew is taken to know: the check stays strict.
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})
+    assert len(picture_needed_faults(ai, picture_problem(), picture)) == 1
+
+
+def test_the_solve_with_the_picture_asks_what_it_always_asked(tmp_path) -> None:
+    course = leaf_course()
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}, "review": [good_review()]})
+    check_problem(ai, course, lesson(course), picture_problem(), [], folder=with_file(tmp_path))
+    assert ai.schemas[0] == prompts.solver_schema() and '"basis"' not in ai.calls[0][1]
+
+
+def test_the_note_on_a_needless_picture_fits_the_picture() -> None:
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}})
+    diagram = leaf_course().pictures[0]  # one-word labels: nothing long enough to quote
+    (fault,) = picture_needed_faults(ai, picture_problem(), diagram)
+    assert "its mark or place" in fault and "quote" not in fault
+
+    cartoon = diagram.model_copy(update={"shows": 'A cartoon. "IF YOU STRIKE MY FRIEND".'})
+    (fault,) = picture_needed_faults(ai, picture_problem(), cartoon)
+    assert "its mark or place" in fault and "quote the ones" in fault
+
+
+def test_a_wrong_solve_says_the_solver_saw_the_picture(tmp_path) -> None:
+    course = leaf_course()
+    ai = FakeAI({"solve": lambda user: {"steps": WRONG}})
+    faults = check_problem(
+        ai, course, lesson(course), picture_problem(), [], folder=with_file(tmp_path)
+    )
+    assert "a solver who saw only the question and its picture answered" in faults[0]

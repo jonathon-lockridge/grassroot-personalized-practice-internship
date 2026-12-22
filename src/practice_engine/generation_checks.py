@@ -630,8 +630,9 @@ def source_needed_faults(ai: AIClient, problem: Problem, source: Source | None) 
     """Check b for sources: more than half the steps must need the source, or the
     problem practices recall, not reading it. A step needs it when the blind solver,
     trying the problem NO_SOURCE_TRIES times with the source taken away, gets it wrong
-    at least once, or when its explanation quotes the source's words that show the
-    answer. The quote counts too because the solver knows famous documents by heart:
+    at least once or only ever guesses it, or when its explanation quotes the source's
+    words that show the answer. The quote counts too because the solver knows famous
+    documents by heart:
     it answered "According to Article II, which powers does each state keep?" with no
     source, which a student cannot (found in the first US History run, 2026-12-14)."""
     if source is None:
@@ -667,9 +668,10 @@ def picture_needed_faults(ai: AIClient, problem: Problem, picture: Picture | Non
     problem NO_SOURCE_TRIES times with the picture taken away (no image, alt text or
     what was seen in it), but with the caption a student reads under it (its title,
     maker and date), so a step answered from the caption alone counts as not needing
-    the picture (review, 2026-12-16). A step it gets right every time does not need
-    the picture. More than half the steps must need it, or the text gives away what
-    the picture shows (decided 2026-12-16). As with sources, a step whose explanation
+    the picture (review, 2026-12-16). A step it gets right every time, and knows at
+    least once, does not need the picture. When more than half the steps do not, the
+    text gives away what the picture shows, or asks what a student knows anyway
+    (decided 2026-12-16). As with sources, a step whose explanation
     quotes the words written on the picture needs it too: the solver knows famous
     cartoons by heart (real run, 2026-12-16)."""
     if picture is None:
@@ -692,12 +694,23 @@ def picture_needed_faults(ai: AIClient, problem: Problem, picture: Picture | Non
     if len(needless) * 2 <= len(problem.steps):
         return []
     listed = ", ".join(map(str, needless))
+    # Only words long enough to count can be quoted: a one-word label cannot.
+    quotable = any(
+        len(_WORD.findall(words)) >= PICTURE_QUOTE_WORDS for words in _QUOTED.findall(picture.shows)
+    )
+    quote = (
+        " Where the picture's words show the answer, quote the ones that do in the step's "
+        "explanation."
+        if quotable
+        else ""
+    )
     return [
         f"problem: a solver who never saw the picture still got steps {listed} right, so "
-        "they do not need the picture. Ask about what the picture shows (its labels, "
-        "numbers, places, shapes or details), and do not give those in the text or in "
-        "anything the picture's title says. Where the picture has words on it, quote "
-        "the ones that show the answer in the step's explanation."
+        "they do not need the picture. Make each answer rest on a detail only the picture "
+        "shows: point to a part by its mark or place (the part marked 4, the figure on the "
+        "left), never by its name, and ask something whose answer changes with which part "
+        "it is. Do not give that detail in the text, in another step, or in anything the "
+        "picture's title says." + quote
     ]
 
 
@@ -705,17 +718,21 @@ def _right_every_time(
     ai: AIClient, problem: Problem, ask: str, picture: Picture | None = None
 ) -> list[bool]:
     """For each step, whether the solver got it right on every one of NO_SOURCE_TRIES
-    tries, seeing the problem with no source, and with only the caption of `picture`
-    (never the picture itself). `ask` opens the request."""
+    tries, and knew it at least once, seeing the problem with no source, and with only
+    the caption of `picture` (never the picture itself). `ask` opens the request. The
+    solver is told to answer even when it cannot tell, so a lucky guess proves nothing
+    (review, 2026-12-22); one that does not say it guessed is taken to know."""
     template = is_template(problem)
     right_every_time = [True] * len(problem.steps)
+    known = [False] * len(problem.steps)
     for variant in SOLVE_VARIANTS[:NO_SOURCE_TRIES]:
         filled = fill_problem(problem, variant if template else None)
         view = student_view(filled)
         if picture is not None:
             view["picture"] = picture_view(picture) | {"note": "The picture itself is not shown."}
-        user = ask + "\n\nProblem:\n" + json.dumps(view, ensure_ascii=False, indent=1)
-        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema())
+        user = f"{ask} {prompts.BASIS_RULE}\n\nProblem:\n"
+        user += json.dumps(view, ensure_ascii=False, indent=1)
+        reply = ai.ask("solve", prompts.SOLVER_SYSTEM, user, prompts.solver_schema(basis=True))
         given = reply.get("steps") if isinstance(reply, dict) else None
         given = given if isinstance(given, list) else []
         for index, step in enumerate(filled.steps):
@@ -723,7 +740,9 @@ def _right_every_time(
             answer = entry.get("answer") if isinstance(entry, dict) else None
             if answer is None or not (can_read(step, answer) and check_answer(step, answer)):
                 right_every_time[index] = False
-    return right_every_time
+            elif entry.get("basis") != "guessed":
+                known[index] = True
+    return [right and knew for right, knew in zip(right_every_time, known, strict=True)]
 
 
 def source_view(source: Source | None) -> dict | None:
@@ -800,6 +819,7 @@ def resolve_faults(
     student's (checking.py), so an answer in an odd form is a fault, not a crash."""
     template = is_template(problem)
     images = [image] if picture is not None and image is not None else []
+    saw = "the question and its picture" if images else "the question"
     faults = []
     for number, variant in enumerate(SOLVE_VARIANTS, start=1):
         filled = fill_problem(problem, variant if template else None)
@@ -821,7 +841,7 @@ def resolve_faults(
             if can_read(step, answer) and check_answer(step, answer):
                 continue
             fault = (
-                f"{where}, step {position}: a solver who saw only the question answered "
+                f"{where}, step {position}: a solver who saw only {saw} answered "
                 f"{_shown(answer)}; the stored answer is {_stored(step)}."
             )
             work = str(entry.get("work") or "").strip()

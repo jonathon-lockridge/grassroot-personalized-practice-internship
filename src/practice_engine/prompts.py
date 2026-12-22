@@ -38,9 +38,20 @@ has it shown with it: look at the picture to answer.
 """
 
 
-def solver_schema() -> dict:
+# Added when the solver works without the problem's source or picture. It answers every
+# step, so it must say which answers are guesses (review, 2026-12-22).
+BASIS_RULE = """\
+Before each answer, say in "basis" how you got it: "known" if what is given or what you \
+know settles it, even by ruling out the other options; "guessed" only if more than one \
+answer could still be right without what is not shown. Guess when you must, but never \
+call a guess known, or a known answer a guess."""
+
+
+def solver_schema(basis: bool = False) -> dict:
     """The solver's reply: one entry per step, in order, each with a little working
-    and the answer (a text, or a list of texts for an order step)."""
+    and the answer (a text, or a list of texts for an order step). With `basis`, each
+    also says, before the answer, whether it is known or guessed (BASIS_RULE)."""
+    how = {"basis": {"type": "string", "enum": ["known", "guessed"]}} if basis else {}
     return _strict_object(
         {
             "steps": {
@@ -48,6 +59,7 @@ def solver_schema() -> dict:
                 "items": _strict_object(
                     {
                         "work": {"type": "string"},
+                        **how,
                         "answer": {
                             "anyOf": [
                                 {"type": "string"},
