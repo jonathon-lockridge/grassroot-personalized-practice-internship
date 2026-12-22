@@ -38,9 +38,20 @@ has it shown with it: look at the picture to answer.
 """
 
 
-def solver_schema() -> dict:
+# Added when the solver works without the problem's source or picture. It answers every
+# step, so it must say which answers are guesses (review, 2026-12-22).
+BASIS_RULE = """\
+Before each answer, say in "basis" how you got it: "known" if what is given or what you \
+know settles it, even by ruling out the other options; "guessed" only if more than one \
+answer could still be right without what is not shown. Guess when you must, but never \
+call a guess known, or a known answer a guess."""
+
+
+def solver_schema(basis: bool = False) -> dict:
     """The solver's reply: one entry per step, in order, each with a little working
-    and the answer (a text, or a list of texts for an order step)."""
+    and the answer (a text, or a list of texts for an order step). With `basis`, each
+    also says, before the answer, whether it is known or guessed (BASIS_RULE)."""
+    how = {"basis": {"type": "string", "enum": ["known", "guessed"]}} if basis else {}
     return _strict_object(
         {
             "steps": {
@@ -48,6 +59,7 @@ def solver_schema() -> dict:
                 "items": _strict_object(
                     {
                         "work": {"type": "string"},
+                        **how,
                         "answer": {
                             "anyOf": [
                                 {"type": "string"},
@@ -107,12 +119,21 @@ RUBRIC = {
 # Asked as well about a problem built on a picture (decided 2026-12-16): the reviewer
 # sees the picture too, and what was read on it.
 PICTURE_RUBRIC = {
+    # The reviewer once asked to rename a picture, which no rewrite can do (real run,
+    # 2026-12-17), so it asks for a new step instead (decided 2026-12-21).
     "picture_needed": (
         "Does every step that uses the picture need it to answer, and does the text agree "
         "with what the picture shows in every version: no number, label or detail that "
-        "differs from it, and nothing the picture shows given away in words or in its title? "
+        "differs from it, and nothing the picture shows given away in the text or in a "
+        "question? What the picture shows counts as given: never ask, here or under "
+        "assumptions_stated, for the text to say it. "
         "Does each such step ask the student to reason from what the picture shows, not "
-        "only finding a label?"
+        "only finding a label? The caption (title, maker, date) is fixed and always shown: "
+        "it may name the topic, but if someone who knows the lesson and has read the "
+        "caption, but never saw the picture, could answer a step that uses the picture, the "
+        "writer must change the step (say which one). Judge a step that does not use the "
+        "picture by the other questions, and never ask to change the title, the description "
+        "or the alt text."
     ),
     # A student who cannot see the picture hears its alt text and its full description
     # (review and real run, 2026-12-16).
@@ -261,14 +282,21 @@ House rules for every problem:
    change, not dates to remember.
 11. A problem built around a picture (a map, diagram, chart, painting, cartoon or
    photo): the page shows it above the problem. Most steps can be answered only by
-   looking at it (its labels, numbers, places, shapes or message), so a solver who
-   never sees it must get most of them wrong. Reading is not finding a label: a step
-   asks what the picture shows or implies (a cause, an effect, a comparison, what would
-   happen in a new case), so the student reasons from it, and its wrong options are
-   readings a student could really make. Never say in words what the picture
-   shows, and ask nothing its title (shown in the caption under it) answers. A student
-   who cannot see it hears its alt text and its full description, so ask only about
-   details those give. A number read off the picture stays as it is: it never changes between
+   looking at it (its labels, numbers, places, shapes or message), so a solver who never
+   sees it must get most of them wrong. Reading is not finding a label: a step asks what
+   the picture shows or implies (a cause, an effect, a comparison, what would happen in
+   a new case), so the student reasons from it, and its wrong options are readings a
+   student could really make. To need both the looking and the thinking, point to a part
+   by its mark or its place ("the part marked 4", "the figure on the left", "the shaded
+   area"), never by its name, and ask something whose answer changes with which part it
+   is, such as what happens first if the part marked 4 is blocked. The right answers for
+   other parts make good wrong options. What the picture shows counts as given, so the
+   problem's text and the steps' questions never say it in words. Options and
+   explanations may name it. No step says what another step asks the student to read:
+   write "the part you found in step 1". The title under the picture may name the topic,
+   but no step's answer may come from the caption alone. A student who cannot see the
+   picture hears its alt text and its full description, so ask only about details those
+   give. A number read off the picture stays as it is: it never changes between
    versions, and no text states a number that differs from the picture. Such a number
    step need not be part of a template, since the picture cannot change; a number the
    text gives still changes, as in any problem.
@@ -337,6 +365,9 @@ Before you answer, read the problem as the strict reviewer will, and fix what fa
 - Does any hint name the answer's idea, or say it in other words? Point the way instead.
 - Does any step repeat an earlier one, or is its answer already in the problem's text?
 - Is any step only recall or plugging in, below the level of this lesson?
+- Is it built on a picture? Cover the picture and answer each step from the caption and
+  what you know. Change every step that asks about the picture and that you can answer
+  that way. Most steps must need the picture.
 """
 )
 
@@ -644,21 +675,28 @@ def picture_plan_schema() -> dict:
     )
 
 
+# Real run (2026-12-21): a diagram labelled in Kurdish was kept for a lesson written in
+# English, so words a student cannot read now make a picture not fit (decided 2026-12-21).
 PICTURE_LOOK_SYSTEM = """\
 You look at one picture found for a lesson's practice problems. Its file name and
 description come from the picture library and can be wrong: judge only what you see.
 
 "fits" is true if the picture clearly shows something a student practices in this
 lesson, so questions about it would teach the lesson, and it is clear enough to read
-on a phone screen (labels and numbers big enough, not a blur). It need not show every
-detail named: "skills" says which parts of the lesson it serves. Say why in one
-sentence.
+on a phone screen (labels and numbers big enough, not a blur). Any words on it must be
+in the language the lesson is written in, so a student can read them. It need not
+show every detail named: "skills" says which parts of the lesson it serves. Say why
+in one sentence.
 
 "shows": what the picture shows, then every label, number and caption you can read on
 it, copied exactly as written, each in double quotes. On a numbered or lettered
 diagram, say what each number or letter points to. Say where each part is (left,
 middle, right, top, bottom) when there are several. Write "No words on it." if there
-are none. A student who cannot see the picture hears this as its full description.
+are none. Then say what a student could reason from, where you can see it clearly:
+which parts are larger, thicker, narrower, higher or darker than others, what each
+arrow or line joins and which way it points, and any trend. Questions may use only
+details written here. A student who cannot see the picture hears this as its full
+description.
 "alt": one or two plain sentences for a student who cannot see the picture: what it
 is, and the details a question could be about. Under 250 characters.
 "skills": the lesson's own skills (by id) a student practices by reading this picture.

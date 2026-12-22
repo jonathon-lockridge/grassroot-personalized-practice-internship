@@ -3,10 +3,11 @@ scripted; nothing reaches the real service."""
 
 import json
 
+import pytest
 from test_sources import RIGHT, SOURCE, history_course, letter_reply
 
 from practice_engine import generate
-from practice_engine.ai import BudgetExceeded, FakeAI
+from practice_engine.ai import AIUnavailable, BudgetExceeded, FakeAI
 from practice_engine.generate import main
 from practice_engine.prompts import RUBRIC
 
@@ -63,7 +64,7 @@ def test_a_problem_that_passes_is_kept_where_the_page_finds_it(tmp_path, capsys)
     shown = capsys.readouterr().out
     assert "Passed: Who wrote it and why" in shown and "1 of 1 problems passed" in shown
     report = (tmp_path / "generated" / "test-history" / "report.jsonl").read_text().splitlines()
-    assert json.loads(report[0])["status"] == "passed"
+    assert json.loads(report[1])["status"] == "passed"
 
 
 def test_running_out_of_budget_keeps_what_passed_and_says_so(tmp_path, capsys) -> None:
@@ -96,7 +97,7 @@ def test_a_dropped_problem_says_its_last_fault(tmp_path, capsys) -> None:
     shown = capsys.readouterr().out
     assert "Dropped: Who wrote it and why, after 3 tries" in shown and "Vague." in shown
     report = (tmp_path / "generated" / "test-history" / "report.jsonl").read_text()
-    assert json.loads(report.splitlines()[0])["last_draft"]["source"] == "town_letter"
+    assert json.loads(report.splitlines()[1])["last_draft"]["source"] == "town_letter"
 
 
 def test_an_unreadable_abilities_list_stops_with_a_plain_message(
@@ -116,3 +117,49 @@ def test_an_unreadable_abilities_list_stops_with_a_plain_message(
     shown = capsys.readouterr().out
     assert "The list of abilities could not be read" in shown and "not valid JSON" in shown
     assert ai.calls == []
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt(), AIUnavailable("OpenAI is down.")])
+def test_a_run_cut_off_keeps_every_try_and_what_it_spent(tmp_path, capsys, stop) -> None:
+    # The run of 2026-12-21 was cut off and lost its cost and its reports.
+    course_folder(tmp_path)
+    titles = ["Who wrote it and why", "A second look"]
+    reviews = [{"scores": dict.fromkeys(RUBRIC, 5), "notes": {}}]
+    reviews.append(
+        {"scores": dict.fromkeys(RUBRIC, 5) | {"clear": 2}, "notes": {"clear": "Vague."}}
+    )
+
+    def review(user: str) -> dict:
+        ai.spent_usd += 0.1
+        return reviews.pop(0)
+
+    written = iter(range(9))
+
+    def write(user: str) -> dict:
+        number = next(written)
+        if number == 2:  # the second problem's rewrite
+            raise stop
+        return letter_reply() | {"title": titles[number]}
+
+    ai = scripted(
+        ideas=lambda user: {"ideas": [idea(title) for title in titles]},
+        choose=lambda user: {"titles": titles},
+        write=write,
+        review=review,
+    )
+    ai.unanswered = 1
+    args = ["test-history", "--lesson", "1_1_protest", "--count", "2"]
+    if isinstance(stop, KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            main(args, ai, tmp_path)
+    else:
+        assert main(args, ai, tmp_path) == 0
+
+    shown = capsys.readouterr().out
+    assert "1 of 1 problems passed every check, for $0.20, plus 1 request with no reply" in shown
+    text = (tmp_path / "generated" / "test-history" / "report.jsonl").read_text()
+    ideas, passed, cut_off = [json.loads(line) for line in text.splitlines()]
+    assert passed["status"] == "passed" and passed["spent_usd"] == pytest.approx(0.1)
+    assert cut_off["stopped"] and cut_off["idea"] == titles[1]
+    assert cut_off["tries"] == [["review, clear (2/5): Vague."]]
+    assert cut_off["spent_usd"] == pytest.approx(0.2)
