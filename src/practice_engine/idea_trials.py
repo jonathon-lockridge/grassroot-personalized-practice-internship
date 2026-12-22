@@ -1,6 +1,6 @@
 """A fair test of one change to the engine, before students see it (step T13).
 
-    python -m practice_engine.simulate --ideas easy_wins_first --students 200 --seeds 1 7 11
+    python -m practice_engine.simulate --ideas notice_fast_learner --students 200 --seeds 1 7 11
 
 The same simulated students practice twice, with an idea (engine_ideas.py) off and then
 on: the usual two kinds and every kind from step T10. Then a rule fixed in advance says
@@ -112,17 +112,15 @@ from practice_engine.simulate import (
 # The kind of student (a name in simulate.PROFILES) each idea is meant to help.
 OWN_KIND = {
     "notice_fast_learner": "fast-learning",
-    "easy_wins_first": "impatient",
 }
 IDEAS = tuple(idea.name for idea in fields(EngineIdeas))
 # The two ways of practicing (see the top of this file).
 BATCHES, LESSONS = "batches", "lessons"
 # The one measure that shows each idea helped, per way of practicing (part 1 of the rule).
 # Lesson by lesson almost nobody finishes within 600 steps, so steps to finish says little
-# there: a fast learner should know more early on, and an impatient student should stay.
+# there: a fast learner should know more early on.
 NAMED = {
     "notice_fast_learner": {BATCHES: "steps", LESSONS: "known_100"},
-    "easy_wins_first": {BATCHES: "steps", LESSONS: "quit"},
 }
 # The model whose students need the basics first, as real students do.
 REALISTIC = "Learning-curve"

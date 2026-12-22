@@ -110,7 +110,11 @@ MASTERED = 0.95
 MASTERY_STREAK = 3
 
 # Noticing a fast learner (T13, trial idea notice_fast_learner, see learns_fast). Set
-# before the first trial run and not changed since.
+# before the first trial run and not changed since, but not blindly: FAST_LEARNER_SHARE
+# was picked from the scores each simulated kind was expected to get, so new simulated
+# students cannot show that it is right for real ones. A student of usual speed who
+# arrives knowing some of the course is often noticed too (about 1 in 3 of them got
+# different problems in the trial, at no cost it could find).
 # How fast a student learns shows in a skill's early tries: its 2nd to 6th first tries.
 # The 1st shows what they knew before; after the 6th most students know it anyway.
 EARLY_TRIES = (2, 6)

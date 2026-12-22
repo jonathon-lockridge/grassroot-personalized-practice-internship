@@ -51,7 +51,7 @@ Step T13 adds a fair test of a change to the engine: the same students with one 
 the trial ideas (engine_ideas.py) off and on, and a verdict by a fixed rule. The rule
 and how the students are kept the same are explained in idea_trials.py:
 
-    python -m practice_engine.simulate --ideas easy_wins_first --students 200 --seeds 1 7 11
+    python -m practice_engine.simulate --ideas notice_fast_learner --students 200 --seeds 1 7 11
 
 The same seed always prints the same report. The numbers below were set once,
 before the first run, and were not changed afterwards to help the engine win.

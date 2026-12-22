@@ -247,15 +247,6 @@ WATCH_LATER_HOURS = 12
 # When practicing one lesson, after this many problems in a row only on the lesson, the
 # next is a review from outside it, if one is due: about 1 in 4 (decided 2026-11-26).
 LESSON_RUN = 3
-# For the trial idea easy_wins_first (T13), set before it was tried. A weak pass, measured
-# 2026-12-22 on seeds 1, 7 and 11: impatient learning-curve students finish 2 steps sooner
-# (0.1 to 4.1), but quitting is not clearly lower, and 1 in 100 fewer slow learning-curve
-# students finish. Most quit in the starting check, which it does not touch. Two ways of
-# making the first 20 steps easier did not lower quitting either; one slowed fast learners.
-# This many first tries wrong in a row ...
-MISS_RUN = 3
-# ... make the next problem one likely to give a right answer in this many steps.
-QUICK_WIN_STEPS = 3
 
 # The rule that made a pick, one short fixed word each (see the list at the top).
 # `Literal` means a Pick may hold only one of these words; any other is refused.
@@ -665,35 +656,6 @@ def _starting_check(
     return picks
 
 
-# Trial idea easy_wins_first (T13), off unless engine_ideas.py turns it on.
-def _easy_win(
-    state: MasteryState, problem: Problem, first_tries: list[StepAnswer], now: datetime
-) -> float:
-    """After a run of misses, how likely `problem` is to give a right answer soon; the
-    most wins. `first_tries` is the student's first tries, oldest first.
-
-    A run is the latest MISS_RUN first tries all wrong, in one sitting (less than
-    WATCH_LATER_HOURS ago). Then this is the chance of at least one right answer in the
-    problem's first QUICK_WIN_STEPS steps, rounded to 0.1 so that a tiny difference never
-    outweighs the usual rules. Without a run it is 0 for every problem, which changes
-    nothing, so it ends with the next right answer. It only chooses between problems for
-    a skill the rules already picked, so the reason the student reads stays true, and it
-    never beats the rules on topics not taught yet, today's problems, unseen problems
-    first (PRD decision 11) or SUCCESS_FLOOR.
-    """
-    run = first_tries[-MISS_RUN:]
-    if len(run) < MISS_RUN or any(answer.correct for answer in run):
-        return 0.0
-    # Compared in UTC so a clock change does not shift the hours.
-    began = run[0].answered_at.astimezone(UTC)
-    if now.astimezone(UTC) - began >= timedelta(hours=WATCH_LATER_HOURS):
-        return 0.0
-    all_wrong = 1.0
-    for step in problem.steps[:QUICK_WIN_STEPS]:
-        all_wrong *= 1 - chance_correct(state, step)
-    return round(1 - all_wrong, 1)
-
-
 def ready_number(
     first_tries: list[StepAnswer],
     steps: Mapping[tuple[str, int], Step],
@@ -732,7 +694,6 @@ class _Selector:
         ideas: EngineIdeas = LIVE_IDEAS,
     ) -> None:
         self.course = course
-        self.ideas = ideas  # the trial ideas that are on (T13)
         self.focus = focus  # the skills of the lesson being practiced, or None
         self.held = held  # reported problems: never picked (T7i)
         # The skills taught so far, when practicing a lesson (see next_problem), or None.
@@ -1198,18 +1159,10 @@ class _Selector:
                     problem.id in self.seen,
                 ),
             )
-
-        def fit(problem: Problem) -> tuple:
-            order = self._fit(problem, previous, target.skill, challenge)
-            if self.ideas.easy_wins_first:
-                # After items 0 to 3 (taught, the 24-hour rule, unseen first and
-                # SUCCESS_FLOOR), before the rest.
-                win = _easy_win(self.state, problem, self.first_tries, self.now)
-                order = (*order[:4], -win, *order[4:])
-            return order
-
         # min() keeps the first of equal problems, so course order breaks ties.
-        return min(candidates, key=fit)
+        return min(
+            candidates, key=lambda problem: self._fit(problem, previous, target.skill, challenge)
+        )
 
     def _fit(
         self, problem: Problem, previous: Problem, target_skill: str, challenge: Challenge
