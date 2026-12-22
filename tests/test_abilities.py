@@ -48,6 +48,11 @@ def test_a_misspelled_field_stops_with_a_plain_message(tmp_path) -> None:
         load_abilities(path)
 
 
+def test_a_missing_file_stops_with_a_plain_message(tmp_path) -> None:
+    with pytest.raises(ValueError, match="no-such-abilities.json could not be read"):
+        load_abilities(tmp_path / "no-such-abilities.json")
+
+
 def test_every_physics_step_names_an_ability_on_the_list() -> None:
     from plain_course import REAL_COURSE
 
@@ -86,12 +91,12 @@ def test_a_broken_abilities_file_is_a_complaint_not_a_crash(monkeypatch) -> None
 
 
 def test_an_empty_ability_from_the_writer_means_none() -> None:
-    from plain_course import REAL_COURSE
+    from plain_course import COURSE
 
     from practice_engine.generate import problem_from_reply, problem_to_reply
     from practice_engine.models import load_course
 
-    reply = problem_to_reply(load_course(REAL_COURSE).problems[0])
+    reply = problem_to_reply(load_course(COURSE).problems[0])
     reply["steps"][0]["ability"] = ""
 
     assert problem_from_reply(reply, "x").steps[0].ability is None

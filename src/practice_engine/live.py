@@ -84,19 +84,53 @@ def load_generated(
     problems written before 2026-12-21, which name no ability, keep working; an
     ability no longer on the list is left off, with a plain line, never a reason to
     skip the problem (decided 2026-12-21)."""
+    try:
+        items = read_generated(path)
+    except ValueError as error:
+        return [], [f"{error}; no written problems loaded."]
+    return check_generated(course, items, folder)
+
+
+def read_generated(path: str | Path) -> list:
+    """What is saved at `path`, not checked yet. A missing file means none yet. Stops
+    with a plain ValueError if the file is not a whole JSON list (half-written, say)."""
     path = Path(path)
     if not path.is_file():
-        return [], []
+        return []
     try:
         items = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
-        return [], [f"{path.name} could not be read ({error.msg}); no written problems loaded."]
+        raise ValueError(f"{path.name} could not be read ({error.msg})") from None
+    except UnicodeDecodeError:
+        raise ValueError(f"{path.name} could not be read (it is not text)") from None
+    except RecursionError:
+        raise ValueError(f"{path.name} could not be read (lists inside lists, too deep)") from None
+    if not isinstance(items, list):
+        raise ValueError(f"{path.name} could not be read (it is not a list of problems)")
+    return items
+
+
+def check_generated(
+    course: Course,
+    items: list,
+    folder: str | Path | None = None,
+    checked: dict[str, list[str]] | None = None,
+) -> tuple[list[Problem], list[str]]:
+    """The sound problems among `items`, and one plain line per problem skipped (see
+    load_generated). `course` holds its own problems only.
+
+    Checking a template problem is slow, since every variant is checked. A caller that
+    looks at the same file again and again keeps `checked`, an empty dict at first, and
+    gives it each time: the faults found in each item, so only new or changed items are
+    checked again. It is for one course as it is; start a new one if the course changes."""
+    checked = {} if checked is None else checked
     kept: list[Problem] = []
     skipped: list[str] = []
     taken = {problem.id for problem in course.problems}
-    for item in items if isinstance(items, list) else []:
+    for item in items:
         try:
             problem = Problem.model_validate(item)
+            key = json.dumps(item, sort_keys=True)
         except ValueError:
             skipped.append(f"A saved problem does not have the problem's shape: {str(item)[:80]}")
             continue
@@ -108,10 +142,13 @@ def load_generated(
         if lesson is None:
             skipped.append(f"Saved problem '{problem.id}' fits no lesson of the course.")
             continue
-        others = course.model_copy(update={"problems": course.problems + kept})
         picture = picture_of(course, problem.picture)
-        faults = lesson_faults(others, lesson, problem) + rule_faults(problem, picture)
-        faults += quote_faults(problem, source_of(course, problem.source))
+        if key not in checked:
+            checked[key] = _faults_alone(course, lesson, problem)
+        faults = list(checked[key])
+        # These two depend on more than the problem, so they are looked at every time.
+        if any(_same_title(problem, other) for other in kept):
+            faults.append(f"problem: another saved problem is called '{problem.title}'.")
         if folder is not None and picture is not None and not picture_saved(folder, picture):
             faults.append(MISSING_PICTURE)
         if faults:
@@ -120,6 +157,24 @@ def load_generated(
         kept.append(problem)
         taken.add(problem.id)
     return kept, skipped
+
+
+def _faults_alone(course: Course, lesson: Lesson, problem: Problem) -> list[str]:
+    """What is wrong with a saved problem next to the course's own problems. A problem
+    so odd that a check itself fails has that as its fault, so one saved problem never
+    stops the others, a request or the server's start."""
+    try:
+        return (
+            lesson_faults(course, lesson, problem)
+            + rule_faults(problem, picture_of(course, problem.picture))
+            + quote_faults(problem, source_of(course, problem.source))
+        )
+    except Exception as error:  # noqa: BLE001 - anything can be in a saved file
+        return [f"problem: it could not be checked ({type(error).__name__}: {error})."]
+
+
+def _same_title(one: Problem, other: Problem) -> bool:
+    return one.title.strip().casefold() == other.title.strip().casefold()
 
 
 def _drop_old_abilities(problem: Problem) -> list[str]:
@@ -289,6 +344,7 @@ class LiveWriter:
         except ValueError as error:
             with self._lock:
                 self._stopped_because = f"The list of abilities could not be read: {error}"
+                self._busy.discard((lesson.id, skill))
             return
         try:
             course = self.course

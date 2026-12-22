@@ -10,7 +10,8 @@ Helpers:
 - load_abilities(path): read the list. A file that is not valid JSON, or has a
   missing, misspelled or wrongly typed field, stops here with a plain message.
 - check_abilities(abilities): plain-English complaints about the list; empty if sound.
-- ability_ids(): the ids on the shared list, read once.
+- shared_abilities(): the shared list, read once and used by everyone who needs it.
+- ability_ids(): the ids on the shared list.
 
 Nothing here knows about any subject, and nothing here touches the web server or
 stored data.
@@ -56,6 +57,8 @@ def load_abilities(path: str | Path = ABILITIES_FILE) -> list[Ability]:
     path = Path(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except OSError as error:  # like a missing file
+        raise ValueError(f"{path.name} could not be read: {error.strerror}.") from None
     except json.JSONDecodeError as error:
         raise ValueError(
             f"{path.name} is not valid JSON: {error.msg} at line {error.lineno}."
@@ -95,6 +98,13 @@ def check_abilities(abilities: list[Ability]) -> list[str]:
 
 
 @functools.cache
+def shared_abilities() -> tuple[Ability, ...]:
+    """The shared list, read once, so the page, the course checker and the writer AI
+    never use different ones. A list that can't be read is a ValueError, and is tried
+    again the next time someone asks."""
+    return tuple(load_abilities())
+
+
 def ability_ids() -> frozenset[str]:
-    """The ids on the shared list (read once)."""
-    return frozenset(ability.id for ability in load_abilities())
+    """The ids on the shared list."""
+    return frozenset(ability.id for ability in shared_abilities())

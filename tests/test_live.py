@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 from ai_fakes import real_course, real_problem, right_answers, work_lesson
 from fastapi.testclient import TestClient
-from plain_course import REAL_COURSE
+from plain_course import COURSE
+from test_api import no_others
 
 from practice_engine import live as live_module
 from practice_engine.ai import AIUnavailable, BudgetExceeded, FakeAI
@@ -85,11 +86,12 @@ def app_client(tmp_path: Path, ai=None) -> TestClient:
     """The web app; with `ai`, it writes problems ahead, each job run right away."""
     return TestClient(
         create_app(
-            REAL_COURSE,
+            COURSE,
             tmp_path / "practice.db",
             clock=Clock(),
             ai=ai,
             generated_path=tmp_path / "generated" / "problems.json",
+            data_folder=no_others(tmp_path),
             live_options={"run": lambda job: job(), "fresh_enough": 100},
         )
     )
@@ -226,6 +228,7 @@ def test_a_broken_list_of_abilities_stops_writing_before_any_ai_call(tmp_path, m
 
     status = live.status()
     assert status["on"] is False and "abilities" in status["stopped_because"]
+    assert status["writing_now"] == 0
     assert ai.calls == []
 
 
@@ -313,6 +316,17 @@ def test_a_saved_ability_no_longer_on_the_list_is_left_off(tmp_path) -> None:
     ]
 
 
+@pytest.mark.parametrize("broken", [b"[{ not json", b"\xff\xfe not text", b'{"not": "a list"}'])
+def test_a_saved_file_that_cannot_be_read_is_one_line_not_a_crash(tmp_path, broken) -> None:
+    path = tmp_path / "problems.json"
+    path.write_bytes(broken)
+
+    loaded, skipped = load_generated(real_course(), path)
+
+    assert loaded == []
+    assert len(skipped) == 1 and "problems.json could not be read" in skipped[0]
+
+
 def test_a_missing_saved_file_is_no_problems(tmp_path) -> None:
     assert load_generated(real_course(), tmp_path / "none.json") == ([], [])
 
@@ -348,10 +362,11 @@ def test_a_problem_written_ahead_survives_a_restart(tmp_path) -> None:
 
     again = TestClient(
         create_app(
-            REAL_COURSE,
+            COURSE,
             tmp_path / "practice.db",
             clock=Clock(),
             generated_path=tmp_path / "generated" / "problems.json",
+            data_folder=no_others(tmp_path),
         )
     )
 
@@ -509,6 +524,7 @@ def test_a_lesson_with_nothing_left_starts_writing_and_says_so(tmp_path) -> None
             clock=Clock(),
             ai=scripted(),
             generated_path=tmp_path / "generated" / "problems.json",
+            data_folder=no_others(tmp_path),
             live_options={"run": lambda job: job(), "fresh_enough": 2},
         )
     )
@@ -546,6 +562,7 @@ def test_a_reported_problem_does_not_count_as_fresh(tmp_path) -> None:
                 clock=Clock(),
                 ai=scripted(),
                 generated_path=tmp_path / "generated" / "problems.json",
+                data_folder=no_others(tmp_path),
                 live_options={"run": lambda job: job(), "fresh_enough": fresh_enough},
             )
         )

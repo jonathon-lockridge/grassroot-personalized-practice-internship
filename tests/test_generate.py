@@ -422,7 +422,7 @@ def test_the_list_of_abilities_is_read_once(monkeypatch) -> None:
         return load_abilities()
 
     prompts.abilities_text.cache_clear()
-    monkeypatch.setattr(prompts, "load_abilities", counted)
+    monkeypatch.setattr(prompts, "shared_abilities", counted)
     try:
         assert prompts.abilities_text() == prompts.abilities_text()
         assert len(reads) == 1
