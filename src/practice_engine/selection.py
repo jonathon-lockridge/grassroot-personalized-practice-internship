@@ -247,6 +247,11 @@ WATCH_LATER_HOURS = 12
 # When practicing one lesson, after this many problems in a row only on the lesson, the
 # next is a review from outside it, if one is due: about 1 in 4 (decided 2026-11-26).
 LESSON_RUN = 3
+# For the trial idea easy_wins_first (T13), set before it was tried: this many first
+# tries wrong in a row ...
+MISS_RUN = 3
+# ... make the next problem one likely to give a right answer in this many steps.
+QUICK_WIN_STEPS = 3
 
 # The rule that made a pick, one short fixed word each (see the list at the top).
 # `Literal` means a Pick may hold only one of these words; any other is refused.
@@ -321,7 +326,7 @@ def next_problems(
     history, skill_of_step = _own_history(course, state, history, now)
     focus = focus or None  # an empty set means no lesson: the whole course
     if not history:
-        return _starting_check(course, state, count, focus, held, ideas)
+        return _starting_check(course, state, count, focus, held)
 
     selector = _Selector(course, state, history, now, skill_of_step, focus, held, ideas)
     return _fill_batch(selector, count)
@@ -523,7 +528,7 @@ def next_problem(
         # A lesson of only general skills keeps them; otherwise they go.
         focus = set(focus) - _general(course) or set(focus)
     if not history:
-        picks = _starting_check(course, state, 1, focus, held, ideas)
+        picks = _starting_check(course, state, 1, focus, held)
         return picks[0] if picks else None
     selector = _Selector(course, state, history, now, skill_of_step, focus, held, ideas)
     if taught is not None:
@@ -597,7 +602,6 @@ def _starting_check(
     count: int,
     focus: set[str] | None = None,
     held: Set[str] = frozenset(),
-    ideas: EngineIdeas = LIVE_IDEAS,
 ) -> list[Pick]:
     """Rule 1: a short set for a new student, covering as many skills as it can.
 
@@ -631,8 +635,6 @@ def _starting_check(
             # Python compares these tuples item by item, so the first item matters most.
             # A minus sign turns "smaller is better" into "bigger is better".
             score = (len(new_skills & starting_skills), -problem.difficulty, len(new_skills))
-            if ideas.easy_wins_first:
-                score = (_easy_win(state, problem, 0), *score)
             if new_skills and (best is None or score > best_score):
                 best, best_score = problem, score
         if best is None:
@@ -659,14 +661,31 @@ def _starting_check(
     return picks
 
 
-# Trial idea easy_wins_first (T13): its code goes here.
-def _easy_win(state: MasteryState, problem: Problem, answered: int) -> float:
-    """How much of an easy, quick win `problem` would be now; the most wins, so give 0
-    for every problem when the student needs no easy win. `answered` is how many first
-    tries the student has made. The starting check compares by this before anything
-    else; later picks compare by it right after the 24-hour rule (see
-    _Selector.best_problem). Not written yet: 0 for every problem."""
-    return 0.0
+# Trial idea easy_wins_first (T13), off unless engine_ideas.py turns it on.
+def _easy_win(
+    state: MasteryState, problem: Problem, first_tries: list[StepAnswer], now: datetime
+) -> float:
+    """After a run of misses, how likely `problem` is to give a right answer soon; the
+    most wins. `first_tries` is the student's first tries, oldest first.
+
+    A run is the latest MISS_RUN first tries all wrong, in one sitting (less than
+    WATCH_LATER_HOURS ago). Then this is the chance of at least one right answer in the
+    problem's first QUICK_WIN_STEPS steps, rounded to 0.1 so that a tiny difference never
+    outweighs the usual rules. Without a run it is 0 for every problem, which changes
+    nothing, so it ends with the next right answer. It only chooses between problems for
+    a skill the rules already picked, so the reason the student reads stays true.
+    """
+    run = first_tries[-MISS_RUN:]
+    if len(run) < MISS_RUN or any(answer.correct for answer in run):
+        return 0.0
+    # Compared in UTC so a clock change does not shift the hours.
+    began = run[0].answered_at.astimezone(UTC)
+    if now.astimezone(UTC) - began >= timedelta(hours=WATCH_LATER_HOURS):
+        return 0.0
+    all_wrong = 1.0
+    for step in problem.steps[:QUICK_WIN_STEPS]:
+        all_wrong *= 1 - chance_correct(state, step)
+    return round(1 - all_wrong, 1)
 
 
 def ready_number(
@@ -1195,7 +1214,7 @@ class _Selector:
             order = self._fit(problem, previous, target.skill, challenge)
             if self.ideas.easy_wins_first:
                 # After items 0 and 1 (taught, and the 24-hour rule), before the rest.
-                win = _easy_win(self.state, problem, len(self.first_tries))
+                win = _easy_win(self.state, problem, self.first_tries, self.now)
                 order = (*order[:2], -win, *order[2:])
             return order
 
