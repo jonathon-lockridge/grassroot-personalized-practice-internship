@@ -1105,10 +1105,16 @@ function answerInput(step) {
         inputmode: "decimal",
         name: "number",
         "aria-labelledby": `prompt-${step.position}`,
+        "aria-describedby": `number-note-${step.position}`,
         placeholder: "a number",
         autocomplete: "off",
       }),
-      el("span", { class: "small muted", text: "Just the number, no units." }),
+      // How to round, only where the answer need not match exactly (checking.py says).
+      el("span", {
+        class: "small muted",
+        id: `number-note-${step.position}`,
+        text: ["Just the number, no units.", step.rounding].filter(Boolean).join(" "),
+      }),
     );
   }
   // An order step: move items up and down until they are in order.
@@ -1331,7 +1337,7 @@ async function onCheck(event, step) {
   }
   if (!result.readable) {
     const messages = {
-      number: "That could not be read as a number. Type just the number, like 5.48 or -240.",
+      number: "That could not be read as a number. Type just the number, like 5.48, -240 or 15/2.",
       expression: `That formula could not be read. ${result.why || "Check the brackets and symbols."}`,
     };
     const message = messages[step.kind] || "That answer did not match this step. Pick from the choices shown.";

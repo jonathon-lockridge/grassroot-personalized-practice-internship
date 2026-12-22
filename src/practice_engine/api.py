@@ -84,7 +84,7 @@ from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from practice_engine import __version__
 from practice_engine.abilities import shared_abilities
 from practice_engine.ai import AIClient, AIConfigError, client_from_env, read_env_file
-from practice_engine.checking import can_read, check_answer, why_unreadable
+from practice_engine.checking import can_read, check_answer, rounding_note, why_unreadable
 from practice_engine.courses import DATA, load_every_course
 from practice_engine.formulas import pretty, show_number, to_latex
 from practice_engine.generate import picture_saved
@@ -437,6 +437,8 @@ def create_app(
                 sent["items"] = _shuffled(step.answer)
             if step.kind == "expression":
                 sent["symbols"] = step.symbols
+            if step.kind == "number":
+                sent["rounding"] = rounding_note(step, problem.prompt)
             steps.append(sent)
         graph = None
         if problem.graph is not None:

@@ -54,7 +54,7 @@ from practice_engine.agent_page import (
     words_before_answering,
 )
 from practice_engine.ai import AIClient, Image
-from practice_engine.checking import can_read
+from practice_engine.checking import can_read, read_number
 from practice_engine.formulas import equivalent
 from practice_engine.generation_checks import _plain, _quoted_in
 from practice_engine.models import Course, Problem, Step, fill_problem
@@ -79,7 +79,7 @@ _SAME_ANSWER = "That is your first answer. Change it, then check again."  # page
 _TELLING_WORDS = 2
 _WORD = re.compile(r"[a-z]{4,}")
 _READ_AGAIN = {
-    "number": "That could not be read as a number. Type just the number, like 5.48 or -240.",
+    "number": "That could not be read as a number. Type just the number, like 5.48, -240 or 15/2.",
     "expression": "That formula could not be read. {why}",
 }
 
@@ -592,9 +592,9 @@ def _alike(step: Step, first: str | list[str], second: str | list[str]) -> bool:
     if step.kind == "expression":
         return equivalent(str(first), str(second), step.symbols or [])
     if step.kind == "number":
-        one, two = (
-            float(_text(g).replace(",", "").replace("\u2212", "-")) for g in (first, second)
-        )
+        one, two = read_number(first), read_number(second)
+        if one is None or two is None:
+            return False
         return abs(one - two) <= _SAME_NUMBER * max(abs(one), abs(two))
     return _text(first).strip().casefold() == _text(second).strip().casefold()
 

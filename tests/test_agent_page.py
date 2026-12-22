@@ -56,6 +56,7 @@ VIEW = {
             "kind": "number",
             "hint": "HINT-2",
             "skill_name": "SKILL-2",
+            "rounding": "ROUNDING-2",
         },
         {
             "position": 3,
@@ -93,6 +94,15 @@ def test_finished_steps_show_their_answer_and_reason_like_the_page() -> None:
     assert "Right first try" in page and "Answer: green" in page and "Why: WHY-1" in page
     assert "Answer shown" in page and "Answer: 42" in page and "WHY-2" in page
     assert "QUESTION-3" in page and "QUESTION-4" not in page and "HINT" not in page
+
+
+def test_how_to_round_shows_beside_the_number_box_and_only_there() -> None:
+    page = page_text(VIEW, 1, FINISHED[:1])
+    assert "[type a number] Just the number, no units. ROUNDING-2" in page
+    assert "ROUNDING-2" not in page_text(VIEW, 0, [])
+    exact = VIEW | {"steps": [s | {"rounding": None} for s in VIEW["steps"]]}
+    assert page_text(exact, 1, FINISHED[:1]).endswith("(a button)")
+    assert "None" not in page_text(exact, 1, FINISHED[:1])
 
 
 def test_only_a_miss_brings_the_feedback_and_this_steps_hint() -> None:

@@ -228,6 +228,26 @@ def test_a_number_within_the_tolerance_is_right_and_commas_are_read(client: Test
     assert answer(client, "30", step=2)["correct"] is True
 
 
+def test_a_fraction_is_read_and_saved_like_any_number(client: TestClient) -> None:
+    result = answer(client, "11/2", step=3)  # 5.5, where 5.48 within 0.05 is right
+
+    assert result["readable"] is True and result["correct"] is True
+
+
+def test_only_a_number_that_need_not_match_exactly_comes_with_a_rounding_note(
+    client: TestClient,
+) -> None:
+    steps = client.get("/api/problems/push_cart").json()["steps"]
+    notes = [step.get("rounding", "not sent") for step in steps[:3]]
+
+    assert notes[0] == "not sent"  # a choice
+    assert notes[1] is None  # 30, which must match
+    assert "3 significant figures" in notes[2]  # 5.48 within 0.05
+    # Read out with the number box, not only shown beside it.
+    page = client.get("/page/page.js").text
+    assert "step.rounding" in page and '"aria-describedby": `number-note-' in page
+
+
 def test_unreadable_text_asks_to_retype_and_saves_nothing(client: TestClient) -> None:
     result = answer(client, "five m/s", step=3)
 

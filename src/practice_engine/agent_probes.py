@@ -3,10 +3,11 @@ with no AI call and no opinion (T7k).
 
 Three looks:
 
-- typing_trouble: types each right answer the ways students type it (2 figures, with
-  commas, a formula with the times signs left out) through the real answer checker. A
-  right answer marked wrong is unfair; one asked for again is only friction. A unit is
-  not tried: the page says "no units", and it always asks again.
+- typing_trouble: types each right answer the ways students type it (rounded as the
+  page says, or to 2 figures where the page says nothing, with commas, a formula with
+  the times signs left out) through the real answer checker. A right answer marked wrong
+  is unfair; one asked for again is only friction. A unit is not tried: the page says
+  "no units", and it always asks again.
 - clue_pickers: a student who knows nothing and picks the longest option, or the one
   that shares most words with the hint. Far above chance, over many steps, means the
   options or hints give answers away. One step on its own says nothing.
@@ -22,12 +23,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
-from practice_engine.checking import can_read, check_answer
+from practice_engine.checking import (
+    SAYS_ROUNDING,
+    can_read,
+    check_answer,
+    figures_to_keep,
+    rounded,
+)
 from practice_engine.formulas import FormulaError, pretty, to_latex
 from practice_engine.models import TEMPLATE_VARIANTS, Problem, Step, fill_problem, is_template
 
-# A question that says how to round, so another rounding is not "sensible".
-_SAYS_ROUNDING = re.compile(r"significant|decimal|nearest|figures|\bround", re.IGNORECASE)
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
 _WORD = re.compile(r"[a-z]{4,}")  # short words ("the", "and") are no clue
 _STEP_NAMED = re.compile(r"\bsteps?\s+(\d+)", re.IGNORECASE)
@@ -46,14 +51,6 @@ class Trouble:
     of: int  # how many versions were tried
 
 
-def rounded(value: float, figures: int) -> str:
-    """The number to so many significant figures, written out (1200, never 1.2e+03)."""
-    if value == 0:
-        return "0"
-    places = figures - 1 - math.floor(math.log10(abs(value)))
-    return f"{round(value, places):.{max(places, 0)}f}"
-
-
 def typed_forms(step: Step, problem_prompt: str) -> list[tuple[str, str]]:
     """The right answer to a number or formula step, typed the ways a student would:
     (what it is called, what is typed). None for the kinds that are clicked."""
@@ -64,10 +61,12 @@ def typed_forms(step: Step, problem_prompt: str) -> list[tuple[str, str]]:
     value = step.answer
     plain = rounded(value, 5)
     plain = plain.rstrip("0").rstrip(".") if "." in plain else plain
-    forms = [("3 figures", rounded(value, 3))]
     text = f"{problem_prompt} {step.prompt}"
+    asked_for = figures_to_keep(step, problem_prompt)  # what the page says, if it does
+    figures = asked_for or 3
+    forms = [(f"{figures} figures", rounded(value, figures))]
     fewest = min((_figures(n) for n in _NUMBER.findall(text)), default=3)
-    if fewest <= 2 and not _SAYS_ROUNDING.search(text):
+    if fewest <= 2 and asked_for is None and not SAYS_ROUNDING.search(text):
         # Science class teaches: as many figures as the least exact number given.
         forms.append(("2 figures", rounded(value, 2)))
     if abs(value) >= 1000:
@@ -75,7 +74,7 @@ def typed_forms(step: Step, problem_prompt: str) -> list[tuple[str, str]]:
         forms.append(("with commas", f"{int(whole):,}" + (f".{rest}" if rest else "")))
     if abs(value) >= 1000 or 0 < abs(value) < 0.01:
         power = math.floor(math.log10(abs(value)))
-        forms.append(("as a power of ten", f"{rounded(value / 10**power, 3)} x 10^{power}"))
+        forms.append(("as a power of ten", f"{rounded(value / 10**power, figures)} x 10^{power}"))
     if value < 0:
         forms.append(("with the long minus sign", plain.replace("-", "\u2212")))
     if value != int(value):
