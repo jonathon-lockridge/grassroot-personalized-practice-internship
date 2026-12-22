@@ -43,8 +43,9 @@ ROLES = (
     "excerpt",
     "picture_plan",  # does a picture help this lesson, and what to search for
     "picture_look",  # sees one picture: does it fit, and what does it show
+    "student",  # plays a student in the agent test runs (T7k)
 )
-CHECK_ROLES = ("solve", "review")
+CHECK_ROLES = ("solve", "review", "student")
 # Seconds to wait before each retry when the service is down or overloaded.
 # Real runs on 2026-12-16 lost three runs to outages of a few seconds, so the waits
 # are longer than they were (2, 4, 8).
