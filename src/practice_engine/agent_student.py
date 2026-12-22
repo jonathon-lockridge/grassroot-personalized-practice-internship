@@ -116,6 +116,7 @@ class StepWalk(BaseModel):
     feedback: str = ""  # what the page said about the planted mistake
     careful: list[Try] = []  # the first tries of up to three careful students
     slipped: int = 0  # fresh careful students who gave nothing the page could take
+    empty: int = 0  # ...of whom this many typed nothing at all, twice
     same_wrong: bool = False  # all three gave the same wrong answer
     careful_second: Try | None = None
     unreadable: list[str] = []  # answers the page asked for again
@@ -168,10 +169,12 @@ def verdicts(step: StepWalk) -> list[str]:
 
     - unfair_or_wrong_key: three careful students gave the same "wrong" answer.
     - unclear: careful students missed it at least twice, with different answers.
-    - stuck_typing: nothing a careful student typed could be read.
-    - no_answer: a careful student left the box empty, twice: the page may not say
-      enough to answer.
-    - hint_worked, hint_not_needed, hint_no_help: the planted mistake after the hint.
+    - stuck_typing: nothing the first careful student typed could be read, or nothing
+      that either fresh one typed after it.
+    - no_answer: the first careful student left the box empty, twice, or a fresh one did
+      and at least two of the three had no right answer: the page may not say enough.
+    - hint_worked, hint_not_needed, hint_no_help: the planted mistake after the hint. Not
+      said of a step that at least two of three careful students did not get.
     - knew_it_anyway: the right second try quoted nothing on the page, so it says
       nothing about the hint.
     - right_for_the_wrong_reason: the planted mistake led to the right answer.
@@ -184,19 +187,22 @@ def verdicts(step: StepWalk) -> list[str]:
     """
     found = []
     missed = sum(not t.correct for t in step.careful)
-    suspect = len(step.careful) + step.slipped > FRESH_TRIES and missed >= 2
-    if step.stuck:
+    mistyped = step.stuck or step.slipped - step.empty >= FRESH_TRIES
+    # At least two of three had no right answer. One typing slip says nothing, and a hint
+    # can't be judged on a step that may itself be wrong.
+    tried = len(step.careful) + step.slipped > FRESH_TRIES
+    suspect = tried and (missed + step.empty >= 2 or mistyped)
+    if mistyped:
         found.append("stuck_typing")
-    if step.blank:
+    if step.blank or (suspect and step.empty):
         found.append("no_answer")
-    if suspect:
+    if suspect and missed >= 2:
         found.append("unfair_or_wrong_key" if step.same_wrong else "unclear")
     if step.planted is not None and step.planted.correct:
         found.append("right_for_the_wrong_reason")
-    if step.second is not None:
+    if step.second is not None and not suspect:
         if not step.second.correct:
-            if not suspect:  # a hint can't be judged on a step that may itself be wrong
-                found.append("hint_no_help")
+            found.append("hint_no_help")
         elif not step.quote_ok:
             found.append("knew_it_anyway")
         elif step.twin is not None:
@@ -285,7 +291,12 @@ def _server(course: Course, problem: Problem, folder: Path | None) -> Iterator[A
 
 
 class _Stuck(Exception):
-    """No answer the page could take, twice: it could not be read, or nothing was typed."""
+    """No answer the page could take, twice: it could not be read, or nothing was typed
+    (`empty`)."""
+
+    def __init__(self, message: str, empty: bool = False) -> None:
+        super().__init__(message)
+        self.empty = empty
 
 
 class _Walker:
@@ -357,8 +368,9 @@ class _Walker:
             for number in range(2, 2 + FRESH_TRIES):
                 try:
                     again, marked = self._answer(f"careful-{number}", index, page)
-                except _Stuck:
+                except _Stuck as stuck:
                     step.slipped += 1  # one fresh student's slip does not end the walk
+                    step.empty += stuck.empty
                     continue
                 self._note(step.careful, again, marked)
             answers = [t.given for t in step.careful if not t.correct]
@@ -556,7 +568,8 @@ class _Walker:
             said = str(reply.get("confusion") or "").strip()
             raise _Stuck(
                 f"step {step.step}: the student left the answer empty, twice"
-                + (f', and said: "{said}"' if said else ".")
+                + (f', and said: "{said}"' if said else "."),
+                empty=True,
             )
         step.stuck = step.stuck or first
         raise _Stuck(

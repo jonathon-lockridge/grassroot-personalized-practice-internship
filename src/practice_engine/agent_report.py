@@ -422,9 +422,13 @@ def _evidence(step: StepWalk, verdict: str) -> str:
         return f"{where}: typed {', '.join(filter(None, step.unreadable))}; none could be read."
     if verdict == "no_answer":
         said = "; ".join(f'"{c.words}" ({c.why})' for c in step.confusions)
-        return f"{where}: left the answer empty, twice." + (
-            f" Unclear to it: {said}" if said else ""
-        )
+        left = "left the answer empty, twice."
+        if not step.blank:
+            gave = ", ".join(f"'{_text(t.given)}'" for t in step.careful)
+            left = (
+                f"careful students answered {gave}; {step.empty} of {FRESH_TRIES} fresh ones {left}"
+            )
+        return f"{where}: {left}" + (f" Unclear to it: {said}" if said else "")
     if verdict == "confusing_words":
         said = "; ".join(f'"{c.words}" ({c.why})' for c in step.confusions)
         return f"{where}: {said}"

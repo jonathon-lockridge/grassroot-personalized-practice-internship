@@ -121,8 +121,10 @@ def mistakes_schema() -> dict:
 
 def clues_schema() -> dict:
     """The guesses from the options alone: each step's number, a letter, and why.
-    The reason comes after the letter, so asking for it does not change the pick. It is
-    evidence for a person to read; no rule depends on it."""
+    The reason is evidence for a person to read; no rule depends on it. It comes after the
+    letter, but the guesser is told beforehand that it must give one, and whether that
+    changes its picks has not been measured. So compare runs made with the same wording
+    only (review, 2026-12-22)."""
     text = {"type": "string"}
     entry = _strict({"step": {"type": "integer"}, "answer": text, "why": text})
     return _strict({"answers": {"type": "array", "items": entry}})

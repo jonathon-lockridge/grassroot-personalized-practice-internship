@@ -470,6 +470,12 @@ def test_an_empty_answer_is_read_by_hand_with_what_was_unclear() -> None:
     assert "left the answer empty, twice" in text and "No speed is given." in text
 
 
+def test_an_empty_answer_of_a_fresh_student_says_what_the_first_one_gave() -> None:
+    left = step(careful=[{"given": "99", "correct": False}], slipped=2, empty=2)
+    text = part_of(report_on(result(walks=[a_walk("cart", left)])), "Check these by hand first")
+    assert "answered '99'" in text and "2 of 2 fresh ones left the answer empty, twice" in text
+
+
 def test_a_sound_problem_that_was_blamed_shows_what_for() -> None:
     row = {"problem": "p", "spoiled": "nothing", "looked_for": "no fault", "found": False}
     row |= {"said": ["hint_gives_away (step 1)"], "evidence": ["step 1 (Which?): the hint"]}
