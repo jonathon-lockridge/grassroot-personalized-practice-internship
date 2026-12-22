@@ -389,19 +389,16 @@ def giveaway_faults(problem: Problem) -> list[str]:
     return faults
 
 
-def hint_word_faults(problem: Problem) -> list[str]:
-    """Hints that point at the right options by their words: in at least HINT_WORD_STEPS
-    choice steps, the hint uses a telling word that the right option has and no wrong
-    one does. A student can then match words instead of thinking (agent test run,
-    2026-12-22: the option sharing most words with the hint was right almost twice as
-    often as luck). A word the question already used counts for nothing, nor does a
-    step whose hint also has a word of one wrong option alone. Checked on the first
-    variant. For newly written problems only, like ability_faults."""
+def hint_pointers(problem: Problem) -> dict[int, list[str]]:
+    """The choice steps whose hint points at the right option by its words, each with
+    those words: telling words that the right option has and no wrong one does. A word
+    the question already used counts for nothing, nor does a step whose hint also has a
+    word of one wrong option alone. Checked on the first variant."""
     try:
         filled = fill_problem(problem, 1) if is_template(problem) else problem
     except FormulaError:
-        return []  # the hint check reports a problem that cannot be filled in
-    found: dict[int, list[str]] = {}  # step position -> the words that point
+        return {}  # the hint check reports a problem that cannot be filled in
+    found: dict[int, list[str]] = {}
     for position, step in enumerate(filled.steps, start=1):
         if step.kind != "choice" or not isinstance(step.answer, str):
             continue
@@ -414,14 +411,23 @@ def hint_word_faults(problem: Problem) -> list[str]:
         }
         if [option for option, words in alone.items() if words] == [step.answer]:
             found[position] = sorted(alone[step.answer])
+    return found
+
+
+def hint_word_faults(problem: Problem) -> list[str]:
+    """Hints that point at the right options by their words (hint_pointers) in at least
+    HINT_WORD_STEPS steps. A student can then match words instead of thinking (agent
+    test run, 2026-12-22: the option sharing most words with the hint was right almost
+    twice as often as luck). For newly written problems only, like ability_faults."""
+    found = hint_pointers(problem)
     if len(found) < HINT_WORD_STEPS:
         return []
     *first, last = map(str, found)
     listed = "; ".join(f"step {n}: {', '.join(words)}" for n, words in found.items())
     return [
         f"problem: in steps {', '.join(first)} and {last} the hint names a word only the right "
-        f"option has ({listed}), so a student can match words instead of thinking. Say it "
-        "another way, or point to what to look at."
+        f"option has ({listed}), so a student can match words instead of thinking. Do not "
+        "swap in another word for the same idea: point to what to look at or what to ask."
     ]
 
 

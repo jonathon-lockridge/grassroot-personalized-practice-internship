@@ -26,8 +26,8 @@ from practice_engine.generate import (
     taught_skills,
     write_problem,
 )
-from practice_engine.generation_checks import hint_word_faults
-from practice_engine.models import fill_problem, validate_course
+from practice_engine.generation_checks import hint_pointers, hint_word_faults
+from practice_engine.models import fill_problem, is_template, validate_course
 from practice_engine.prompts import RUBRIC, ideas_schema, writer_schema
 
 LESSON_SKILLS = {"work_constant_force", "work_variable_force", "work_energy_theorem"}
@@ -249,6 +249,8 @@ def written_number_step(question: str, answer: str, tolerance: float | None):
     [
         ("In which year did the war begin?", None, True),  # caught even if the writer forgets
         ("In what year did the war begin?", 30, True),
+        ("Give the year the war began.", None, True),
+        ("How many people voted in the year 1790?", None, False),
         ("How many seats does the assembly have?", 0, True),  # the writer says it is exact
         ("How many years did it stand?", None, False),
         ("How far does the cart roll, in m?", None, False),
@@ -460,6 +462,29 @@ def test_the_example_shown_does_not_break_the_hint_rule_when_another_can_serve()
     assert _example(course, work_lesson()) is sound
     course.problems = [leaky]
     assert _example(course, work_lesson()) is leaky  # better than no example
+
+
+def test_no_lesson_is_shown_an_example_with_a_pointing_hint_when_an_equal_one_has_none() -> None:
+    # Found in review (2026-12-22): push_cart, with one such hint, was the example for
+    # almost every physics lesson, though changing_force has as many kinds of step.
+    course = real_course()
+    for lesson in [lesson for unit in course.units for lesson in unit.lessons]:
+        example = _example(course, lesson)
+        assert hint_pointers(example) == {} and is_template(example)
+        assert len({step.kind for step in example.steps}) == 3
+
+
+def test_the_only_template_is_shown_even_if_its_hints_point() -> None:
+    # Rule 8 asks for templates, so the writer must see one where there is one.
+    course = real_course()
+    only = real_problem("drag_crate")
+    for step in only.steps:
+        if step.kind == "choice":
+            step.hint = f"Think of this: {step.answer}"
+    course.problems = [only, real_problem("energy_curve")]
+    assert len(hint_pointers(only)) >= 2 and is_template(only)
+
+    assert _example(course, work_lesson()) is only
 
 
 def test_the_example_is_for_the_format_and_the_house_rules_win() -> None:
@@ -684,5 +709,18 @@ def test_the_options_alone_may_not_show_which_is_right() -> None:
     rule = rules.split("7. ")[1].split("8. A number")[0]
     assert "true or sensible" in rule and "the options without the question" in rule
     assert "in all four ways" in rule  # an answer made of two parts
+    # A misconception is untrue to anyone who knows the subject, so the rule says who looks.
+    assert "has not learned" in rule and "plainly untrue" not in rule
     last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
     assert "Cover the question" in last_check and "Cover the options" in last_check
+
+
+def test_the_question_alone_may_not_rule_out_the_wrong_options() -> None:
+    # Found in review (2026-12-22): asking for statements that are true of something else
+    # invites options a student drops by topic, unless each still answers the question.
+    rules = " ".join(prompts.HOUSE_RULES.split())
+    rule = rules.split("7. ")[1].split("8. A number")[0]
+    assert "Every option answers the question asked" in rule and "off the topic" in rule
+    assert "a wrong answer to this question" in rule
+    last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
+    assert "Put the question back" in last_check

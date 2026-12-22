@@ -29,6 +29,7 @@ from practice_engine.generation_checks import (
     SOLVE_VARIANTS,
     ability_faults,
     giveaway_faults,
+    hint_pointers,
     hint_word_faults,
     resolve_faults,
     review_faults,
@@ -586,6 +587,17 @@ def test_hints_that_use_words_only_the_right_options_have_are_a_fault() -> None:
     assert len(faults) == 1
     assert faults[0].startswith("problem: in steps 1 and 2 the hint names a word")
     assert "step 1: bolt" in faults[0] and "step 2: debt" in faults[0]
+
+
+def test_the_fault_does_not_ask_for_the_same_idea_in_another_word() -> None:
+    # The check only compares words, so a synonym would pass it and still tell the answer.
+    fault = hint_word_faults(two_hints("Look at the bolt.", "Who had debts to settle?"))[0]
+    assert "another way" not in fault and "another word for the same idea" in fault
+
+
+def test_the_steps_whose_hint_points_can_be_counted_one_by_one() -> None:
+    one = two_hints("Look at the bolt.", "Ask who gained by it.")
+    assert hint_pointers(one) == {1: ["bolt"]} and hint_word_faults(one) == []
 
 
 def test_one_such_hint_alone_may_be_chance_and_is_no_fault() -> None:

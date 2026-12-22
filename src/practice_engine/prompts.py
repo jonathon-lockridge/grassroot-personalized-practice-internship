@@ -271,11 +271,13 @@ House rules for every problem:
 6. Every step has an explanation of why its answer is right, shown once the step is
    done: the reasoning, not only the answer.
 7. A choice step has at least 3 options, exactly one of them right, and feedback on
-   each wrong one saying why it is wrong. Someone who sees the options without the
-   question can't tell which is right, so no wrong option is plainly untrue or silly.
-   Each is what a student with one named misconception would answer, or a true or
-   sensible statement that would be right if the question asked about another case,
-   cause, person or quantity, and is clearly wrong for this one. All options are the same
+   each wrong one saying why it is wrong. Every option answers the question asked: none
+   can be ruled out as off the topic, so only the skill tells them apart. Someone who has
+   not learned the skill and sees the options without the question can't tell which is
+   right, so none looks silly or careless to them. Each wrong option is what a student
+   with one named misconception would answer, or a true or sensible statement about
+   another case, cause, person or quantity that a student could confuse with this one;
+   true or not, it is clearly a wrong answer to this question. All options are the same
    kind of claim, fit the problem's own text, and are about the same length, detail and
    caution: a reason ("because ...") or a careful word ("could", "while") in every
    option or in none, and no cue words (always, never, only, alone, regardless, exactly)
@@ -382,8 +384,11 @@ and fix what fails (most of the problems sent back in real runs failed one of th
 - Say in a few words what the student must work out here. If that is recall, plugging
   in, a repeat of an earlier step, or a different skill from the one named, change the
   question.
-- Cover the question. Can you still pick the right option, since the others are untrue,
-  careless, or less like the rest? Then rewrite the wrong ones (rule 7).
+- Cover the question. Could someone who has not learned the skill still pick the right
+  option, since the others are silly, careless, or less like the rest? Then rewrite the
+  wrong ones (rule 7).
+- Put the question back. Could that student still rule out every wrong option, by its
+  topic or by matching words? Then make the wrong ones closer: real mistakes.
 - Read the hint beside the options. Does it say the answer's idea, or point at one
   option by a word? Point the way instead.
 - Is it built on a picture? Cover the picture and answer each step from the caption and

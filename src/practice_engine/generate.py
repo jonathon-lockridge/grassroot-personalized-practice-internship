@@ -57,10 +57,12 @@ from practice_engine.ai import (
     read_env_file,
     spent_text,
 )
+from practice_engine.checking import ASKS_A_YEAR
 from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import (
     ability_faults,
     caption_faults,
+    hint_pointers,
     hint_word_faults,
     picture_needed_faults,
     quote_faults,
@@ -94,8 +96,6 @@ PROBLEMS_PER_LESSON = 6
 PICTURE_IDEAS = 4
 # A problem that fails its checks is rewritten at most this many times, then dropped.
 MAX_REWRITES = 2
-# A question whose answer is a year, in case the writer does not mark it exact.
-ASKS_A_YEAR = re.compile(r"\b(?:what|which) year\b", re.IGNORECASE)
 # The longest problem id made from a title, in characters.
 _MAX_ID = 40
 REPO = Path(__file__).resolve().parents[2]
@@ -539,18 +539,18 @@ def _free_id(title: str, taken_ids: set[str]) -> str:
 
 
 def _example(course: Course, lesson: Lesson) -> Problem | None:
-    """One of the course's own problems to show the writer the format: a template
-    with the most kinds of step, preferring one from this lesson. One whose hints point
-    at the right options is shown only when there is no other, since the writer copies
-    what it sees (agent test run, 2026-12-22)."""
-    usable = [p for p in course.problems if not hint_word_faults(p)] or course.problems
-    candidates = [p for p in usable if is_template(p)] or usable
+    """One of the course's own problems to show the writer the format: a template, if
+    there is one, with the most kinds of step. Among equals, the one with the fewest
+    hints that point at the right option, since the writer copies what it sees (agent
+    test run, 2026-12-22), then one from this lesson."""
+    candidates = [p for p in course.problems if is_template(p)] or course.problems
     if not candidates:
         return None
 
-    def score(problem: Problem) -> tuple[int, int]:
+    def score(problem: Problem) -> tuple[int, int, int]:
+        kinds = len({step.kind for step in problem.steps})
         mine = any(step.skill in lesson.skills for step in problem.steps)
-        return (len({step.kind for step in problem.steps}), int(mine))
+        return (kinds, -len(hint_pointers(problem)), int(mine))
 
     return max(candidates, key=score)
 
