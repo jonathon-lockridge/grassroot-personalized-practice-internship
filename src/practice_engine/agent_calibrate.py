@@ -12,7 +12,7 @@ How to read this file: see models.py.
 """
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 from practice_engine.agent_report import Calibration
@@ -104,11 +104,12 @@ SPOILS = (
 
 def calibrate(
     problems: Sequence[Problem], walk_one: Callable[[Problem, str], Walk]
-) -> list[Calibration]:
+) -> Iterator[Calibration]:
     """Walk one problem for each way of breaking it, sound and then spoiled, and say
-    whether each came out as it should. Short problems first, since they cost less, and
-    a different one each time when there are enough."""
-    rows, used = [], set()
+    whether each came out as it should, a pair at a time, so a stop keeps the pairs
+    already done. Short problems first, since they cost less, and a different one each
+    time when there are enough."""
+    used: set[str] = set()
     for spoil in SPOILS:
         ready = [
             (p, s) for p in sorted(problems, key=lambda p: len(p.steps)) if (s := spoil.make(p))
@@ -127,20 +128,20 @@ def calibrate(
         else:
             sound_ok, noticed = not _BLAME & set(before), bool(set(spoil.signs) & set(after))
             looked_for = "no blame"
-        rows += [
-            Calibration(
-                problem=sound.id, spoiled="nothing", looked_for=looked_for, found=sound_ok,
-                said=before,
-            ),
-            Calibration(
-                problem=sound.id,
-                spoiled=spoil.name,
-                looked_for=f"no {spoil.gone}" if spoil.gone else " or ".join(spoil.signs),
-                found=noticed,
-                said=after,
-            ),
-        ]  # fmt: skip
-    return rows
+        yield Calibration(
+            problem=sound.id,
+            spoiled="nothing",
+            looked_for=looked_for,
+            found=sound_ok,
+            said=before,
+        )
+        yield Calibration(
+            problem=sound.id,
+            spoiled=spoil.name,
+            looked_for=f"no {spoil.gone}" if spoil.gone else " or ".join(spoil.signs),
+            found=noticed,
+            said=after,
+        )
 
 
 def _said(walked: Walk) -> list[str]:

@@ -274,3 +274,30 @@ def test_both_files_are_saved_and_the_json_reads_back(tmp_path) -> None:
 @pytest.mark.parametrize("word", ["Claude", "ChatGPT", "GPT"])
 def test_no_ai_product_is_named(word) -> None:
     assert word not in markdown(full_results())
+
+
+def test_a_suspected_wrong_answer_comes_first_even_when_there_is_only_one() -> None:
+    results = full_results()
+    bad = step(careful=[miss()] * 3, same_wrong=True)
+    results.subjects[0].walks.append(a_walk("wrong key", bad))
+    text = markdown(results)
+    assert text.index("## Check these by hand first") < text.index("## By subject")
+    part = text.split("## Check these by hand first")[1].split("\n## ")[0]
+    assert "wrong key" in part and "'y'" in part
+    assert "Check these by hand first" not in markdown(full_results())
+
+
+def test_a_long_question_does_not_crowd_out_what_happened() -> None:
+    bad = step(prompt="word " * 200, careful=[miss()] * 3, same_wrong=True)
+    results = Results(run="r", budget=1, subjects=[result(walks=[a_walk("w", bad)])])
+    assert "the stored answer is 'x'" in markdown(results)
+
+
+def test_clues_over_a_handful_of_steps_are_not_reported() -> None:
+    few = {"the longest option": {"right": 1.0, "steps": 1, "chance": 0.33}}
+    results = Results(run="r", budget=1, subjects=[result(clues=few)])
+    assert "longest option" not in markdown(results)
+    many = {"shares most words with the hint": {"right": 25.0, "steps": 50, "chance": 0.28}}
+    text = markdown(Results(run="r", budget=1, subjects=[result(clues=many)]))
+    assert "the option that shares most words with the hint is right 50%" in text
+    assert "More than luck" in text

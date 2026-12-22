@@ -32,6 +32,13 @@ from practice_engine.prompts import PICTURE_RUBRIC, RUBRIC
 # subjects. Below that it is one story, and one story is not a reason to change a prompt.
 PATTERN_STEPS = 3
 PATTERN_SUBJECTS = 2
+# A clue is scored only over at least this many choice steps: over a few it is luck.
+CLUE_STEPS = 10
+# Causes serious enough to read by hand even once: a student may be told a right answer
+# is wrong. Three careful students, asked apart, is already more than one story.
+_SERIOUS = ("unfair_or_wrong_key", "stuck_typing")
+# How much of a step's question goes into the evidence, in characters.
+_PROMPT_SHOWN = 90
 # How many causes "Fix next" lists, and how much of an example it quotes, in characters.
 FIX_NEXT = 5
 _QUOTED = 260
@@ -327,7 +334,7 @@ def findings(results: Results) -> list[Finding]:
 
 def _evidence(step: StepWalk, verdict: str) -> str:
     """What was seen, in one or two sentences a person can check."""
-    where = f"step {step.step} ({step.prompt})"
+    where = f"step {step.step} ({_cut(step.prompt, _PROMPT_SHOWN)})"
     shown = _text(step.second.given) if step.second else ""
     if verdict in ("unfair_or_wrong_key", "unclear"):
         gave = ", ".join(f"'{_text(t.given)}'" for t in step.careful)
@@ -408,6 +415,7 @@ def markdown(results: Results) -> str:
     parts = [
         _money(results),
         _calibration(results.calibration),
+        _by_hand(found),
         _by_subject(results.subjects),
         _fix_next(rows, [s.name for s in results.subjects]),
         _passed_but_troubled(walks, found),
@@ -468,6 +476,16 @@ def _calibration(rows: Sequence[Calibration]) -> str:
             )
         )
     return "\n".join(lines)
+
+
+def _by_hand(found: Sequence[Finding]) -> str:
+    """The failures where a student may be told a right answer is wrong, one by one."""
+    serious = [f for f in found if f.cause in _SERIOUS]
+    if not serious:
+        return ""
+    lines = [f"- {f.title} ({f.subject}), {_line(f.evidence)}" for f in serious]
+    head = "Here a student may be told that a right answer is wrong, so each one counts."
+    return "\n".join(["## Check these by hand first", "", head, "", *lines])
 
 
 def _by_subject(subjects: Sequence[SubjectResult]) -> str:
@@ -610,11 +628,13 @@ def _free_checks(subjects: Sequence[SubjectResult]) -> str:
                 f"{rows[0].problem}, step {rows[0].step}."
             )
         for clue, score in subject.clues.items():
+            if score["steps"] < CLUE_STEPS:
+                continue
             share, chance = score["right"] / score["steps"], score["chance"]
             wide = 2 * (chance * (1 - chance) / score["steps"]) ** 0.5
             note = " More than luck: look at these options." if share > chance + wide else ""
             lines.append(
-                f"- {subject.name}: picking the option that is or has {_clue(clue)} is right "
+                f"- {subject.name}: picking {_clue(clue)} is right "
                 f"{share:.0%} of the time over {_count(score['steps'], 'step')}, against "
                 f"{chance:.0%} by chance.{note}"
             )
@@ -628,7 +648,7 @@ def _typed(form: str) -> str:
 
 
 def _clue(clue: str) -> str:
-    return clue.replace("shares most", "the most").replace(" with the", " in common with the")
+    return clue if clue.startswith("the ") else f"the option that {clue}"
 
 
 def _changed_minds(subjects: Sequence[SubjectResult]) -> str:
@@ -709,9 +729,9 @@ def _line(text: object) -> str:
     return " ".join(str(text).split())
 
 
-def _cut(text: str) -> str:
+def _cut(text: str, most: int = _QUOTED) -> str:
     text = _line(text)
-    return text if len(text) <= _QUOTED else text[:_QUOTED].rstrip() + "..."
+    return text if len(text) <= most else text[:most].rstrip() + "..."
 
 
 def _row(*cells: object) -> str:
@@ -719,9 +739,9 @@ def _row(*cells: object) -> str:
     return "| " + " | ".join(_line(cell).replace("|", "\\|") for cell in cells) + " |"
 
 
-def save_report(results: Results, folder: Path) -> None:
-    """Write report.md and report.json, each whole under another name first, so a stop
-    never leaves half a report."""
+def save_report(results: Results, folder: Path, name: str = "report") -> None:
+    """Write report.md and report.json (or `name`.md and so on), each whole under
+    another name first, so a stop never leaves half a report."""
     found = findings(results)
     data = {
         "results": results.model_dump(mode="json"),
@@ -733,10 +753,10 @@ def save_report(results: Results, folder: Path) -> None:
     }
     folder.mkdir(parents=True, exist_ok=True)
     texts = {
-        "report.md": markdown(results),
-        "report.json": json.dumps(data, ensure_ascii=False, indent=1) + "\n",
+        f"{name}.md": markdown(results),
+        f"{name}.json": json.dumps(data, ensure_ascii=False, indent=1) + "\n",
     }
-    for name, text in texts.items():
-        temporary = folder / f"{name}.tmp"
+    for file, text in texts.items():
+        temporary = folder / f"{file}.tmp"
         temporary.write_text(text, encoding="utf-8")
-        temporary.replace(folder / name)
+        temporary.replace(folder / file)

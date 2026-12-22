@@ -3,6 +3,7 @@ through them, stays inside its budget, saves as it goes and can go on after a st
 Everything the AI does is scripted; nothing reaches the real service."""
 
 import json
+import sys
 
 import pytest
 from agent_fakes import HISTORY_SOURCE, ScriptedRun
@@ -47,11 +48,11 @@ def data(tmp_path):
     return folder
 
 
-def run(data, ai, *args, budget="5", name="one"):
+def run(data, ai, *args, budget="5", name="one", file="report.json"):
     out = data.parent / "runs"
     code = main(["--run", name, "--out", str(out), "--budget", budget, *args], ai, data)
     folder = out / name
-    report = folder / "report.json"
+    report = folder / file
     return code, folder, json.loads(report.read_text()) if report.exists() else None
 
 
@@ -166,7 +167,7 @@ def test_students_only_uses_problems_already_written(data) -> None:
     ai = ScriptedRun(saved=[real_problem("push_cart"), real_problem("force_graph")])
     _, _, report = run(
         data, ai, "--course", PHYSICS, "--students-only", "--problem", "push_cart",
-        "--problem", "force_graph",
+        "--problem", "force_graph", file="report-students.json",
     )  # fmt: skip
     each = subject(report, PHYSICS)
     assert set(ai.calls) == {"student"} and each["builds"] == []
@@ -177,10 +178,13 @@ def test_students_only_uses_problems_already_written(data) -> None:
 def test_students_only_walks_what_the_run_wrote_before(data) -> None:
     run(data, ScriptedRun([cart()]), "--course", PHYSICS, *WORK, "--count", "1", "--build-only")
     ai = ScriptedRun(saved=[cart()])
-    _, _, report = run(
-        data, ai, "--course", PHYSICS, "--students-only", "--problem", "shoving_a_loaded_cart"
-    )
+    _, folder, report = run(
+        data, ai, "--course", PHYSICS, "--students-only", "--problem", "shoving_a_loaded_cart",
+        file="report-students.json",
+    )  # fmt: skip
     assert [w["generated"] for w in subject(report, PHYSICS)["walks"]] == [True]
+    # The report of the writing is still there: it was paid for.
+    assert subject(json.loads((folder / "report.json").read_text()), PHYSICS)["builds"]
 
 
 def test_build_only_asks_no_student(data) -> None:
@@ -194,10 +198,10 @@ def test_the_free_checks_need_no_ai_and_no_settings(data, monkeypatch) -> None:
         raise AssertionError("the settings must not be read")
 
     monkeypatch.setattr(agent_test, "read_env_file", never)
-    code, folder, report = run(data, None, "--course", PHYSICS, "--free")
+    code, folder, report = run(data, None, "--course", PHYSICS, "--free", file="report-free.json")
     assert code == 0 and report["results"]["spent"] == 0
     assert subject(report, PHYSICS)["typing"] and subject(report, PHYSICS)["clues"]
-    assert "marked WRONG" in (folder / "report.md").read_text()
+    assert "marked WRONG" in (folder / "report-free.md").read_text()
 
 
 def test_a_new_subject_gets_an_outline_first(data) -> None:
@@ -283,7 +287,8 @@ def test_one_problem_that_breaks_the_code_does_not_end_the_run(data, monkeypatch
 )
 def test_a_wrong_name_is_said_plainly(data, args, says) -> None:
     ai = ScriptedRun([])
-    _, folder, report = run(data, ai, *args)
+    file = "report-students.json" if "--students-only" in args else "report.json"
+    _, folder, report = run(data, ai, *args, file=file)
     assert says in report["results"]["subjects"][0]["stopped"] and ai.calls == []
 
 
@@ -306,3 +311,10 @@ def test_lessons_are_spread_over_the_course() -> None:
     assert spread(list("abcdefghi"), 1) == ["a"]
     assert spread(list("abcdefghi"), 3) == ["a", "e", "i"]
     assert spread(list("ab"), 5) == ["a", "b"]
+
+
+def test_missing_test_tools_are_said_before_any_money_is_spent(data, monkeypatch, capsys) -> None:
+    monkeypatch.setitem(sys.modules, "fastapi.testclient", None)  # as if not installed
+    ai = ScriptedRun([cart()])
+    assert main(["--course", PHYSICS], ai, data) == 2
+    assert 'pip install -e ".[dev]"' in capsys.readouterr().out and ai.calls == []

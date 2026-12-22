@@ -1,9 +1,9 @@
 """Agents test the practice engine: they build lessons and play students (T7k).
 
 My mentor made testing the main work (2026-12-03): agents build courses and play
-students again and again, and every failure goes back into the prompts and checks. He
-also said (2026-12-17) that agents never get bored or give up and students do, so this
-can never be the only test. One command does a run:
+students again and again, and every failure goes back into the prompts and checks. My
+mentor also said (2026-12-17) that agents never get bored or give up and students do, so
+this can never be the only test. One command does a run:
 
     python -m practice_engine.agent_test --course ap-physics-c-energy-momentum \\
         --topic "Algebra 1, linear equations" --course ap-us-history-period-3 \\
@@ -20,12 +20,13 @@ For each subject, in turn:
 Then it writes one report (agent_report.py): what failed, sorted by cause over every
 subject, and where a fix would go.
 
-Money. Nothing is spent past --budget, and each subject may use only its share (what one
-leaves over goes to the next). Every call is written down with its cost as it happens
-(agent_log.py), and the report is written again after every problem. After a stop, the
-same command with the same --run goes on: calls already paid for are read back for
-nothing. The course is copied into the run's folder at the start, so a problem added to
-the page meanwhile does not change the run.
+Money. No call starts that looks likely to pass --budget, so at worst the last one goes
+a little over. Each subject may use only its share (what one leaves over goes to the
+next). Every call is written down with its cost as it happens (agent_log.py), and the
+report is written again after every problem. After a stop, the same command with the same
+--run goes on: calls already paid for are read back for nothing. The course is copied
+into the run's folder at the start, so a problem added to the page meanwhile does not
+change the run.
 
 Cheaper ways to run it:
     --free            only the checks by code; no AI, no key, nothing spent
@@ -33,6 +34,9 @@ Cheaper ways to run it:
     --build-only      write problems, walk through none
     --calibrate       first test the test: spoil good problems on purpose, and see
                       whether the students notice (agent_calibrate.py)
+
+--free, --students-only and --calibrate each write their own report (report-free.md,
+report-students.md, report-calibration.md), so none replaces the report on the writing.
 
 Everything goes in data/generated/agent_runs/<run>/, which never reaches GitHub. The
 problems written are kept there (courses/<subject>/problems.json), not on the page.
@@ -84,6 +88,11 @@ from practice_engine.outline import UnsupportedSubject, draft_outline
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_BUDGET_USD = 1.0
+_REPORTS = {
+    "free": "report-free",
+    "students_only": "report-students",
+    "calibrate": "report-calibration",
+}
 _RUN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,60}")
 
 
@@ -108,6 +117,11 @@ class AgentRun:
         self.folder = Path(args.out) / args.run
         self.log = LoggedAI(ai, self.folder / "calls.jsonl", args.budget)
         self.results = Results(run=args.run, budget=args.budget)
+        # Each way of running has its own report, so walking students through a run's
+        # problems later doesn't replace what was found while writing them.
+        self.report = next(
+            (name for mode, name in _REPORTS.items() if getattr(args, mode)), "report"
+        )
         self.subject: SubjectResult = SubjectResult(name="", title="")
 
     def go(self) -> int:
@@ -144,7 +158,7 @@ class AgentRun:
         self.subject.build_cost = self.log.spent_on(subject=name) - self.subject.walk_cost
         self.results.spent = self.log.spent_usd
         self.results.cut_off = self.log.cut_off
-        save_report(self.results, self.folder)
+        save_report(self.results, self.folder, self.report)
 
     # ---------- one subject ----------
 
@@ -320,20 +334,23 @@ class AgentRun:
 
     # ---------- the students ----------
 
-    def _walk(
-        self, course: Course, folder: Path, problem: Problem, lesson: str = "", profile: str = ""
-    ) -> Walk:
+    def _walk(self, course: Course, folder: Path, problem: Problem, lesson: str) -> None:
         """Walk students through one problem. The kinds of mistake take turns, a
-        problem each. A problem that breaks the code is noted, and the run goes on."""
+        problem each."""
         turns = self.args.profile or PROFILES
-        profile = profile or turns[len(self.subject.walks) % len(turns)]
+        profile = turns[len(self.subject.walks) % len(turns)]
         record = Walk.empty(self.subject.name, problem, profile, lesson)
         self.subject.walks.append(record)
+        self._walk_into(record, course, folder, problem)
+
+    def _walk_into(self, record: Walk, course: Course, folder: Path, problem: Problem) -> Walk:
+        """The walk itself, kept in `record` as it goes. A problem that breaks the code
+        is noted there, and the run goes on."""
         self.log.at(stage="walk", problem=problem.id)
         seed = self.args.run
         try:
             walk(
-                self.log, course, problem, profile,
+                self.log, course, problem, record.profile,
                 subject=self.subject.name, seed=seed, folder=folder, into=record,
             )  # fmt: skip
         except AIRefused as refused:
@@ -344,20 +361,21 @@ class AgentRun:
         except Exception as error:  # one odd problem must not lose the rest of the run
             record.stopped = f"{type(error).__name__}: {error}"
         ending = f". Stopped: {record.stopped}" if record.stopped else ""
-        print(f"    Walked ({profile}): {problem.title}{ending}")
+        print(f"    Walked ({record.profile}): {problem.title}{ending}")
         self.save()
         return record
 
     def _calibrate(self, course: Course, folder: Path) -> None:
-        def walk_one(problem: Problem, profile: str) -> Walk:
-            return self._walk(course, folder, problem, "calibration", profile)
+        """Test the test. These walks are kept out of the subject's own, since a
+        problem spoiled on purpose is not the course's failure."""
 
-        self.results.calibration += calibrate(
-            [p for p in course.problems if not p.generated], walk_one
-        )
-        # These walks are about the test, not the course: spoiled problems must not
-        # count as the course's failures.
-        self.subject.walks = []
+        def walk_one(problem: Problem, profile: str) -> Walk:
+            record = Walk.empty(self.subject.name, problem, profile)
+            return self._walk_into(record, course, folder, problem)
+
+        for row in calibrate([p for p in course.problems if not p.generated], walk_one):
+            self.results.calibration.append(row)
+            self.save()
 
 
 def _build_line(build: Build) -> str:
@@ -423,6 +441,12 @@ def main(
         parser.error("--count and --lessons are at least 1")
     if not math.isfinite(args.budget) or args.budget < 0:
         parser.error("--budget is a number of dollars, like 1.50")
+    if not (args.free or args.build_only):
+        try:
+            import fastapi.testclient  # noqa: F401  (the students' browser)
+        except (ImportError, RuntimeError):
+            print('The students need the test tools: pip install -e ".[dev]", then run again.')
+            return 2
     data = data or DATA
     args.out = args.out or data / "generated" / "agent_runs"
     if ai is None and not args.free:
@@ -439,7 +463,7 @@ def main(
     run = AgentRun(args, ai, data)
     code = run.go()
     print(f"\nSpent ${run.results.spent:.2f} of ${args.budget:.2f}.")
-    print(f"The report: {run.folder / 'report.md'}")
+    print(f"The report: {run.folder / f'{run.report}.md'}")
     if any(subject.stopped for subject in run.results.subjects):
         print(f"To go on from here, run the same command again with --run {args.run}.")
     return code

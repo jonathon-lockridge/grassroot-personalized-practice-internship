@@ -429,7 +429,8 @@ class _Walker:
                     f"{_text(miss.given)}\n\nThe page now:\n\n{user}"
                 )
             reply = self.ai.ask("student", system, user, schema, images=self.images)
-            self._listen(who, step, page, reply)
+            if who != "no-hint":  # the planted student again, not another one
+                self._listen(who, step, page, reply)
             given = given_from(shown, reply.get("answer"))
             marked = None
             if given is not None:

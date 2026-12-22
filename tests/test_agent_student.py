@@ -5,6 +5,8 @@ means is decided by code, never by the AI."""
 import pytest
 from agent_fakes import HISTORY_SOURCE, ScriptedStudent
 from ai_fakes import assert_strict, real_course, real_problem
+from test_picture_problems import leaf_course, picture_problem, with_file
+from test_pictures import PICTURE, PNG
 from test_sources import history_course, letter_problem
 
 from practice_engine import agent_prompts
@@ -220,3 +222,32 @@ def test_a_mistake_with_no_belief_is_still_acted_out_not_solved() -> None:
     walk(student, real_course(), problem, "shaky", subject="physics", seed="s")
     second = [page for part, page in student.pages if part == "second"]
     assert second and all("The student believed: " in page for page in second)
+
+
+def test_the_hintless_replay_has_no_say_on_the_page() -> None:
+    # It is the planted student again with a line missing, not another student.
+    says = {"confusing_words": "Which principle", "confusion": "?", "would_stop": True}
+    record, _ = cart_walk(says=lambda part, step: says if part == "second" else {})
+    first = record.steps[0]
+    assert first.twin is not None
+    assert {c.who for c in first.confusions} == {"planted"} and len(first.stops) == 1
+
+
+def test_a_picture_is_seen_with_its_caption_and_never_its_description(tmp_path) -> None:
+    course, problem = leaf_course(), picture_problem()
+    student = ScriptedStudent(problem)
+    real_ask, sent = student.ask, []
+
+    def ask(role, system, user, schema, *, images=()):
+        sent.append((system, list(images), user))
+        return real_ask(role, system, user, schema, images=images)
+
+    student.ask = ask
+    record = walk(student, course, problem, "shaky", seed="s", folder=with_file(tmp_path))
+    assert record.complete
+    for system, images, page in sent:
+        if system == agent_prompts.CLUES_SYSTEM:
+            assert images == []  # the guesser has only the options
+        else:
+            assert images == [(PNG, "image/png")] and PICTURE["title"] in page
+        assert PICTURE["shows"] not in page and PICTURE["alt"] not in page

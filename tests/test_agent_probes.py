@@ -136,3 +136,11 @@ def test_a_changed_step_or_a_repeated_fault_is_not_a_changed_mind() -> None:
     # The first draft never reached the reviewer, so nothing can be compared.
     solver = ["variant 1, step 1: a solver who saw only the question answered '3'."]
     assert flip_flops([draft(), draft()], [solver, hints]) == []
+
+
+def test_the_unit_typed_is_the_one_the_question_asks_for() -> None:
+    step = number_step(30, prompt="How much work does it do, in joules (J)?")
+    assert dict(typed_forms(step, ""))["with a unit"] == "30 joules"
+    step = number_step(30, prompt="How fast is it, in m/s?")
+    assert dict(typed_forms(step, ""))["with a unit"] == "30 m/s"
+    assert dict(typed_forms(number_step(30, prompt="How many?"), ""))["with a unit"] == "30 m"

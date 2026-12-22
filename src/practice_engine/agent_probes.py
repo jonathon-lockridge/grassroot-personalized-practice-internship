@@ -28,6 +28,7 @@ from practice_engine.models import TEMPLATE_VARIANTS, Problem, Step, fill_proble
 # A question that says how to round, so another rounding is not "sensible".
 _SAYS_ROUNDING = re.compile(r"significant|decimal|nearest|figures|\bround", re.IGNORECASE)
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
+_UNIT = re.compile(r", in ([^\s?.,]+)")  # "How fast, in m/s?"
 _WORD = re.compile(r"[a-z]{4,}")  # short words ("the", "and") are no clue
 _STEP_NAMED = re.compile(r"\bsteps?\s+(\d+)", re.IGNORECASE)
 _REVIEW_ITEM = re.compile(r"^review, (\w+) ")
@@ -69,7 +70,8 @@ def typed_forms(step: Step, problem_prompt: str) -> list[tuple[str, str]]:
     if fewest <= 2 and not _SAYS_ROUNDING.search(text):
         # Science class teaches: as many figures as the least exact number given.
         forms.append(("2 figures", rounded(value, 2)))
-    forms.append(("with a unit", f"{plain} m"))
+    unit = _UNIT.search(step.prompt)
+    forms.append(("with a unit", f"{plain} {unit.group(1) if unit else 'm'}"))
     if abs(value) >= 1000:
         whole, _, rest = plain.partition(".")
         forms.append(("with commas", f"{int(whole):,}" + (f".{rest}" if rest else "")))
