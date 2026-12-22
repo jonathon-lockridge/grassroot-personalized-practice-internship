@@ -93,6 +93,8 @@ PROBLEMS_PER_LESSON = 6
 PICTURE_IDEAS = 4
 # A problem that fails its checks is rewritten at most this many times, then dropped.
 MAX_REWRITES = 2
+# A question whose answer is a year, in case the writer does not mark it exact.
+ASKS_A_YEAR = re.compile(r"\b(?:what|which) year\b", re.IGNORECASE)
 # The longest problem id made from a title, in characters.
 _MAX_ID = 40
 REPO = Path(__file__).resolve().parents[2]
@@ -679,7 +681,10 @@ def _fair_tolerances(problem: Problem) -> None:
     A template's own tolerance is dropped: one fixed allowance cannot fit every version
     (real run 2026-12-15: "within 10 N" on answers near 5000 N failed a 3-figure answer),
     and without it each version allows 2% of its own answer. A fixed problem keeps a
-    wider allowance the AI chose (a reading from a graph, say), never a narrower one."""
+    wider allowance the AI chose (a reading from a graph, say), never a narrower one.
+
+    A year must match exactly, and so must a whole number the AI marked exact with a
+    tolerance of 0, such as a count: 2% of 1914 is 38 years (review, 2026-12-22)."""
     template = is_template(problem)
     for step in problem.steps:
         if step.kind != "number":
@@ -687,6 +692,10 @@ def _fair_tolerances(problem: Problem) -> None:
         if template:
             step.tolerance = None
         elif type(step.answer) in (int, float):
+            whole = float(step.answer).is_integer()
+            if whole and (step.tolerance == 0 or ASKS_A_YEAR.search(step.prompt)):
+                step.tolerance = None  # a fixed step with no tolerance must match
+                continue
             share = abs(step.answer) * TEMPLATE_TOLERANCE
             step.tolerance = max(step.tolerance or 0, share) or None
 

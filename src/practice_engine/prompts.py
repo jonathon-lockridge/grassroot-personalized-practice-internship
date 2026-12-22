@@ -326,7 +326,9 @@ How to write the problem:
 - "kind" is one of: "choice" (fill "options" and put the right option's exact text in
   "answer"; "feedback" has one entry per wrong option), "number" (put the number, or
   the name or formula of a worked-out value, in "answer"; leave "tolerance" null:
-  every number counts within 2% of its answer, in every version), "order" (put every item, in the
+  every number counts within 2% of its answer, in every version; for a year or a count
+  that must match exactly, use a "tolerance" of 0 in a problem whose numbers do not
+  change), "order" (put every item, in the
   right order, in "order"), "expression" (put a formula in "answer" and the names the
   student may use in "symbols", like ["m", "g", "h"]).
   Leave the fields a kind does not use empty ([] or "", tolerance null).
