@@ -46,6 +46,12 @@ The rule. KEEP only if all of these hold, over the students of every seed togeth
 
 With fewer than MIN_JUDGED students of a kind there is no verdict at all.
 
+Part 3 needs the narrowest intervals, so USUAL_FACTOR times as many usual learning-curve
+students are run as of every other kind. An idea that gives everyone different problems
+moves each student a lot by luck alone, even when it moves the average not at all: with
+600 of them the interval for finishing was about 2.7 in 100 on each side, wider than the
+tolerance, so no such idea could ever have passed.
+
 A caution: part 1 looks at up to 12 numbers (6 measures on 2 models) and needs only one,
 so an idea that changes a lot but helps nobody can pass by luck, well over 1 time in 40.
 That is why a KEEP on the seeds used for building an idea is only a candidate. It counts
@@ -69,6 +75,7 @@ from practice_engine.simulate import (
     ALL_STUDENT_TYPES,
     CHECKPOINTS,
     DEFAULT_START,
+    MAX_STUDENTS,
     STUDENT_TYPES,
     RunResult,
     _median_steps,
@@ -111,6 +118,10 @@ LOWER_IS_BETTER = {"steps", "quit", "over"}
 # changed, up to about 1.5 in 100 students like them still could (the "rule of three", 3
 # divided by 200), which is just inside the tolerance of 2 in 100.
 MIN_JUDGED = 200
+# How many usual learning-curve students to run for each student of another kind. Set
+# after trying a stand-in "idea" that only shuffles the first problems (the tolerances
+# above were already fixed and did not move), and before any real idea.
+USUAL_FACTOR = 4
 # How many standard errors on each side make a 95% interval.
 INTERVAL_WIDTH = 1.96
 # Seeds nobody may look at while building an idea. Only the final check runs them.
@@ -220,6 +231,11 @@ def _work(who: tuple[int, int, int]) -> Pairing:
     return _worker_job(who)
 
 
+def how_many(kind: str, students: int) -> int:
+    """How many students of a kind to run for each seed when `students` are asked for."""
+    return min(MAX_STUDENTS, students * USUAL_FACTOR) if kind == USUAL_REALISTIC else students
+
+
 def run_trials(
     course: Course,
     arms: dict[str, EngineIdeas],
@@ -228,13 +244,14 @@ def run_trials(
     max_steps: int,
     processes: int = PROCESSES,
 ) -> dict[str, list[Pairing]]:
-    """Kind of student -> one Pairing per student, seed after seed. The number of
+    """Kind of student -> one Pairing per student, seed after seed; `students` for each
+    seed, and more of the usual learning-curve kind (see how_many). The number of
     processes changes only how long it takes, never the results."""
     everyone = [
         (seed, kind_number, number)
-        for kind_number in range(len(ALL_STUDENT_TYPES))
+        for kind_number, kind in enumerate(ALL_STUDENT_TYPES)
         for seed in seeds
-        for number in range(students)
+        for number in range(how_many(kind, students))
     ]
     if processes == 1:
         pairings = [_run_one(course, arms, max_steps, who) for who in everyone]
@@ -244,11 +261,11 @@ def run_trials(
         ) as pool:
             # map() gives the results in the order of `everyone`, whoever finishes first.
             pairings = list(pool.map(_work, everyone, chunksize=10))
-    each = students * len(seeds)
-    return {
-        kind: pairings[number * each : (number + 1) * each]
-        for number, kind in enumerate(ALL_STUDENT_TYPES)
-    }
+    kinds = list(ALL_STUDENT_TYPES)
+    trials: dict[str, list[Pairing]] = {kind: [] for kind in kinds}
+    for (_, kind_number, _), pairing in zip(everyone, pairings, strict=True):
+        trials[kinds[kind_number]].append(pairing)
+    return trials
 
 
 # Comparing off with on.
@@ -329,11 +346,11 @@ def judge(trials: Mapping[str, list[Pairing]], arm: str, ideas: Sequence[str]) -
         own = OWN_KIND[idea]
         lines.append(f"  1. Helps {own} students: {_listed(better, 'no')}")
         lines.append(f"  2. Hurts {own} students: {_listed(worse, 'no')}")
-    costs = [
-        _name(measure)
-        for measure in MAIN_MEASURES
-        if _gain(trials[USUAL_REALISTIC], arm, measure).low < -TOLERANCES[measure]
-    ]
+    costs = []
+    for measure in MAIN_MEASURES:
+        gain = _gain(trials[USUAL_REALISTIC], arm, measure)
+        if gain.low < -TOLERANCES[measure]:
+            costs.append(f"{_name(measure)} ({'worse' if gain.high < 0 else 'could be chance'})")
     ruled_out = "ruled out" if not costs else f"NOT ruled out for {', '.join(costs)}"
     lines.append(f"  3. A real cost to the usual learning-curve students: {ruled_out}")
     breaks = sum(pairing[arm].rule_breaks for pairings in trials.values() for pairing in pairings)
@@ -427,7 +444,9 @@ def run_command(
     arms = arms_for(ideas, together)
     print(f"Course {course.id}: {len(course.skills)} skills, {len(course.problems)} problems.")
     print("Trial of engine ideas (T13): the same students with the idea off and on.")
-    print(f"{students} students of each kind for each of the seeds {', '.join(map(str, seeds))}.")
+    usual = how_many(USUAL_REALISTIC, students)
+    print(f"For each of the seeds {', '.join(map(str, seeds))}: {students} students of each kind,")
+    print(f"and {usual} usual learning-curve students, whose intervals must be the narrowest.")
     print(f"Up to {max_steps} steps per student.")
     print("Steps to finish: a student who never finishes or quits counts as the most steps.")
     print("Known @N: a student who quit counts with what they knew when they quit.")

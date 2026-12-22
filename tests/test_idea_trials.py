@@ -22,6 +22,7 @@ from practice_engine.idea_trials import (
     MIN_JUDGED,
     OWN_KIND,
     TOLERANCES,
+    USUAL_FACTOR,
     USUAL_REALISTIC,
     Outcome,
     arms_for,
@@ -238,8 +239,8 @@ def test_an_idea_that_changes_nothing_gives_no_difference_and_is_dropped(monkeyp
     arms = arms_for(["easy_wins_first"])
     trials = run_trials(tiny_course(), arms, students=20, seeds=[1], max_steps=120, processes=1)
     assert set(trials) == set(ALL_STUDENT_TYPES)
-    for pairs in trials.values():
-        assert len(pairs) == 20
+    for kind, pairs in trials.items():
+        assert len(pairs) == (20 * USUAL_FACTOR if kind == USUAL_REALISTIC else 20)
         assert all(pair["off"] == pair["easy_wins_first"] for pair in pairs)
 
 
@@ -351,6 +352,7 @@ def test_a_real_cost_to_the_usual_realistic_students_drops_it(measure):
     }[measure]
     found = verdict({OWN: [outcome(steps=300.0)] * 300, USUAL_REALISTIC: [cost] * 300})
     assert not found.keep
+    assert "(worse)" in " ".join(found.lines)
 
 
 def test_a_cost_the_interval_cannot_rule_out_drops_it():
@@ -358,6 +360,7 @@ def test_a_cost_the_interval_cannot_rule_out_drops_it():
     wide = [outcome(steps=300.0 if n % 2 else 500.0) for n in range(300)]
     found = verdict({OWN: [outcome(steps=300.0)] * 300, USUAL_REALISTIC: wide})
     assert not found.keep
+    assert "Steps to finish (could be chance)" in " ".join(found.lines)
 
 
 def test_a_cost_smaller_than_the_tolerance_is_allowed():
