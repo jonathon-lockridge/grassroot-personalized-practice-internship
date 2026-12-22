@@ -23,6 +23,7 @@ from practice_engine.models import (
 )
 from practice_engine.selection import Pick
 from practice_engine.simulate import (
+    ABILITY_STRENGTH,
     ALL_STUDENT_TYPES,
     CHECKPOINTS,
     DEFAULT_PROFILE,
@@ -32,6 +33,7 @@ from practice_engine.simulate import (
     QUICK_FORGETTERS,
     SLOW_LEARNERS,
     STUDENT_TYPES,
+    TRUE_TRANSFERS,
     BktStudent,
     CurveStudent,
     RunResult,
@@ -42,15 +44,20 @@ from practice_engine.simulate import (
     _head_to_head,
     _quit_lines,
     _seeds,
+    ability_draws,
     compare,
+    compare_transfer,
     engine_policy,
     expert_order,
     format_report,
     format_summary,
+    format_transfer_report,
     main,
     make_random_policy,
     run_scenario,
     run_student,
+    transfer_verdict,
+    true_rise,
 )
 
 COURSE = (
@@ -618,3 +625,218 @@ def test_the_note_on_quitting_matches_the_code(capsys):
     main(["--types", "all", "--students", "1", "--max-steps", "20", "--course", str(COURSE)])
     printed = capsys.readouterr().out
     assert "quits before knowing every skill does not count as finished" in printed
+
+
+# Head start (T11f): the transfer test.
+
+
+def ability_course() -> Course:
+    """The tiny course, with an ability named on every step: "a" steps pick the idea,
+    "b" steps work it out and "c" steps read a graph."""
+    abilities = {"a": "pick_the_idea", "b": "work_it_out", "c": "read_a_graph"}
+    course = tiny_course()
+    for problem in course.problems:
+        problem.steps = [
+            step.model_copy(update={"ability": abilities[step.skill]}) for step in problem.steps
+        ]
+    return course
+
+
+def test_with_no_transfer_and_head_start_off_the_students_are_the_usual_ones():
+    course = ability_course()
+    usual = compare(course, students=3, seed=11, max_steps=120)
+    tested = compare_transfer(course, students=3, seed=11, max_steps=120)
+
+    for model in STUDENT_TYPES:
+        expected = [(r.steps_to_all_known, r.over_practice) for r in usual[(model, "Engine")]]
+        found = [(r.steps_to_all_known, r.over_practice) for r in tested[(model, 0.0, "off")]]
+        assert found == expected
+    assert {key[1] for key in tested} == set(TRUE_TRANSFERS)
+    assert {key[2] for key in tested} == {"off", "on"}
+
+
+def test_a_student_with_no_rise_draws_the_same_numbers_as_before():
+    course = ability_course()
+    for kind in (BktStudent, CurveStudent):
+        usual_rng, rise_rng = np.random.default_rng(5), np.random.default_rng(5)
+        usual = kind(course, usual_rng)
+        no_rise = kind(course, rise_rng, true_rise={"a": 0.0, "b": 0.0, "c": 0.0})
+        assert usual.knowledge_at(START) == no_rise.knowledge_at(START)
+        assert usual_rng.random() == rise_rng.random()  # the same draws were used up
+
+
+def test_a_curve_student_s_true_start_rises_by_exactly_the_rise():
+    course = ability_course()
+    student = CurveStudent(course, np.random.default_rng(5), true_rise={"b": 0.2})
+
+    known = student.knowledge_at(START)
+
+    assert known["b"] == pytest.approx(simulate._logistic(simulate.CURVE_START) + 0.2)
+    assert known["c"] == pytest.approx(simulate._logistic(simulate.CURVE_START))
+
+
+def test_bkt_students_with_a_rise_know_more_skills_at_the_start():
+    course = ability_course()
+    rise = {"a": 0.3, "b": 0.3, "c": 0.3}
+    known_without = known_with = 0
+    for seed in range(300):
+        known_without += sum(BktStudent(course, np.random.default_rng(seed)).knowledge().values())
+        raised = BktStudent(course, np.random.default_rng(seed), true_rise=rise)
+        known_with += sum(raised.knowledge().values())
+
+    assert known_with > known_without + 150  # about 0.4 x 900 against 0.1 x 900
+
+
+def test_a_curve_student_never_forgets_below_where_they_arrived():
+    course = ability_course()
+    student = CurveStudent(course, np.random.default_rng(5), true_rise={"c": 0.2})
+    arrived = student.knowledge_at(START)["c"]
+    student.answer(step_on(course, "c"), START)
+
+    long_after = student.knowledge_at(START + timedelta(days=200))["c"]
+
+    assert long_after == pytest.approx(arrived)
+
+
+def test_the_ability_readings_are_noisy_copies_of_the_hidden_strengths():
+    course = ability_course()
+    strengths, readings = ability_draws(course, 42)
+
+    assert set(strengths) == set(readings) == {"pick_the_idea", "work_it_out", "read_a_graph"}
+    assert all(ABILITY_STRENGTH[0] <= value <= ABILITY_STRENGTH[1] for value in strengths.values())
+    assert all(0 <= value <= 1 for value in readings.values())
+    assert readings != strengths
+    assert ability_draws(course, 42) == (strengths, readings)
+    assert ability_draws(course, 43) != (strengths, readings)
+
+
+def test_the_true_rise_follows_the_strength_of_a_skill_s_abilities():
+    course = ability_course()
+    strengths = {"pick_the_idea": 0.9, "work_it_out": 0.5, "read_a_graph": 0.1}
+
+    rise = true_rise(course, strengths, 0.25)
+
+    assert rise["a"] == pytest.approx(0.25 * 0.8)
+    assert rise["b"] == pytest.approx(0.25 * 0.4)
+    assert rise["c"] == pytest.approx(0.0)
+    assert true_rise(course, strengths, 0.0) == {"a": 0.0, "b": 0.0, "c": 0.0}
+
+
+def transfer_runs(off_on: dict[float, tuple[tuple, tuple]]) -> dict:
+    """Hand-made transfer results for both models: true transfer -> ((finished,
+    known) with head start off, the same with it on), 2 students each."""
+    results = {}
+    for model in STUDENT_TYPES:
+        for transfer, settings in off_on.items():
+            for setting, (finished, known) in zip(("off", "on"), settings, strict=True):
+                runs = [made_run(10 if n < finished else None, known) for n in range(2)]
+                results[(model, transfer, setting)] = runs
+    return results
+
+
+def test_the_verdict_turns_head_start_on_only_if_it_helps_and_costs_nothing():
+    helps = transfer_runs({0.0: ((1, 0.50), (1, 0.50)), 0.25: ((1, 0.50), (2, 0.55))})
+    no_help = transfer_runs({0.0: ((1, 0.50), (1, 0.50)), 0.25: ((1, 0.50), (1, 0.50))})
+    costs = transfer_runs({0.0: ((1, 0.50), (1, 0.48)), 0.25: ((1, 0.50), (2, 0.55))})
+    tie = transfer_runs({0.0: ((1, 0.50), (1, 0.49)), 0.25: ((1, 0.50), (2, 0.55))})
+
+    assert transfer_verdict({1: helps, 7: helps})[0] is True
+    assert transfer_verdict({1: no_help, 7: no_help})[0] is False
+    assert transfer_verdict({1: costs, 7: helps})[0] is False  # a 0.02 drop at transfer 0
+    assert transfer_verdict({1: tie, 7: tie})[0] is True  # a 0.01 drop is a tie
+    on, lines = transfer_verdict({1: helps, 7: costs})
+    assert on is False
+    assert any("costs" in line for line in lines)
+
+
+def test_the_verdict_needs_no_cost_even_where_head_start_helps():
+    # With transfer, more finished but a 0.02 drop in knowledge is not help.
+    mixed = transfer_runs({0.0: ((1, 0.50), (1, 0.50)), 0.25: ((1, 0.50), (2, 0.48))})
+
+    on, lines = transfer_verdict({1: mixed, 7: mixed})
+
+    assert on is False
+    assert any("costs" in line and "gains" in line for line in lines)
+
+
+def over_practice_runs(over_on: int) -> dict:
+    """Hand-made results where only over-practice can differ: 10 counted steps per
+    student, 5 of them over-practice with head start off, `over_on` with it on."""
+    results = {}
+    for model in STUDENT_TYPES:
+        for transfer in (0.0, 0.25):
+            for setting in ("off", "on"):
+                over = over_on if (setting == "on" and transfer > 0) else 5
+                run = made_run(10, 0.5)
+                run.counted_steps, run.over_practice = 10, over
+                results[(model, transfer, setting)] = [run, run]
+    return results
+
+
+def test_less_over_practice_alone_counts_as_help():
+    assert transfer_verdict({1: over_practice_runs(3)})[0] is True
+    assert transfer_verdict({1: over_practice_runs(5)})[0] is False
+
+
+def test_every_rule_line_shows_both_costs_and_gains():
+    # At transfer 0, on can only beat off by chance: say so instead of hiding it.
+    both_ways = transfer_runs({0.0: ((1, 0.50), (2, 0.48)), 0.25: ((1, 0.50), (2, 0.55))})
+
+    on, lines = transfer_verdict({1: both_ways})
+
+    assert on is False
+    zero = [line for line in lines if "true transfer 0.0" in line]
+    assert zero and all("costs" in line and "gains" in line for line in zero)
+    assert any("chance" in line for line in lines)
+    assert not any("costs nothing measurable" in line for line in lines)
+
+
+def test_the_on_runs_use_the_head_start_and_the_off_runs_do_not(monkeypatch):
+    course = ability_course()
+    given = []
+    real = simulate.run_student
+
+    def recording(course, student, policy, max_steps, start, **more):
+        given.append(more.get("starts"))
+        return real(course, student, policy, max_steps, start, **more)
+
+    monkeypatch.setattr(simulate, "run_student", recording)
+    compare_transfer(course, students=1, seed=3, max_steps=10, transfers=(0.0,))
+
+    # One student of each kind: off then on.
+    for kind_number in range(len(STUDENT_TYPES)):
+        student_seed, _ = simulate._seeds(3, kind_number, 0)
+        expected = simulate.head_start(course, ability_draws(course, student_seed)[1])
+        assert expected  # the draws do raise some starts
+        off, on = given[2 * kind_number], given[2 * kind_number + 1]
+        assert off is None
+        assert on == expected
+
+
+def test_seeds_without_transfer_is_refused(capsys):
+    with pytest.raises(SystemExit):
+        main(["--seeds", "1", "7", "--students", "1", "--course", str(COURSE)])
+    assert "--seeds" in capsys.readouterr().err
+
+
+def test_the_transfer_report_shows_off_and_on_for_each_model_and_transfer():
+    course = ability_course()
+    results = compare_transfer(course, students=2, seed=3, max_steps=60)
+
+    report = format_transfer_report(results)
+
+    for model in STUDENT_TYPES:
+        for transfer in TRUE_TRANSFERS:
+            assert f"{model} students, true transfer {transfer}" in report
+    assert report.count("  Off ") == report.count("  On ") == 2 * len(TRUE_TRANSFERS)
+
+
+def test_the_transfer_command_runs_and_gives_a_verdict(capsys):
+    main(
+        ["--transfer", "--seeds", "1", "2", "--students", "1", "--max-steps", "30"]
+        + ["--course", str(COURSE)]
+    )
+    printed = capsys.readouterr().out
+
+    assert "Seed 1" in printed and "Seed 2" in printed
+    assert "Verdict:" in printed

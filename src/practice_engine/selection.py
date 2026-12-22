@@ -995,7 +995,8 @@ class _Selector:
         If the walk never reaches MASTERED (the state's number did not come from these
         answers), `need_number=False` tries again with the streak alone.
         """
-        replay = new_mastery_state(self.course, self.state.nickname)
+        # From the same starting numbers as the state, head start included (T11f).
+        replay = new_mastery_state(self.course, self.state.nickname, self.state.starts)
         mastered_at: datetime | None = None
         last_check = self.now
         gap = 0  # position in REVIEW_DAYS
