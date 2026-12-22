@@ -48,9 +48,9 @@ The requests:
   each with its id, name, what it means, its number from 0 to 1, how many first
   tries practiced it, and the titles of the courses it was practiced in. Only
   abilities with at least one first try are listed. The other courses (courses.py)
-  and the list are loaded once, when the server starts, but problems written for the
-  other courses since then count too; if the list can't be read at the start, this
-  request is refused (503) and everything else works.
+  are loaded when the server starts, and what is written for them later counts too.
+  The list is read once, at the start; if it can't be read, this request is refused
+  (503) and no problems are written live until a restart, and practice goes on.
 - POST /api/report {nickname, problem_id, reason, note}: a student reports a problem
   (T7i). From then on it is not picked for anyone, and live writing does not count it
   as a fresh problem, until someone checks it and clears the report
@@ -82,7 +82,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from practice_engine import __version__
-from practice_engine.abilities import load_abilities
+from practice_engine.abilities import shared_abilities
 from practice_engine.ai import AIClient, AIConfigError, client_from_env, read_env_file
 from practice_engine.checking import can_read, check_answer, why_unreadable
 from practice_engine.courses import DATA, load_every_course
@@ -192,10 +192,10 @@ def create_app(
     head start from those abilities (T11f); off, mastery is exactly as without it.
     Stops with a ValueError if the course file has faults.
     """
-    # The shared list of abilities, read once here. If it can't be read, practice goes
-    # on without it: only the page's abilities are missing until a restart.
+    # The shared list of abilities, read once. If it can't be read, practice goes on,
+    # but without the page's abilities and without live writing until a restart.
     try:
-        listed = load_abilities()
+        listed = shared_abilities()
     except ValueError as error:
         listed = None
         print(f"The list of abilities could not be read, so none are shown: {error}")
@@ -240,8 +240,10 @@ def create_app(
         )
     # Every other course in the data folder, loaded once here, so a student's answers
     # there count toward their abilities (T11d). A broken one is left out with a line.
-    # Problems written for them later are picked up as they come (other_courses).
-    others, left_out = load_every_course(data_folder, course, course_path)
+    # What is written for them later is picked up as it comes (other_courses).
+    others, left_out = load_every_course(
+        data_folder, course, course_path, check_abilities=listed is not None
+    )
     for line in left_out:
         print(line)
     lessons = {lesson.id: lesson for unit in course.units for lesson in unit.lessons}
@@ -363,8 +365,8 @@ def create_app(
 
     def other_courses() -> list[Course]:
         """Every other course in the data folder, with the problems written for it so
-        far, by another server or the writing command too. Cheap: a file is read again
-        only when it has changed."""
+        far, by another server or the writing command too. A file is read again only
+        when it has changed, and then only the new problems are checked."""
         for known in others:
             for line in known.refresh():
                 print(line)

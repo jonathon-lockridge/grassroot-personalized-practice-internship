@@ -15,7 +15,7 @@ How to read this file: see models.py.
 import functools
 from collections.abc import Mapping, Sequence
 
-from practice_engine.abilities import ability_ids, load_abilities
+from practice_engine.abilities import ability_ids, shared_abilities
 from practice_engine.models import STEP_KINDS
 
 # The blind re-solve (check b, T7d). The solver sees only what a student sees.
@@ -288,7 +288,7 @@ def abilities_text() -> str:
     it means. Examples are left out, to keep the prompt short. Read once, like
     ability_ids, so the list shown and the list allowed never differ."""
     lines = ["Abilities (each step names the one that fits best):"]
-    lines += [f"- {a.id}: {a.name}. {a.means}" for a in load_abilities()]
+    lines += [f"- {a.id}: {a.name}. {a.means}" for a in shared_abilities()]
     return "\n".join(lines)
 
 

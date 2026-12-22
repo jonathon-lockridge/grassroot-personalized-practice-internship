@@ -17,9 +17,9 @@ from practice_engine import courses
 def no_real_data_folder(monkeypatch: pytest.MonkeyPatch) -> None:
     real = courses._checked_course
 
-    def guarded(path: Path):
+    def guarded(path: Path, *options):
         if courses.DATA in Path(path).resolve().parents:
             pytest.fail("This test loads the real data/ folder: give create_app a data_folder.")
-        return real(path)
+        return real(path, *options)
 
     monkeypatch.setattr(courses, "_checked_course", guarded)
