@@ -167,19 +167,22 @@ Nothing here knows about algebra or physics, and nothing here touches the web
 server or stored data.
 """
 
+from bisect import bisect_right
 from collections.abc import Set
 from datetime import UTC, datetime, timedelta
 from typing import Literal, get_args
 
 from pydantic import BaseModel
 
+from practice_engine.engine_ideas import LIVE_IDEAS, EngineIdeas
 from practice_engine.mastery import (
-    MASTERED,
-    MASTERY_STREAK,
     START_MASTERY,
+    USUAL_BAR,
+    MasteryBar,
     chance_correct,
     counts_as_right,
     has_mastery_streak,
+    mastery_bar,
     new_mastery_state,
     right_after_hint,
     step_table,
@@ -287,6 +290,7 @@ def next_problems(
     count: int = 3,
     focus: set[str] | None = None,
     held: Set[str] = frozenset(),
+    ideas: EngineIdeas = LIVE_IDEAS,
 ) -> list[Pick]:
     """Up to `count` next problems for the student, most important first.
 
@@ -297,16 +301,17 @@ def next_problems(
     `history` is the step answers of this student (answers by other students are
     ignored), and `now` is the current date and time (passed in so that tests can
     choose it). A batch never goes past MAX_BATCH_SKILLS skills, so a `count` above
-    that can give fewer picks once those skills run out of problems.
+    that can give fewer picks once those skills run out of problems. `ideas` is the trial
+    ideas that are on (T13, engine_ideas.py).
     Stops with a ValueError if the state is for a different course, or if the times
     mix ones with a time zone and ones without (they cannot be compared).
     """
     history, skill_of_step = _own_history(course, state, history, now)
     focus = focus or None  # an empty set means no lesson: the whole course
     if not history:
-        return _starting_check(course, state, count, focus, held)
+        return _starting_check(course, state, count, focus, held, ideas)
 
-    selector = _Selector(course, state, history, now, skill_of_step, focus, held)
+    selector = _Selector(course, state, history, now, skill_of_step, focus, held, ideas)
     return _fill_batch(selector, count)
 
 
@@ -490,6 +495,7 @@ def next_problem(
     focus: set[str] | None = None,
     taught: set[str] | None = None,
     held: Set[str] = frozenset(),
+    ideas: EngineIdeas = LIVE_IDEAS,
 ) -> Pick | None:
     """The one next problem for a student practicing one lesson, whose skills are
     `focus` (None: the whole course), or None when nothing fresh is left today (see
@@ -498,16 +504,16 @@ def next_problem(
     problem just answered. `taught`, if given, is the skills taught so far (this
     lesson's and the earlier lessons', in curriculum order): a problem with a step on
     any other skill comes after one without, so a follow-up never lands in a topic
-    the student has not met. `held` is as in next_problems. Stops with a ValueError
-    as next_problems does."""
+    the student has not met. `held` and `ideas` are as in next_problems. Stops
+    with a ValueError as next_problems does."""
     history, skill_of_step = _own_history(course, state, history, now)
     if focus is not None:
         # A lesson of only general skills keeps them; otherwise they go.
         focus = set(focus) - _general(course) or set(focus)
     if not history:
-        picks = _starting_check(course, state, 1, focus, held)
+        picks = _starting_check(course, state, 1, focus, held, ideas)
         return picks[0] if picks else None
-    selector = _Selector(course, state, history, now, skill_of_step, focus, held)
+    selector = _Selector(course, state, history, now, skill_of_step, focus, held, ideas)
     if taught is not None:
         selector.taught = set(taught) | selector.general
 
@@ -579,6 +585,7 @@ def _starting_check(
     count: int,
     focus: set[str] | None = None,
     held: Set[str] = frozenset(),
+    ideas: EngineIdeas = LIVE_IDEAS,
 ) -> list[Pick]:
     """Rule 1: a short set for a new student, covering as many skills as it can.
 
@@ -612,6 +619,8 @@ def _starting_check(
             # Python compares these tuples item by item, so the first item matters most.
             # A minus sign turns "smaller is better" into "bigger is better".
             score = (len(new_skills & starting_skills), -problem.difficulty, len(new_skills))
+            if ideas.easy_wins_first:
+                score = (_easy_win(state, problem, 0), *score)
             if new_skills and (best is None or score > best_score):
                 best, best_score = problem, score
         if best is None:
@@ -638,6 +647,16 @@ def _starting_check(
     return picks
 
 
+# Trial idea easy_wins_first (T13): its code goes here.
+def _easy_win(state: MasteryState, problem: Problem, answered: int) -> float:
+    """How much of an easy, quick win `problem` would be now; the most wins, so give 0
+    for every problem when the student needs no easy win. `answered` is how many first
+    tries the student has made. The starting check compares by this before anything
+    else; later picks compare by it right after the 24-hour rule (see
+    _Selector.best_problem). Not written yet: 0 for every problem."""
+    return 0.0
+
+
 class _Selector:
     """What the rules need to know about one student, worked out once.
 
@@ -654,8 +673,10 @@ class _Selector:
         skill_of_step: dict[tuple[str, int], str],
         focus: set[str] | None = None,
         held: Set[str] = frozenset(),
+        ideas: EngineIdeas = LIVE_IDEAS,
     ) -> None:
         self.course = course
+        self.ideas = ideas  # the trial ideas that are on (T13)
         self.focus = focus  # the skills of the lesson being practiced, or None
         self.held = held  # reported problems: never picked (T7i)
         # The skills taught so far, when practicing a lesson (see next_problem), or None.
@@ -681,11 +702,14 @@ class _Selector:
             self.tries_of[self.skill_of(answer)].append(answer)
         # The same test as mastery.is_mastered (a high number and a streak), worked out
         # from the lists just built instead of searching the whole history per skill.
-        self.mastered = {
-            skill.id: self.mastery[skill.id] >= MASTERED
-            and has_mastery_streak(self.tries_of[skill.id])
-            for skill in course.skills
-        }
+        self.steps = step_table(course)
+        self.mastered = {}
+        for skill in course.skills:
+            tries = self.tries_of[skill.id]
+            bar = mastery_bar(self.first_tries, tries, self.steps, ideas)
+            self.mastered[skill.id] = self.mastery[skill.id] >= bar.number and has_mastery_streak(
+                tries, bar.streak
+            )
         # Problems answered (any step, any try) within the last REPEAT_HOURS hours.
         since = now - timedelta(hours=REPEAT_HOURS)
         self.recent = {answer.problem_id for answer in history if answer.answered_at > since}
@@ -700,6 +724,10 @@ class _Selector:
             problem.id: set().union(*(self.families[step.skill] for step in problem.steps))
             for problem in course.problems
         }
+        # The review gaps, in days, for this student.
+        self.review_days = REVIEW_DAYS
+        if ideas.shorter_reviews_when_forgetful:
+            self.review_days = self._forgetful_review_days()
 
     def focus_first(self, targets: list["_Target"]) -> list["_Target"]:
         """With a lesson being practiced, its skills first, keeping each side's order.
@@ -985,7 +1013,8 @@ class _Selector:
         Walks the skill's first tries, oldest first, working its number out again with
         update_mastery (the engine keeps no record of past numbers). The skill counts
         as mastered at the first right first try after which the number is at least
-        MASTERED and the last MASTERY_STREAK first tries were right. After that, a
+        MASTERED and the last MASTERY_STREAK first tries were right (or whatever
+        mastery_bar asked for at that moment). After that, a
         right first try once the current gap has passed is a review: it moves to the
         next gap. A right try before then does not, so the gaps only grow when the
         student remembered the skill across them (research report, change 5). A miss
@@ -999,10 +1028,10 @@ class _Selector:
         replay = new_mastery_state(self.course, self.state.nickname, self.state.starts)
         mastered_at: datetime | None = None
         last_check = self.now
-        gap = 0  # position in REVIEW_DAYS
+        gap = 0  # position in review_days
         streak = 0
-        for answer in self.tries_of[skill_id]:
-            replay = update_mastery(replay, answer, self.course)
+        for tried, answer in enumerate(self.tries_of[skill_id], start=1):
+            replay = update_mastery(replay, answer, self.course, self.ideas)
             if right_after_hint(answer):
                 continue  # skipped, as in is_mastered: neither builds nor breaks the streak
             if not counts_as_right(answer):
@@ -1011,16 +1040,37 @@ class _Selector:
                 continue
             streak += 1
             if mastered_at is None:
-                high = replay.mastery[skill_id] >= MASTERED or not need_number
-                if streak >= MASTERY_STREAK and high:
+                bar = self._bar_after(skill_id, tried)
+                high = replay.mastery[skill_id] >= bar.number or not need_number
+                if streak >= bar.streak and high:
                     mastered_at = last_check = answer.answered_at
                     gap = 0
-            elif (answer.answered_at.date() - last_check.date()).days >= REVIEW_DAYS[gap]:
-                gap = min(gap + 1, len(REVIEW_DAYS) - 1)
+            elif (answer.answered_at.date() - last_check.date()).days >= self.review_days[gap]:
+                gap = min(gap + 1, len(self.review_days) - 1)
                 last_check = answer.answered_at
         if mastered_at is None:
             return self._review_schedule(skill_id, need_number=False) if need_number else None
-        return mastered_at, last_check, REVIEW_DAYS[gap]
+        return mastered_at, last_check, self.review_days[gap]
+
+    def _bar_after(self, skill_id: str, tried: int) -> MasteryBar:
+        """What the skill needed to count as mastered just after its first `tried` first
+        tries, from only the answers given by then."""
+        if not (self.ideas.notice_fast_learner or self.ideas.extra_check_when_guessable):
+            return USUAL_BAR  # nothing moves the bar, so skip gathering the answers
+        skill_tries = self.tries_of[skill_id][:tried]
+        # first_tries is in time order, so everything up to this moment is a front part.
+        until = bisect_right(
+            self.first_tries, skill_tries[-1].answered_at, key=lambda answer: answer.answered_at
+        )
+        return mastery_bar(self.first_tries[:until], skill_tries, self.steps, self.ideas)
+
+    # Trial idea shorter_reviews_when_forgetful (T13): its code goes here.
+    def _forgetful_review_days(self) -> tuple[int, ...]:
+        """The review gaps, in days, for this student: shorter ones if their answers show
+        that they forget mastered skills fast. Worked out once, last in __init__, so
+        every other fact about the student is ready to use. Not written yet: the usual
+        REVIEW_DAYS."""
+        return REVIEW_DAYS
 
     def new(self) -> list[_Target]:
         """Rule 5: skills never tried whose prerequisites are ready, in course order."""
@@ -1115,10 +1165,17 @@ class _Selector:
                     problem.id in self.seen,
                 ),
             )
+
+        def fit(problem: Problem) -> tuple:
+            order = self._fit(problem, previous, target.skill, challenge)
+            if self.ideas.easy_wins_first:
+                # After items 0 and 1 (taught, and the 24-hour rule), before the rest.
+                win = _easy_win(self.state, problem, len(self.first_tries))
+                order = (*order[:2], -win, *order[2:])
+            return order
+
         # min() keeps the first of equal problems, so course order breaks ties.
-        return min(
-            candidates, key=lambda problem: self._fit(problem, previous, target.skill, challenge)
-        )
+        return min(candidates, key=fit)
 
     def _fit(
         self, problem: Problem, previous: Problem, target_skill: str, challenge: Challenge
