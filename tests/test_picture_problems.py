@@ -573,7 +573,7 @@ def test_the_generate_command_offers_the_courses_pictures(tmp_path, capsys) -> N
     folder.mkdir()
     course = leaf_course(source_based=True)
     save_course(folder, course, [(course.pictures[0], PNG)])
-    ai = FakeAI({"ideas": [{"ideas": []}]})
+    ai = FakeAI({"ideas": lambda user: {"ideas": []}})
 
     assert main(["test-biology", "--lesson", "1_1_leaves"], ai, tmp_path) == 0
 
@@ -1095,3 +1095,95 @@ def test_the_picture_rules_do_not_contradict_each_other(tmp_path) -> None:
 def test_the_description_gives_a_student_something_to_reason_from() -> None:
     look = " ".join(prompts.PICTURE_LOOK_SYSTEM.split())
     assert "larger, thicker, narrower" in look and "what each arrow or line joins" in look
+
+
+# Picture ideas are not lost without a word (review, 2026-12-22).
+
+
+def test_a_needless_picture_and_the_reviewers_notes_reach_the_writer_together(tmp_path) -> None:
+    # Each check hid the next one's faults, so a picture problem's last try was often
+    # the first the reviewer saw.
+    course = leaf_course()
+    review = good_review()
+    review["scores"]["hints_help"] = 3
+    review["notes"]["hints_help"] = "Step 2's hint is vague."
+    ai = FakeAI({"solve": lambda user: {"steps": RIGHT}, "review": [review]})
+
+    faults = check_problem(
+        ai, course, lesson(course), picture_problem(), [], folder=with_file(tmp_path)
+    )
+
+    assert len(faults) == 2 and "never saw the picture" in faults[0]
+    assert faults[1] == "review, hints_help (3/5): Step 2's hint is vague."
+
+
+def two_skill_course() -> Course:
+    course = leaf_course(
+        skills=[
+            {"id": "leaf_parts", "name": "the parts of a leaf"},
+            {"id": "leaf_food", "name": "how a leaf makes food"},
+        ]
+    )
+    lesson(course).skills = ["leaf_parts", "leaf_food"]
+    return course
+
+
+def test_a_lesson_with_a_picture_and_no_idea_on_it_is_asked_once_more(tmp_path) -> None:
+    course = two_skill_course()
+    # The first idea on the picture practices only a skill the picture does not suit.
+    first = [idea_reply("Unsuited", skills=["leaf_food"]), idea_reply("Plain", picture="")]
+    ai = FakeAI({"ideas": [{"ideas": first}, {"ideas": [idea_reply("On the picture")]}]})
+    dropped: list[str] = []
+
+    kept = brainstorm(ai, course, lesson(course), folder=with_file(tmp_path), dropped=dropped)
+
+    assert [(i.title, i.picture) for i in kept] == [
+        ("Plain", ""),
+        ("On the picture", PICTURE["id"]),
+    ]
+    assert len(ai.calls) == 2 and "None of these ideas" in ai.calls[1][1]
+    assert dropped == [
+        "'Unsuited': it practices no skill of this lesson that its source or picture suits."
+    ]
+
+
+def test_an_idea_on_the_picture_or_a_focus_means_no_second_ask(tmp_path) -> None:
+    course = leaf_course()
+    folder = with_file(tmp_path)
+    ai = FakeAI({"ideas": [{"ideas": [idea_reply()]}]})
+    assert len(brainstorm(ai, course, lesson(course), folder=folder)) == 1
+    # Live writing asks for a few ideas on one skill, and takes the first that fits.
+    ai = FakeAI({"ideas": [{"ideas": [idea_reply(picture="")]}]})
+    assert len(brainstorm(ai, course, lesson(course), focus="leaf_parts", folder=folder)) == 1
+
+
+def test_the_chooser_is_told_to_keep_an_idea_on_a_picture() -> None:
+    course = leaf_course()
+    plain = Idea.model_validate(idea_reply("Plain", picture=""))
+    pictured = Idea.model_validate(idea_reply("On the picture"))
+    for ideas, told in (([plain, pictured], True), ([plain], False)):
+        ai = FakeAI({"choose": [{"titles": ["Plain"]}]})
+        choose_ideas(ai, course, lesson(course), ideas, keep=1)
+        assert ("at least one idea built on a picture" in ai.calls[0][1]) is told
+
+
+def test_the_generate_command_says_what_became_of_the_picture_ideas(tmp_path, capsys) -> None:
+    from practice_engine.generate import main
+
+    folder = tmp_path / "test-biology"
+    folder.mkdir()
+    course = leaf_course()
+    save_course(folder, course, [(course.pictures[0], PNG)])
+    ai = picture_ai()
+    ai.replies["ideas"] = [{"ideas": [idea_reply(), idea_reply("Made up", picture="nope")]}]
+    ai.replies["choose"] = [{"titles": ["Name the layers"]}]
+
+    assert main(["test-biology", "--lesson", "1_1_leaves", "--count", "1"], ai, tmp_path) == 0
+
+    shown = capsys.readouterr().out
+    assert "1 usable idea, 1 on a picture; writing 1, 1 on a picture." in shown
+    lines = (tmp_path / "generated" / "test-biology" / "report.jsonl").read_text().splitlines()
+    first = json.loads(lines[0])
+    assert [i["title"] for i in first["ideas"]] == ["Name the layers"]
+    assert first["dropped_ideas"] == ["'Made up': it names no picture of this lesson."]
+    assert first["chosen"] == ["Name the layers"]

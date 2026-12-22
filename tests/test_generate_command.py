@@ -63,7 +63,7 @@ def test_a_problem_that_passes_is_kept_where_the_page_finds_it(tmp_path, capsys)
     shown = capsys.readouterr().out
     assert "Passed: Who wrote it and why" in shown and "1 of 1 problems passed" in shown
     report = (tmp_path / "generated" / "test-history" / "report.jsonl").read_text().splitlines()
-    assert json.loads(report[0])["status"] == "passed"
+    assert json.loads(report[1])["status"] == "passed"
 
 
 def test_running_out_of_budget_keeps_what_passed_and_says_so(tmp_path, capsys) -> None:
@@ -96,7 +96,7 @@ def test_a_dropped_problem_says_its_last_fault(tmp_path, capsys) -> None:
     shown = capsys.readouterr().out
     assert "Dropped: Who wrote it and why, after 3 tries" in shown and "Vague." in shown
     report = (tmp_path / "generated" / "test-history" / "report.jsonl").read_text()
-    assert json.loads(report.splitlines()[0])["last_draft"]["source"] == "town_letter"
+    assert json.loads(report.splitlines()[1])["last_draft"]["source"] == "town_letter"
 
 
 def test_an_unreadable_abilities_list_stops_with_a_plain_message(

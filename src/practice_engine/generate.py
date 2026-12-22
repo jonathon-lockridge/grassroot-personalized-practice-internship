@@ -86,6 +86,8 @@ from practice_engine.models import (
 # that a student meets no exact repeat for a few days (decided 2026-11-29).
 IDEAS_PER_LESSON = 12
 PROBLEMS_PER_LESSON = 6
+# How many ideas are asked for again when a lesson has a picture and no idea uses it.
+PICTURE_IDEAS = 4
 # A problem that fails its checks is rewritten at most this many times, then dropped.
 MAX_REWRITES = 2
 # The longest problem id made from a title, in characters.
@@ -263,6 +265,7 @@ def brainstorm(
     avoid: Sequence[str] = (),
     *,
     folder: Path | None = None,
+    dropped: list[str] | None = None,
 ) -> list[Idea]:
     """One AI call lists `count` different ideas for the lesson. Ideas that use a skill
     not taught yet, that practice none of the lesson's own skills, or that repeat an
@@ -270,7 +273,9 @@ def brainstorm(
     practice that skill (others are thrown away), and `difficulty` (1 to 3) asks for
     ideas that hard. `avoid` lists titles of problems that already exist. The lesson's
     pictures saved in the course `folder` are offered too; an idea names a source or a
-    picture, never both."""
+    picture, never both. When no idea on a picture is left, one more call asks for some
+    (not with `focus`: live writing needs one idea, on any kind of problem). Why each
+    idea was thrown away is added to `dropped`, a plain line each, if it is given."""
     taught = taught_skills(course, lesson)
     user = (
         _lesson_text(course, lesson) + f"\n\nList {count} different problem ideas for this lesson."
@@ -334,36 +339,66 @@ def brainstorm(
                 "\nEvery idea is built around one source or one picture: name its id."
                 " Choose one from this lesson's time and topic."
             )
-    reply = ai.ask(
-        "ideas",
-        prompts.IDEAS_SYSTEM,
-        user,
-        prompts.ideas_schema(_ordered_skills(course, taught), source_ids, picture_ids),
-    )
+    schema = prompts.ideas_schema(_ordered_skills(course, taught), source_ids, picture_ids)
     kept: list[Idea] = []
-    seen: set[str] = set()
-    for item in _list_in(reply, "ideas"):
-        try:
-            idea = Idea.model_validate(item)
-        except ValidationError:
-            continue
-        idea = _suited(course, lesson, idea)
-        skills = set(idea.skills)
-        if not skills or not skills <= taught or not skills & set(lesson.skills):
-            continue
-        if idea.title.casefold() in seen:
-            continue
-        if focus is not None and focus not in skills:
-            continue
-        if idea.source and source_of(course, idea.source) is None:
-            continue
-        if idea.picture and (idea.picture not in picture_ids or idea.source):
-            continue
-        if course.source_based and not idea.source and not idea.picture:
-            continue
-        seen.add(idea.title.casefold())
-        kept.append(idea)
+
+    def keep_usable(reply: object) -> None:
+        for item in _list_in(reply, "ideas"):
+            try:
+                idea = _suited(course, lesson, Idea.model_validate(item))
+            except ValidationError:
+                why, title = "it does not have an idea's shape", str(item)[:80]
+            else:
+                why, title = _unusable(course, lesson, idea, kept, focus, picture_ids), idea.title
+            if not why:
+                kept.append(idea)
+            elif dropped is not None:
+                dropped.append(f"'{title}': {why}.")
+
+    reply = ai.ask("ideas", prompts.IDEAS_SYSTEM, user, schema)
+    keep_usable(reply)
+    if picture_ids and focus is None and not any(idea.picture for idea in kept):
+        # Real run (2026-12-21): the lesson's picture got no idea, with nothing to say why.
+        listed = [i for i in _list_in(reply, "ideas") if isinstance(i, dict)]
+        titles = "; ".join(str(item.get("title")) for item in listed)
+        user += (
+            f"\n\nNone of these ideas, listed already, can be used on a picture: {titles}."
+            f" This time list only {PICTURE_IDEAS} new ideas, every one built around one of"
+            " the pictures above and practicing a skill of this lesson that its picture suits."
+        )
+        keep_usable(ai.ask("ideas", prompts.IDEAS_SYSTEM, user, schema))
     return kept
+
+
+def _unusable(
+    course: Course,
+    lesson: Lesson,
+    idea: Idea,
+    kept: list[Idea],
+    focus: str | None,
+    picture_ids: list[str],
+) -> str:
+    """Why an idea cannot be used for the lesson, or "" when it can. `kept` are the
+    ideas before it, and `picture_ids` the pictures it may name."""
+    taught = taught_skills(course, lesson)
+    skills = set(idea.skills)
+    if not skills & set(lesson.skills):
+        return "it practices no skill of this lesson that its source or picture suits"
+    if not skills <= taught:
+        return "it uses a skill not taught yet"
+    if idea.title.casefold() in {other.title.casefold() for other in kept}:
+        return "an earlier idea has its title"
+    if focus is not None and focus not in skills:
+        return f"it does not practice {focus}"
+    if idea.source and source_of(course, idea.source) is None:
+        return "it names no source of the course"
+    if idea.picture and idea.source:
+        return "it names both a source and a picture"
+    if idea.picture and idea.picture not in picture_ids:
+        return "it names no picture of this lesson"
+    if course.source_based and not idea.source and not idea.picture:
+        return "it is built around no source or picture"
+    return ""
 
 
 def _suited(course: Course, lesson: Lesson, idea: Idea) -> Idea:
@@ -396,6 +431,12 @@ def choose_ideas(
         + f"\n\nChoose the best {keep} of these ideas:\n"
         + json.dumps(listed, ensure_ascii=False, indent=1)
     )
+    if any(idea.picture for idea in ideas):
+        user += (
+            '\n\nAn idea with a "picture" is built around a real picture found for this '
+            "lesson because reading it helps a student learn. Choose at least one idea "
+            "built on a picture."
+        )
     reply = ai.ask("choose", prompts.CHOOSE_SYSTEM, user, prompts.choose_schema())
     by_title = {idea.title.casefold(): idea for idea in ideas}
     chosen: list[Idea] = []
@@ -843,10 +884,12 @@ def check_problem(
     written problems only, decided 2026-12-21) and, with a source, quotations word for
     word from it, all in code; then (b) the blind
     re-solve (and, with a source or a picture, a solve without it, which must fail on
-    most steps) and (d) the quality review, which ask the AI. A problem built on a
-    picture is checked with the picture itself, read from the course `folder`; if its
-    saved copy is missing, that is a fault before any AI call. An empty list means it
-    passed every check."""
+    most steps) and (d) the quality review, which ask the AI. A problem that does not
+    need its source or picture is reviewed all the same, so the writer hears both at
+    once and has a rewrite left for the reviewer's notes (review, 2026-12-22). A
+    problem built on a picture is checked with the picture itself, read from the course
+    `folder`; if its saved copy is missing, that is a fault before any AI call. An empty
+    list means it passed every check."""
     faults = lesson_faults(course, lesson, problem, focus)
     if faults:
         return faults
@@ -863,9 +906,7 @@ def check_problem(
     if faults:
         return faults
     faults = source_needed_faults(ai, problem, source) + picture_needed_faults(ai, problem, picture)
-    if faults:
-        return faults
-    return review_faults(
+    return faults + review_faults(
         ai,
         problem,
         lesson,
@@ -969,6 +1010,7 @@ def main(
         )
         return 2
     save_to = data / "generated" / args.course / "problems.json"
+    report_to = save_to.with_name("report.jsonl")
     written, skipped = load_generated(course, save_to, folder=folder)
     course.problems = [*course.problems, *written]
     for line in skipped:
@@ -986,8 +1028,21 @@ def main(
     reports: list[ProblemReport] = []
     stopped = ""
     try:
-        ideas = brainstorm(ai, course, lesson, avoid=[p.title for p in siblings], folder=folder)
+        lost: list[str] = []
+        titles = [p.title for p in siblings]
+        ideas = brainstorm(ai, course, lesson, avoid=titles, folder=folder, dropped=lost)
         chosen = choose_ideas(ai, course, lesson, ideas, keep=args.count) if ideas else []
+        _append_line(
+            report_to,
+            {
+                "lesson": lesson.id,
+                "ideas": [idea.model_dump() for idea in ideas],
+                "dropped_ideas": lost,
+                "chosen": [idea.title for idea in chosen],
+                "spent_usd": ai.spent_usd,
+            },
+        )
+        print(_ideas_line(ideas, chosen))
         for idea in chosen:
             taken = {p.id for p in course.problems} | saved_ids(save_to)
             problem, report = make_problem(ai, course, lesson, idea, taken, siblings, folder=folder)
@@ -1001,7 +1056,9 @@ def main(
         stopped = str(error)
     except (AIConfigError, AIUnavailable) as error:
         stopped = str(error)
-    _append_reports(save_to.with_name("report.jsonl"), lesson.id, reports, ai.spent_usd)
+    for report in reports:
+        line = {"lesson": lesson.id, **report.model_dump(), "spent_usd": ai.spent_usd}
+        _append_line(report_to, line)
     passed = sum(report.status == "passed" for report in reports)
     if stopped:
         print(f"Stopped: {stopped}")
@@ -1021,12 +1078,20 @@ def _report_line(report: ProblemReport) -> str:
     return f"Dropped: {report.idea.title}, after {tries} tries. Last fault: {last}"
 
 
-def _append_reports(path: Path, lesson_id: str, reports: list[ProblemReport], spent: float) -> None:
+def _ideas_line(ideas: list[Idea], chosen: list[Idea]) -> str:
+    """One plain line on the brainstorm, so a run shows what became of the picture ideas."""
+    pictured = [sum(bool(idea.picture) for idea in some) for some in (ideas, chosen)]
+    return (
+        f"{len(ideas)} usable idea{'' if len(ideas) == 1 else 's'}, {pictured[0]} on a picture; "
+        f"writing {len(chosen)}, {pictured[1]} on a picture."
+    )
+
+
+def _append_line(path: Path, line: dict) -> None:
+    """Add one line to the report file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as file:
-        for report in reports:
-            line = {"lesson": lesson_id, **report.model_dump(), "spent_usd": spent}
-            file.write(json.dumps(line, ensure_ascii=False) + "\n")
+        file.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":
