@@ -20,6 +20,7 @@ from ai_fakes import (
     work_lesson,
 )
 
+from practice_engine.agent_report import cause_of
 from practice_engine.ai import FakeAI
 from practice_engine.generation_checks import (
     MAX_STEPS,
@@ -28,6 +29,7 @@ from practice_engine.generation_checks import (
     SOLVE_VARIANTS,
     ability_faults,
     giveaway_faults,
+    hint_word_faults,
     resolve_faults,
     review_faults,
     rule_faults,
@@ -558,3 +560,55 @@ def test_the_reviewer_sees_each_step_ability_and_judges_its_fit() -> None:
     assert '"ability": "work_it_out"' in ai.calls[0][1]
     assert "ability" in RUBRIC["skill_fit"] and RUBRIC["skill_fit"].endswith("?")
     assert "ability" in REVIEW_SYSTEM
+
+
+# Hints that point at the right option by its words (agent test run, 2026-12-22).
+
+LEVER = "The lever turns freely because the bolt was loosened"
+
+
+def two_hints(first: str, second: str, question: str = "Which is also right?") -> Problem:
+    """A problem of two choice steps with these hints. Only the right option of step 1
+    says "lever", "turns" or "bolt"; only the right option of step 2 says "debt"."""
+    problem = a_choice_problem(LEVER, ["The wheel is rusty", "The rope is wet"], hint=first)
+    step = problem.steps[1]
+    step.prompt = question
+    step.options = ["It paid a debt", "It paid a fine", "It paid a toll"]
+    step.answer = "It paid a debt"
+    step.feedback = {"It paid a fine": "No.", "It paid a toll": "No."}
+    step.hint = second
+    return problem
+
+
+def test_hints_that_use_words_only_the_right_options_have_are_a_fault() -> None:
+    faults = hint_word_faults(two_hints("Look at the bolt.", "Who still had debts to settle?"))
+
+    assert len(faults) == 1
+    assert faults[0].startswith("problem: in steps 1 and 2 the hint names a word")
+    assert "step 1: bolt" in faults[0] and "step 2: debt" in faults[0]
+
+
+def test_one_such_hint_alone_may_be_chance_and_is_no_fault() -> None:
+    assert hint_word_faults(two_hints("Look at the bolt.", "Ask who gained by it.")) == []
+
+
+def test_a_hint_word_from_the_question_or_a_wrong_option_too_points_nowhere() -> None:
+    asked = two_hints("Look at the bolt.", "Think of the debt.", "What did it do about the debt?")
+    assert hint_word_faults(asked) == []  # the question already said "debt"
+    both = two_hints("Look at the bolt.", "Was it a debt or a fine?")
+    assert hint_word_faults(both) == []  # it names a wrong option as well
+    small = two_hints("Look at the bolt.", "What had it paid, and which would that have been?")
+    assert hint_word_faults(small) == []  # "paid" is in every option
+
+
+def test_the_hint_word_check_is_for_new_problems_only() -> None:
+    # Two older problems of the course would fail it; they keep loading.
+    leaky = two_hints("Look at the bolt.", "Who still had debts to settle?")
+    assert not any("names a word" in fault for fault in rule_faults(leaky))
+    for name in ("push_cart", "drag_crate", "force_graph"):
+        assert hint_word_faults(real_problem(name)) == []
+
+
+def test_the_agent_report_files_the_hint_word_fault_under_hints() -> None:
+    leaky = two_hints("Look at the bolt.", "Who still had debts to settle?")
+    assert cause_of(hint_word_faults(leaky)[0]) == "hint_shows_answer"
