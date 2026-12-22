@@ -24,6 +24,7 @@ How to read this file: see models.py.
 
 import json
 import re
+from collections.abc import Set
 
 from practice_engine import prompts
 from practice_engine.ai import AIClient, Image
@@ -137,81 +138,154 @@ def ability_faults(problem: Problem) -> list[str]:
 # Words in a picture's caption that name its kind, not its content, so they never
 # give an answer away (decided 2026-12-21).
 CAPTION_PLAIN_WORDS = frozenset(
-    "diagram diagrams picture pictures cartoon cartoons photo photograph chart charts "
-    "drawing drawings illustration image images version multilingual english labelled "
-    "labeled unlabelled unlabeled svg png jpg jpeg with from that this showing unknown".split()
+    "diagram picture cartoon photo photograph chart drawing illustration image version "
+    "figure multilingual english labelled labeled unlabelled unlabeled svg png jpg jpeg "
+    "with from that this showing unknown".split()
 )
+# Little words an option may have and the caption lack ("It is a stoma" beside "Stoma
+# diagram"). Never "no" or "not", which change what an option says.
+_SMALL_WORDS = frozenset("a an and at in is it its of on or the to was".split())
+# Scripts written without spaces between words (Chinese, Japanese, Thai).
+_UNSPACED = re.compile(r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]")
 
 
 def caption_faults(problem: Problem, picture: Picture | None) -> list[str]:
     """Steps the picture's caption answers. The page prints the picture's title, maker
     and date under it, so every student reads them, and the caption cannot change
-    (Commons gives it). A choice step fails when a caption word of 4 or more letters
-    is in its right option, in no wrong option, and not already in the problem's own
-    words; a number step with a fixed answer fails when that number is in the title,
-    or is the year in the date, and not in the problem's words. A word and the same
-    word with an "s" on the end count as one; other forms of a word (artery, arteries)
-    do not: this catches only a caption that names an answer word for word, and the
-    writer and reviewer are told to watch for one that implies it. Checked on the
-    first variant, for newly written problems only, like ability_faults (decided
-    2026-12-21, after "Atherosclerosis diagram" gave a heart problem away)."""
+    (Commons gives it). Sharing a word with the caption is no fault: the caption must
+    name the whole answer, and the problem's own words must not name it already.
+
+    - A choice step fails when the title names its right option and no wrong one: the
+      option is in the title as a phrase, or every word that sets it apart from the
+      wrong options is in the title (or is the date's year). The maker's name counts
+      only when the option is that name.
+    - A number step with a fixed answer fails when the title, or the date's year, gives
+      exactly that number. Numbers that only label a file or figure do not count.
+    - An order step fails when the title lists all its items in the right order.
+
+    A formula, a number written as a word ("four chambers"), another form of a word
+    (artery, arteries) and a caption that only implies the answer are left to the
+    solve without the picture and the reviewer. A template is checked in every variant.
+    For newly written problems only, like ability_faults (decided 2026-12-21, after
+    "Atherosclerosis diagram" gave a heart problem away; reworked in review 2026-12-22,
+    when one shared word refused good steps and exact titles passed)."""
     if picture is None:
         return []
-    try:
-        filled = fill_problem(problem, 1) if is_template(problem) else problem
-    except FormulaError:
-        return []  # the hint check reports a problem that cannot be filled in
-    caption = f"{picture.title} {picture.author}"
-    words = {
-        _singular(word): word
-        for word in _plain(caption).split()
-        if len(word) >= 4 and not word.isdigit() and word not in CAPTION_PLAIN_WORDS
-    }
-    numbers = list(_numbers_in(caption).values())
-    numbers += [value for value in _numbers_in(picture.date).values() if value >= 100]
-    faults = []
-    for position, (step, shown) in enumerate(
-        zip(problem.steps, filled.steps, strict=True), start=1
-    ):
-        said = f"{filled.title} {filled.prompt} {shown.prompt}"
-        named = _caption_word(shown, words, said) or _caption_number(step, numbers, said)
-        if named:
-            faults.append(
-                f"step {position}: the picture's caption, shown under it ('{picture.title}'), "
-                f"names the right answer ('{named}'), so a student can answer without reading "
-                "the picture. Ask something the caption does not say; the caption cannot change."
-            )
-    return faults
+    title = _words(picture.title.replace("_", " "))
+    years = {_words(year)[0] for year in _numbers_in(picture.date) if len(year) >= 3}
+    numbers = _caption_numbers(picture)
+    found: dict[int, str] = {}  # step position -> the answer the caption names
+    for variant in range(1, TEMPLATE_VARIANTS + 1) if is_template(problem) else [None]:
+        try:
+            filled = fill_problem(problem, variant)
+        except FormulaError:
+            return []  # the hint check reports a problem that cannot be filled in
+        for position, step in enumerate(filled.steps, start=1):
+            if position in found:
+                continue
+            said = f"{filled.title} {filled.prompt} {step.prompt}"
+            if step.kind == "choice":
+                named = _picks_out(step, title, years) or _is_maker(step, picture.author)
+                named = named and not _picks_out(step, _words(said))
+            elif step.kind == "number":
+                # A template's answer that changes with its numbers is never the caption's.
+                fixed = type(problem.steps[position - 1].answer) in (int, float)
+                named = fixed and step.answer in numbers
+                named = named and step.answer not in _numbers_in(said).values()
+            else:
+                named = step.kind == "order" and _in_order(step, title)
+                named = named and not _in_order(step, _words(said))
+            if named:
+                found[position] = _stored(step)
+    return [
+        f"step {position}: the picture's caption, shown under it ('{picture.title}'), "
+        f"names the right answer ('{found[position]}'), so a student can answer without "
+        "reading the picture. Ask something the caption does not say; the caption cannot "
+        "change."
+        for position in sorted(found)
+    ]
 
 
-def _singular(word: str) -> str:
-    """A word without one "s" on the end, so "stomas" and "stoma" match."""
-    return word[:-1] if len(word) > 4 and word.endswith("s") else word
+def _words(text: str) -> list[str]:
+    """A text's words for comparing with a caption: lowercase, and without one "s" or
+    "'s" on the end, so "stomas" and "stoma" match."""
+    words = [word.removesuffix("'s") for word in _plain(text).split()]
+    return [word[:-1] if len(word) > 4 and word.endswith("s") else word for word in words]
 
 
-def _word_set(text: str) -> set[str]:
-    return {_singular(word) for word in _plain(text).split()}
+def _core(option: str) -> list[str]:
+    """An option's words without the little ones it starts with ("The Sun" -> sun)."""
+    words = _words(option)
+    while len(words) > 1 and words[0] in _SMALL_WORDS:
+        words = words[1:]
+    return words
 
 
-def _caption_word(step: Step, words: dict[str, str], said: str) -> str | None:
-    """A caption word that picks out a choice step's right option, or None."""
-    if step.kind != "choice" or not isinstance(step.answer, str):
-        return None
-    wrong = set().union(*(_word_set(o) for o in step.options or [] if o != step.answer))
-    shared = (_word_set(step.answer) & words.keys()) - wrong - _word_set(said)
-    return words[min(shared)] if shared else None
+def _telling(word: str) -> bool:
+    """Whether a caption word says something about the picture: not its kind, and not
+    a short number, which only labels the file or a part."""
+    return word not in CAPTION_PLAIN_WORDS and not (word.isdigit() and len(word) < 3)
 
 
-def _caption_number(step: Step, numbers: list[float], said: str) -> str | None:
-    """A caption number equal to a number step's fixed answer, or None. A template's
-    answer changes with its numbers, so it is never the caption's."""
-    if step.kind != "number" or type(step.answer) not in (int, float):
-        return None
-    given = list(_numbers_in(said).values())
-    for value in numbers:
-        if _close(value, step.answer) and not any(_close(value, g) for g in given):
-            return show_number(value)
-    return None
+def _holds(words: list[str], phrase: list[str]) -> bool:
+    """Whether `phrase` is in `words`, in a row."""
+    text, wanted = " ".join(words), " ".join(phrase)
+    return wanted in text if _UNSPACED.search(wanted) else f" {wanted} " in f" {text} "
+
+
+def _picks_out(step: Step, words: list[str], years: Set[str] = frozenset()) -> bool:
+    """Whether a text (its `words`, and a caption's `years`) names a choice step's
+    right option and no wrong one. A wrong option that is only part of the right one
+    ("ventricle" beside "right ventricle") is not named by it."""
+    if not isinstance(step.answer, str):
+        return False
+    options = step.options or []
+    telling = {word for word in words if _telling(word)} | years
+
+    def named(option: str) -> bool:
+        phrase = _core(option)
+        if any(_telling(word) for word in phrase) and _holds(words, phrase):
+            return True
+        others = {word for other in options if other != option for word in _words(other)}
+        apart = set(phrase) - others - _SMALL_WORDS
+        return bool(apart) and apart <= telling
+
+    right = _core(step.answer)
+    wrong = [o for o in options if o != step.answer and not _holds(right, _core(o))]
+    return named(step.answer) and not any(named(option) for option in wrong)
+
+
+def _is_maker(step: Step, author: str) -> bool:
+    """Whether a choice step's right option is the picture's maker: the whole name, or
+    the surname that ends it."""
+    if not isinstance(step.answer, str):
+        return False
+    return f" {_plain(author)}".endswith(f" {_plain(step.answer)}")
+
+
+def _in_order(step: Step, words: list[str]) -> bool:
+    """Whether a text lists every item of an order step, in the right order."""
+    text, at = f" {' '.join(words)} ", 0
+    for item in step.answer if isinstance(step.answer, list) else [""]:
+        at = text.find(f" {' '.join(_core(item))} ", at)
+        if at < 0:
+            return False
+        at += 1
+    return True
+
+
+def _caption_numbers(picture: Picture) -> set[float]:
+    """The numbers a caption tells a student: the date's year, and the title's numbers,
+    but not ones that only label the file or figure (after "Figure", with a zero in
+    front, or under 100 with no word after it to count)."""
+    numbers = {value for value in _numbers_in(picture.date).values() if value >= 100}
+    for match in _NUMBER.finditer(picture.title):
+        value = float(match.group().replace(",", "").replace("−", "-"))
+        label = re.search(r"\bfig(?:ure|\.)?\s*$", picture.title[: match.start()], re.IGNORECASE)
+        counts = value >= 100 or re.match(r"\s+[^\W\d]", picture.title[match.end() :])
+        if counts and not label and not re.match(r"0\d", match.group()):
+            numbers.add(value)
+    return numbers
 
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")

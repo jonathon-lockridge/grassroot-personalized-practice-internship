@@ -721,7 +721,7 @@ def test_a_step_whose_answer_the_caption_names_is_a_fault() -> None:
 
     assert len(faults) == 1
     assert faults[0].startswith("step 2: the picture's caption")
-    assert "'Stoma diagram'" in faults[0] and "'stoma'" in faults[0]
+    assert "'Stoma diagram'" in faults[0] and "('Stoma')" in faults[0]
     assert "the caption cannot change" in faults[0]
 
 
@@ -731,14 +731,11 @@ def test_a_plural_in_the_caption_still_names_the_answer() -> None:
     assert len(caption_faults(picture_problem(), captioned("Stomas of a leaf"))) == 1
 
 
-def test_a_caption_word_in_a_wrong_option_too_is_no_fault() -> None:
+def test_a_caption_that_names_a_wrong_option_too_is_no_fault() -> None:
     from practice_engine.generation_checks import caption_faults
 
-    # Step 2's right answer is "Stoma": with a wrong option saying stoma too, the
-    # caption cannot pick it out.
-    data = leaf_problem()
-    data["steps"][1]["options"] = ["Stoma", "Upper skin", "Stoma cells"]
-    assert caption_faults(Problem.model_validate(data), captioned("Stoma diagram")) == []
+    # The caption names both, so it cannot pick out the right one.
+    assert caption_faults(picture_problem(), captioned("Stoma and upper skin")) == []
 
 
 def test_a_caption_word_the_text_already_says_is_no_fault() -> None:
@@ -834,3 +831,153 @@ def test_the_brainstorm_hears_that_each_pictures_title_is_printed_under_it(tmp_p
     brainstorm(ai, course, lesson(course), folder=with_file(tmp_path))
 
     assert "Each picture's title is printed under it" in ai.calls[0][1]
+
+
+# Found in review (2026-12-22): one shared word refused good steps, and exact titles passed.
+
+
+def one_step(kind: str, answer, wrong: tuple[str, ...] = (), prompt: str = "What is it?"):
+    """A picture problem with one step (enough for the caption check alone)."""
+    step = {
+        "prompt": prompt,
+        "kind": kind,
+        "answer": answer,
+        "hint": "Look again.",
+        "skill": "leaf_parts",
+        "explanation": "The picture shows it.",
+    }
+    if kind == "choice":
+        step |= {"options": [answer, *wrong], "feedback": dict.fromkeys(wrong, "No.")}
+    prompt = "Look at the picture. Your goal: work out what it shows."
+    return Problem.model_validate(leaf_problem(title="Read it", prompt=prompt, steps=[step]))
+
+
+@pytest.mark.parametrize(
+    ("title", "answer", "wrong"),
+    [
+        (
+            "Blood flow into the lungs",
+            "Oxygen passes into the capillaries",
+            ("Oxygen leaves through the veins", "Oxygen stays where it was"),
+        ),
+        (
+            "Alliances between the powers, 1914",
+            "Treaties between states pulled in allies",
+            ("Every state wanted colonies", "Trade had stopped"),
+        ),
+        (
+            "Blood circulation",
+            "Less blood reaches the leg",
+            ("More oxygen reaches the leg", "The leg grows warmer"),
+        ),
+        ("Figure 40 03 02", "Tube 2", ("Tube 1", "Tube 3")),
+        ("Arteries and veins", "Arteries", ("Veins", "Nerves")),
+    ],
+)
+def test_a_caption_that_only_shares_a_word_with_the_answer_is_no_fault(
+    title: str, answer: str, wrong: tuple[str, ...]
+) -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    assert caption_faults(one_step("choice", answer, wrong), captioned(title)) == []
+
+
+@pytest.mark.parametrize(
+    ("title", "answer", "wrong"),
+    [
+        ("Right ventricle", "Right ventricle", ("Left ventricle", "Right atrium")),
+        (
+            "The Triple Entente, 1914",
+            "Triple Entente",
+            ("Triple Alliance", "Entente Cordiale", "Entente"),
+        ),
+        ("Stoma of a leaf", "It is a stoma", ("It is a root", "It is a vein")),
+        ("DNA replication", "DNA", ("RNA", "ATP")),
+        ("The Sun and planets", "The Sun", ("The Moon", "Mars")),
+        ("Darwin's finches", "Darwin", ("Lamarck", "Mendel")),
+        ("Europe in 1914", "1914", ("1871", "1939")),
+        ("心脏结构图", "心脏", ("肺", "肝")),
+    ],
+)
+def test_a_caption_that_names_the_whole_answer_is_a_fault(
+    title: str, answer: str, wrong: tuple[str, ...]
+) -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    faults = caption_faults(one_step("choice", answer, wrong), captioned(title))
+    assert len(faults) == 1 and f"('{answer}')" in faults[0]
+
+
+def test_the_captions_year_answers_a_choice_step_too() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    problem = one_step("choice", "In 1912", ("In 1905", "In 1918"))
+    assert len(caption_faults(problem, captioned("The boiling point", "1912-10-02"))) == 1
+    assert caption_faults(problem, captioned("The boiling point", "1914-10-02")) == []
+
+
+def test_the_makers_name_counts_only_when_the_answer_is_the_maker() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    def by(author: str):
+        return captioned("Diagram 12").model_copy(update={"author": author})
+
+    lungs = one_step("choice", "The lungs", ("The liver", "The brain"))
+    assert caption_faults(lungs, by("National Heart, Lung and Blood Institute")) == []
+    hill = one_step("choice", "Colonies on a hill", ("Colonies apart", "Colonies at sea"))
+    assert caption_faults(hill, by("Leonard Raven-Hill")) == []
+    for answer in ("Leonard Raven-Hill", "Raven-Hill"):
+        maker = one_step("choice", answer, ("John Tenniel", "Thomas Nast"))
+        assert len(caption_faults(maker, by("Leonard Raven-Hill"))) == 1
+
+
+@pytest.mark.parametrize(
+    ("title", "date", "answer", "refused"),
+    [
+        # Years a little apart are different answers.
+        ("The boiling point", "1912-10-02", 1914, False),
+        ("Europe 1945", "", 1939, False),
+        ("The boiling point", "1912-10-02", 1912, True),
+        ("Europe 1945", "", 1945, True),
+        # A number that only labels the file or figure says nothing about the picture.
+        ("Figure 40 03 02", "", 2, False),
+        ("Figure 4", "", 4, False),
+        ("Human heart 4", "", 4, False),
+        ("The 13 colonies", "", 13, True),
+    ],
+)
+def test_a_caption_number_must_be_the_answer_exactly(
+    title: str, date: str, answer: int, refused: bool
+) -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    faults = caption_faults(one_step("number", answer), captioned(title, date))
+    assert len(faults) == int(refused)
+    assert all(f"('{answer}')" in fault for fault in faults)
+
+
+def test_a_nearby_year_in_the_text_does_not_hide_a_giveaway() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    problem = one_step("number", 1912, prompt="The war ended in 1918. When was this drawn?")
+    assert len(caption_faults(problem, captioned("The boiling point", "1912"))) == 1
+
+
+def test_every_version_of_a_template_is_checked_against_the_caption() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    for organs in (("heart", "kidney"), ("kidney", "heart")):
+        problem = one_step("choice", "The {organ}", ("The liver", "The brain"))
+        problem.settings = [{"organ": organ} for organ in organs]
+        faults = caption_faults(problem, captioned("Heart diagram"))
+        assert len(faults) == 1 and "('The heart')" in faults[0]
+
+
+def test_a_caption_that_lists_an_order_steps_items_in_order_is_a_fault() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    title = "Mitosis: prophase, metaphase, anaphase"
+    ordered = one_step("order", ["Prophase", "Metaphase", "Anaphase"])
+    assert len(caption_faults(ordered, captioned(title))) == 1
+    other = one_step("order", ["Metaphase", "Prophase", "Anaphase"])
+    assert caption_faults(other, captioned(title)) == []
