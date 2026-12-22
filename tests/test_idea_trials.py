@@ -1,8 +1,8 @@
 """Checks for the engine's trial ideas and the test that judges them (step T13).
 
-The ideas themselves are tested where they are written; these tests check the
-switches' wiring, the fairness of the comparison, and the fixed verdict rule. They
-never lean on what an idea does: a stand-in replaces its function where one is needed.
+These tests check the switches' wiring, the fairness of the comparison, and the fixed
+verdict rule. They never lean on what an idea does: a stand-in replaces its function
+where one is needed. The one idea written so far, easy_wins_first, has a part of its own.
 """
 
 import hashlib
@@ -39,7 +39,7 @@ from practice_engine.mastery import (
     new_mastery_state,
     update_mastery,
 )
-from practice_engine.models import StepAnswer
+from practice_engine.models import Course, MasteryState, StepAnswer
 from practice_engine.selection import next_problem, next_problems
 from practice_engine.simulate import (
     ALL_STUDENT_TYPES,
@@ -179,21 +179,96 @@ def test_shorter_reviews_bring_a_skill_back_sooner_only_when_on(monkeypatch):
         assert any(pick.rule == "review" for pick in picks) is expected
 
 
-def test_easy_wins_lead_the_starting_check_and_later_picks_only_when_on(monkeypatch):
+def test_easy_wins_lead_later_picks_only_when_on(monkeypatch):
     course = tiny_course()
-    state = new_mastery_state(course, "sim")
-    monkeypatch.setattr(
-        selection, "_easy_win", lambda state, problem, answered: float(problem.id == "p5")
-    )
+    monkeypatch.setattr(selection, "_easy_win", lambda s, problem, *rest: float(problem.id == "p5"))
     on = EngineIdeas(easy_wins_first=True)
-    assert next_problems(course, state, [], START, ideas=OFF)[0].problem_id != "p5"
-    assert next_problems(course, state, [], START, ideas=on)[0].problem_id == "p5"
-    assert next_problem(course, state, [], START, ideas=on).problem_id == "p5"
     history = answers(course, "c", "0")
     state = state_after(course, history)
     later = START + timedelta(days=2)
     assert next_problems(course, state, history, later, ideas=OFF)[0].problem_id != "p5"
     assert next_problems(course, state, history, later, ideas=on)[0].problem_id == "p5"
+
+
+# The easy win after a run of misses (easy_wins_first)
+
+EASY = EngineIdeas(easy_wins_first=True)
+
+
+def after_misses(rights: str, hours: float = 1):
+    """A student who knows "a" well and has just answered "c" as in `rights`, and the
+    time `hours` after the first of those answers."""
+    course = tiny_course()
+    state = MasteryState(
+        nickname="sim", course_id=course.id, mastery={"a": 0.95, "b": 0.05, "c": 0.05}
+    )
+    return course, state, answers(course, "c", rights), START + timedelta(hours=hours)
+
+
+def wins(rights: str, hours: float = 1) -> dict[str, float]:
+    course, state, history, now = after_misses(rights, hours)
+    return {p.id: selection._easy_win(state, p, history, now) for p in course.problems}
+
+
+def test_no_easy_win_without_three_misses_in_a_row_in_one_sitting():
+    for rights in ("", "00", "0001", "0010", "00100"):
+        assert set(wins(rights).values()) == {0.0}
+    assert set(wins("000", hours=12).values()) == {0.0}  # a later sitting
+    assert min(wins("000", hours=11.9).values()) > 0
+
+
+def test_an_easy_win_is_the_chance_of_a_right_answer_in_the_first_three_steps():
+    course, state, history, now = after_misses("1000")
+    # Knowing "a" at 0.95: 0.95 x 0.85 + 0.05 x 0.2 = 0.8175. "c" at 0.05: 0.2325.
+    chances = {"p1": 1 - 0.1825**2, "p2": 1 - 0.1825 * 0.7675, "p3": 1 - 0.1825 * 0.7675**2}
+    for problem in course.problems[:3]:
+        win = selection._easy_win(state, problem, history, now)
+        assert win == pytest.approx(round(chances[problem.id], 1))
+    # A step after the third does not count.
+    unknown = step_on(course, "c")
+    longer = course.problems[4].model_copy(update={"steps": [unknown] * 3 + [step_on(course, "a")]})
+    assert selection._easy_win(state, longer, history, now) == round(1 - 0.7675**3, 1)
+
+
+def misses_course() -> Course:
+    """Two unseen problems on "c": "hard" is all "c", "gentle" has a step on "a" first."""
+    course = tiny_course()
+    a, c = step_on(course, "a"), step_on(course, "c")
+    first = course.problems[1]  # p2, where the answers on "c" are
+    hard = first.model_copy(update={"id": "hard", "steps": [c, c, c]})
+    gentle = first.model_copy(update={"id": "gentle", "steps": [a, c, c], "difficulty": 3})
+    return course.model_copy(update={"problems": [first, hard, gentle, course.problems[2]]})
+
+
+def test_after_three_misses_the_same_skill_comes_back_in_a_gentler_problem():
+    course = misses_course()
+    _, state, history, now = after_misses("000")
+    # With "a" at 0.5 both problems are below the success floor, so today's rule takes the
+    # lower difficulty, which hides that every step of it is on the missed skill.
+    state = state.model_copy(update={"mastery": {"a": 0.5, "b": 0.05, "c": 0.05}})
+    pick = {
+        on: next_problem(course, state, history, now, ideas=ideas)
+        for on, ideas in ((False, OFF), (True, EASY))
+    }
+    assert (pick[False].problem_id, pick[True].problem_id) == ("hard", "gentle")
+    # Only the problem changes: the skill, the rule and the reason stay as they were.
+    for part in ("target_skill", "rule", "reason", "missed_step", "is_follow_up"):
+        assert getattr(pick[True], part) == getattr(pick[False], part)
+
+
+def test_a_right_answer_ends_the_easy_wins():
+    course = misses_course()
+    _, state, history, now = after_misses("0001")
+    assert next_problem(course, state, history, now, ideas=EASY) == next_problem(
+        course, state, history, now, ideas=OFF
+    )
+
+
+def test_an_easy_win_never_repeats_a_problem_from_today_while_another_is_left():
+    # p2 was answered minutes ago; "gentle" is as easy a win and was not.
+    course = misses_course()
+    _, state, history, now = after_misses("000")
+    assert next_problems(course, state, history, now, ideas=EASY)[0].problem_id == "gentle"
 
 
 # The same students, off and on
@@ -245,7 +320,7 @@ def test_an_idea_that_changes_nothing_gives_no_difference_and_is_dropped(monkeyp
 
 
 def test_the_trial_uses_the_ideas_in_the_on_runs(monkeypatch):
-    monkeypatch.setattr(selection, "_easy_win", lambda s, problem, a: float(problem.id == "p5"))
+    monkeypatch.setattr(selection, "_easy_win", lambda s, problem, *rest: float(problem.id == "p5"))
     arms = arms_for(["easy_wins_first"])
     trials = run_trials(tiny_course(), arms, students=3, seeds=[1], max_steps=60, processes=1)
     pairs = [pair for pairs in trials.values() for pair in pairs]

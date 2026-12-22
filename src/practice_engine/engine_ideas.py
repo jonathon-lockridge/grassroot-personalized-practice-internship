@@ -11,8 +11,8 @@ the engine picks exactly what it picked before the switches existed.
 The engine never knows what kind of student it has. An idea may use only what the
 engine already sees: the student's answers and the course.
 
-Each idea has one function of its own to fill in, which gives today's rule back until
-someone writes it:
+Each idea has one function of its own. One that is not written yet gives today's rule
+back:
 
 - notice_fast_learner: mastery.py, _fast_learner_bar
 - extra_check_when_guessable: mastery.py, _guessable_bar
@@ -36,7 +36,7 @@ class EngineIdeas:
     extra_check_when_guessable: bool = False
     # Shorter review gaps for a student who forgets mastered skills.
     shorter_reviews_when_forgetful: bool = False
-    # Easier, quicker problems in a new student's first steps.
+    # After 3 wrong first tries in a row, a problem likely to give a right answer soon.
     easy_wins_first: bool = False
 
 
