@@ -320,11 +320,14 @@ def brainstorm(
             " the picture (its labels, numbers, places, shapes or message). Reading is"
             " not finding a label: a step asks what the picture shows or implies (a cause,"
             " an effect, a comparison, what would happen in a new case), so the student"
-            " reasons from it. An idea"
+            " reasons from it. Point to a part by its mark or its place (the part marked"
+            " 4, the figure on the left), not its name, and ask something whose answer"
+            " changes with which part it is. An idea"
             " names a source or a picture, never both, and practices only the lesson"
             " skills its picture suits, where the picture names them. Each picture's title"
-            " is printed under it, so every student reads it: build no idea on what its"
-            " title already says or implies (decided 2026-12-21)."
+            " is printed under it, so every student reads it. It may name the topic, and"
+            " ideas on that topic are welcome; only leave out a question that someone who"
+            " read the title and never saw the picture could answer."
         )
         if course.source_based:
             user += (
@@ -561,21 +564,25 @@ def write_problem(
         parts += [
             "",
             "The picture this problem is built around is attached. The page shows it above "
-            "the problem, and its title is shown under it with its credit, so no step may be "
-            "answerable from the title alone.",
+            "the problem, and its title is shown under it with its credit.",
             f'Under it every student reads: "{_caption(picture)}"',
             # Real run (2026-12-17): "Atherosclerosis diagram" named a disease, and so
-            # its cause, which the steps asked for (decided 2026-12-21).
-            "Treat what this caption names or implies as already known to the student (a "
-            "disease named in the title tells them its cause): ask nothing it answers or "
-            "hints at. The caption comes from Commons and can never change.",
+            # its cause, which the steps asked for (decided 2026-12-21). Leaving out all
+            # that a title implies left nothing to ask (review, 2026-12-22).
+            "This caption comes from Commons and can never change. It may name the topic, "
+            "but a step that uses the picture may not be one that someone who knows the "
+            "lesson and has read the caption, but never saw the picture, could answer (a "
+            "disease named in the title tells them its cause). A step on the same topic is "
+            "fine when its answer rests on a detail only the picture shows: which part, "
+            "where, how many, which is larger, what joins what.",
             "Every step that uses it must need the picture to "
             "answer: ask what it shows. Never say in words what the picture shows (its "
-            "labels, numbers, shapes or message). A student who cannot see the picture hears "
-            "its alt text and full description (shows) instead, so ask only about details "
-            "those give. Any "
-            "number a student reads off the picture is fixed: never make it a changing "
-            "number, and never state a number that differs from the picture. Where the "
+            "labels, numbers, shapes or message) in the problem's text or a step's "
+            "question; options and explanations may name it. A student who cannot see the "
+            "picture hears its alt text and full description (shows) instead, so ask only "
+            "about details those give. Any number a student reads off the picture is fixed: "
+            "never make it a changing number, and never state a number that differs from "
+            "the picture. Where the "
             "picture has words on it, each step's explanation quotes the ones that show "
             "the answer. Its record, "
             "with what was seen in it:",

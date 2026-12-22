@@ -325,7 +325,7 @@ def test_a_student_who_cannot_see_the_picture_hears_its_full_description() -> No
     # Short alt text cannot carry a labelled diagram (real run, 2026-12-16: the writer
     # refused, since the alt text did not say what each number points to).
     assert "full description" in PICTURE_RUBRIC["picture_alt"]
-    assert "full description" in prompts.HOUSE_RULES
+    assert "full description" in " ".join(prompts.HOUSE_RULES.split())
     assert "what each number or letter points to" in prompts.PICTURE_LOOK_SYSTEM
     # Where each part sits (left, middle, right) is part of the description, and a
     # step the description cannot answer is fixed in the problem, since the writer
@@ -821,7 +821,7 @@ def test_the_writer_reads_the_caption_exactly_as_the_page_prints_it(tmp_path) ->
     user = ai.calls[0][1]
     caption = f"{PICTURE['title']} · {PICTURE['author']} ({PICTURE['date']}) · {PICTURE['licence']}"
     assert f'Under it every student reads: "{caption}"' in user
-    assert "names or implies" in user
+    assert "It may name the topic" in user
 
 
 def test_the_brainstorm_hears_that_each_pictures_title_is_printed_under_it(tmp_path) -> None:
@@ -1045,3 +1045,53 @@ def test_a_wrong_solve_says_the_solver_saw_the_picture(tmp_path) -> None:
         ai, course, lesson(course), picture_problem(), [], folder=with_file(tmp_path)
     )
     assert "a solver who saw only the question and its picture answered" in faults[0]
+
+
+# One clear rule for picture steps (review, 2026-12-22): the prompts asked for reasoning
+# the solver knew from the subject alone, and refused whatever a title "implies".
+
+
+def picture_prompts(tmp_path) -> dict[str, str]:
+    """What the brainstorm and the writer are sent for the leaf lesson's picture."""
+    course = leaf_course()
+    folder = with_file(tmp_path)
+    ai = FakeAI(
+        {"ideas": [{"ideas": [idea_reply()]}], "write": [problem_to_reply(picture_problem())]}
+    )
+    brainstorm(ai, course, lesson(course), folder=folder)
+    idea = Idea.model_validate(idea_reply())
+    write_problem(ai, course, lesson(course), idea, set(), folder=folder)
+    return dict(ai.calls)
+
+
+def test_a_title_may_name_the_topic_but_not_answer_a_step(tmp_path) -> None:
+    asked = picture_prompts(tmp_path) | {"review": PICTURE_RUBRIC["picture_needed"]}
+    for text in asked.values():
+        assert "may name the topic" in text
+        assert "never saw the picture" in text  # the test each step must pass
+        for too_wide in ("names or implies", "says or implies", "hints at"):
+            assert too_wide not in text
+
+
+def test_every_picture_prompt_says_how_a_step_can_need_the_picture(tmp_path) -> None:
+    for text in (prompts.HOUSE_RULES, picture_prompts(tmp_path)["ideas"]):
+        text = " ".join(text.split())
+        assert "by its mark or its place" in text
+        assert "answer changes with which part it is" in text
+    assert "Cover the picture" in prompts.WRITER_SYSTEM  # the writer's own last check
+
+
+def test_the_picture_rules_do_not_contradict_each_other(tmp_path) -> None:
+    rules = " ".join(prompts.HOUSE_RULES.split())
+    # Options and explanations may name what the picture shows; the questions may not.
+    assert "Options and explanations may name it" in rules
+    # What the picture shows is given: rule 1 does not ask for it in words.
+    assert "What the picture shows counts as given" in rules
+    assert "counts as given" in PICTURE_RUBRIC["picture_needed"]
+    # The blind solver reads every step at once, so a later step can give one away.
+    assert "No step says what another step asks the student to read" in rules
+
+
+def test_the_description_gives_a_student_something_to_reason_from() -> None:
+    look = " ".join(prompts.PICTURE_LOOK_SYSTEM.split())
+    assert "larger, thicker, narrower" in look and "what each arrow or line joins" in look
