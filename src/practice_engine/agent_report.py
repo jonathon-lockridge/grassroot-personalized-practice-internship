@@ -42,7 +42,7 @@ KIND_STEPS = 10
 VERSION_SHARE = 0.05
 # Causes serious enough to read by hand even once: a student may be told a right answer
 # is wrong. Three careful students, asked apart, is already more than one story.
-_SERIOUS = ("unfair_or_wrong_key", "stuck_typing")
+_SERIOUS = ("unfair_or_wrong_key", "stuck_typing", "no_answer")
 # How much of a step's question, hint or feedback goes into the evidence, in characters.
 _PROMPT_SHOWN = 90
 _HINT_SHOWN = 160
@@ -152,6 +152,10 @@ CAUSES: dict[str, Cause] = {
     ),
     "stuck_typing": Cause(
         "a student could not type an answer the page can read", "checking.py and FORMAT_GUIDE"
+    ),
+    "no_answer": Cause(
+        "a careful student left the answer empty (something needed may not be stated)",
+        f"{_RULES}, rule 1; check the problem by hand",
     ),
     "hint_no_help": Cause(
         "the feedback and hint did not change a planted mistake", f"{_RULES}, rule 5"
@@ -263,6 +267,7 @@ class Calibration(BaseModel):
     found: bool | None  # None: the walk stopped early, so it tested nothing
     profile: str = ""
     said: list[str] = []
+    evidence: list[str] = []  # what a sound problem was blamed for, to check by hand
 
 
 class Results(BaseModel):
@@ -414,14 +419,22 @@ def _evidence(step: StepWalk, verdict: str) -> str:
             f"{where}: believing \"{step.belief}\" still gives the right answer, '{step.stored}'."
         )
     if verdict == "stuck_typing":
-        return f"{where}: typed {', '.join(step.unreadable)}; none could be read."
+        return f"{where}: typed {', '.join(filter(None, step.unreadable))}; none could be read."
+    if verdict == "no_answer":
+        said = "; ".join(f'"{c.words}" ({c.why})' for c in step.confusions)
+        return f"{where}: left the answer empty, twice." + (
+            f" Unclear to it: {said}" if said else ""
+        )
     if verdict == "confusing_words":
         said = "; ".join(f'"{c.words}" ({c.why})' for c in step.confusions)
         return f"{where}: {said}"
     picked = f"'{step.stored}' was picked {CLUE_TRIES} times out of {CLUE_TRIES}"
+    why = f' It said: "{_cut(step.guess_reason, _HINT_SHOWN)}"' if step.guess_reason else ""
     if verdict == "hint_gives_away":
-        return f"{where}: seeing the options and the hint, never the question, {picked}. {hint}"
-    return f"{where}: seeing only the options, never the question, {picked}."
+        return (
+            f"{where}: seeing the options and the hint, never the question, {picked}. {hint}{why}"
+        )
+    return f"{where}: seeing only the options, never the question, {picked}.{why}"
 
 
 def cause_rows(found: Sequence[Finding]) -> list[CauseRow]:
@@ -543,6 +556,16 @@ def _calibration(rows: Sequence[Calibration]) -> str:
                 "; ".join(row.said) or "nothing",
             )
         )
+    blamed = [f"- {row.problem}, {_line(each)}" for row in sound for each in row.evidence]
+    if blamed:
+        lines += [
+            "",
+            "What the sound problems were blamed for. Read each one: either the problem has "
+            "that fault after all, or the test is too strict. Picking the right option without "
+            "the question can also mean only that the AI knows the subject.",
+            "",
+            *blamed,
+        ]
     return "\n".join(lines)
 
 
@@ -569,7 +592,10 @@ def _by_hand(found: Sequence[Finding]) -> str:
     if not serious:
         return ""
     lines = [f"- {f.title} ({f.subject}), {_line(f.evidence)}" for f in serious]
-    head = "Here a student may be told that a right answer is wrong, so each one counts."
+    head = (
+        "Here a student may be told that a right answer is wrong, or can't answer at all, so "
+        "each one counts."
+    )
     return "\n".join(["## Check these by hand first", "", head, "", *lines])
 
 

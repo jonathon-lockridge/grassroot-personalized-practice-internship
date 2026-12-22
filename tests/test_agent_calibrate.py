@@ -94,6 +94,32 @@ def test_a_sound_problem_with_any_fault_the_report_counts_is_blamed() -> None:
     assert sound and all(row.found is False for row in sound)
 
 
+def test_a_blamed_sound_problem_says_at_which_step_and_why() -> None:
+    def knows_it_all(problem, sound):
+        student = honest(problem, sound)
+        student.clue = lambda step, hint: True
+        return student
+
+    blamed = [row for row in rows(knows_it_all) if row.spoiled == "nothing"]
+    assert all(row.found is False for row in blamed)
+    assert all("answerable_without_question (step " in "; ".join(row.said) for row in blamed)
+    assert all("seeing only the options" in row.evidence[0] for row in blamed)
+
+
+def test_leaving_the_box_empty_notices_the_missing_number() -> None:
+    def leaves_it_empty(problem, sound):
+        student = honest(problem, sound)
+        if problem.prompt != sound.prompt:
+            student.says = lambda part, step: (
+                {"answer": ""} if problem.steps[step - 1].kind == "number" else {}
+            )
+        return student
+
+    row = rows(leaves_it_empty)[-1]
+    assert row.spoiled == "a given number left out" and row.found is True
+    assert "no_answer" in row.said[0]
+
+
 def test_every_kind_of_planted_mistake_gets_a_turn() -> None:
     assert {row.profile for row in rows(honest)} == set(PROFILES)
 

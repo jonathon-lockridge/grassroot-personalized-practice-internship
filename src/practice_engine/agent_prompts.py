@@ -98,7 +98,8 @@ CLUES_SYSTEM = """\
 You are testing whether a quiz gives its answers away. You see only the answer options
 of one or more steps; the questions are missing. For each step, pick the letter of the option
 most likely to be the right one, from any clue you can find in the wording, and give
-one entry per step.
+one entry per step. After the letter, say why in one short sentence ("why"): name the
+words that gave it away, or say that you knew it from the subject, or that you guessed.
 """
 
 
@@ -119,6 +120,9 @@ def mistakes_schema() -> dict:
 
 
 def clues_schema() -> dict:
-    """The guesses from the options alone: each step's number and a letter."""
-    entry = _strict({"step": {"type": "integer"}, "answer": {"type": "string"}})
+    """The guesses from the options alone: each step's number, a letter, and why.
+    The reason comes after the letter, so asking for it does not change the pick. It is
+    evidence for a person to read; no rule depends on it."""
+    text = {"type": "string"}
+    entry = _strict({"step": {"type": "integer"}, "answer": text, "why": text})
     return _strict({"answers": {"type": "array", "items": entry}})
