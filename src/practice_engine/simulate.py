@@ -597,17 +597,15 @@ def run_student(
     start: datetime,
     max_batches: int | None = None,
     starts: Mapping[str, float] | None = None,
-    ideas: EngineIdeas = LIVE_IDEAS,
     stop_when_done: bool = False,
 ) -> RunResult:
     """Let `student` practice `course` in the order `policy` gives, until `max_steps`
     steps are answered (a problem already begun is finished) or `max_batches` batches
     are done, or until the student quits. Only first tries, never a hint. `starts` is
-    the engine's head start (skill id -> starting number), if it has one, and `ideas`
-    the trial ideas that are on; give the policy the same ones. `stop_when_done` saves
-    time: it stops once every skill has been known at once and the last checkpoint is
-    past, when only quitting could still change what a trial compares, so a student who
-    can quit goes on to the end."""
+    the engine's head start (skill id -> starting number), if it has one.
+    `stop_when_done` saves time: it stops once every skill has been known at once and
+    the last checkpoint is past, when only quitting could still change what a trial
+    compares, so a student who can quit goes on to the end."""
     result = RunResult(patience=student.patience)
     state = new_mastery_state(course, "sim", starts)
     history: list[StepAnswer] = []
@@ -667,7 +665,7 @@ def run_student(
                     hints_used=0,
                     answered_at=now,
                 )
-                state = update_mastery(state, answer, course, ideas)
+                state = update_mastery(state, answer, course)
                 history.append(answer)
                 result.steps_done += 1
                 if not 0 <= state.mastery[step.skill] <= 1:

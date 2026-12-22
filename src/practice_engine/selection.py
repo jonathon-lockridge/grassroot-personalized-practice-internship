@@ -177,13 +177,13 @@ from pydantic import BaseModel
 
 from practice_engine.engine_ideas import LIVE_IDEAS, EngineIdeas
 from practice_engine.mastery import (
+    MASTERED,
+    MASTERY_STREAK,
     START_MASTERY,
-    MasteryBar,
     chance_correct,
     counts_as_right,
     has_mastery_streak,
     learns_fast,
-    mastery_bar,
     new_mastery_state,
     right_after_hint,
     step_table,
@@ -749,18 +749,15 @@ class _Selector:
         self.tries_of: dict[str, list[StepAnswer]] = {skill.id: [] for skill in course.skills}
         for answer in self.first_tries:
             self.tries_of[self.skill_of(answer)].append(answer)
-        self.steps = step_table(course)
         # The mastery a skill needs before the skills that build on it may start.
-        self.ready_at = ready_number(self.first_tries, self.steps, ideas)
+        self.ready_at = ready_number(self.first_tries, step_table(course), ideas)
         # The same test as mastery.is_mastered (a high number and a streak), worked out
         # from the lists just built instead of searching the whole history per skill.
-        self.mastered = {}
-        for skill in course.skills:
-            tries = self.tries_of[skill.id]
-            bar = mastery_bar(tries, self.steps, ideas)
-            self.mastered[skill.id] = self.mastery[skill.id] >= bar.number and has_mastery_streak(
-                tries, bar.streak
-            )
+        self.mastered = {
+            skill.id: self.mastery[skill.id] >= MASTERED
+            and has_mastery_streak(self.tries_of[skill.id])
+            for skill in course.skills
+        }
         # Problems answered (any step, any try) within the last REPEAT_HOURS hours.
         since = now - timedelta(hours=REPEAT_HOURS)
         self.recent = {answer.problem_id for answer in history if answer.answered_at > since}
@@ -775,10 +772,6 @@ class _Selector:
             problem.id: set().union(*(self.families[step.skill] for step in problem.steps))
             for problem in course.problems
         }
-        # The review gaps, in days, for this student.
-        self.review_days = REVIEW_DAYS
-        if ideas.shorter_reviews_when_forgetful:
-            self.review_days = self._forgetful_review_days()
 
     def focus_first(self, targets: list["_Target"]) -> list["_Target"]:
         """With a lesson being practiced, its skills first, keeping each side's order.
@@ -1064,8 +1057,7 @@ class _Selector:
         Walks the skill's first tries, oldest first, working its number out again with
         update_mastery (the engine keeps no record of past numbers). The skill counts
         as mastered at the first right first try after which the number is at least
-        MASTERED and the last MASTERY_STREAK first tries were right (or whatever
-        mastery_bar asked for at that moment). After that, a
+        MASTERED and the last MASTERY_STREAK first tries were right. After that, a
         right first try once the current gap has passed is a review: it moves to the
         next gap. A right try before then does not, so the gaps only grow when the
         student remembered the skill across them (research report, change 5). A miss
@@ -1079,10 +1071,10 @@ class _Selector:
         replay = new_mastery_state(self.course, self.state.nickname, self.state.starts)
         mastered_at: datetime | None = None
         last_check = self.now
-        gap = 0  # position in review_days
+        gap = 0  # position in REVIEW_DAYS
         streak = 0
-        for tried, answer in enumerate(self.tries_of[skill_id], start=1):
-            replay = update_mastery(replay, answer, self.course, self.ideas)
+        for answer in self.tries_of[skill_id]:
+            replay = update_mastery(replay, answer, self.course)
             if right_after_hint(answer):
                 continue  # skipped, as in is_mastered: neither builds nor breaks the streak
             if not counts_as_right(answer):
@@ -1091,30 +1083,16 @@ class _Selector:
                 continue
             streak += 1
             if mastered_at is None:
-                bar = self._bar_after(skill_id, tried)
-                high = replay.mastery[skill_id] >= bar.number or not need_number
-                if streak >= bar.streak and high:
+                high = replay.mastery[skill_id] >= MASTERED or not need_number
+                if streak >= MASTERY_STREAK and high:
                     mastered_at = last_check = answer.answered_at
                     gap = 0
-            elif (answer.answered_at.date() - last_check.date()).days >= self.review_days[gap]:
-                gap = min(gap + 1, len(self.review_days) - 1)
+            elif (answer.answered_at.date() - last_check.date()).days >= REVIEW_DAYS[gap]:
+                gap = min(gap + 1, len(REVIEW_DAYS) - 1)
                 last_check = answer.answered_at
         if mastered_at is None:
             return self._review_schedule(skill_id, need_number=False) if need_number else None
-        return mastered_at, last_check, self.review_days[gap]
-
-    def _bar_after(self, skill_id: str, tried: int) -> MasteryBar:
-        """What the skill needed to count as mastered just after its first `tried` first
-        tries, from only the answers given by then."""
-        return mastery_bar(self.tries_of[skill_id][:tried], self.steps, self.ideas)
-
-    # Trial idea shorter_reviews_when_forgetful (T13): its code goes here.
-    def _forgetful_review_days(self) -> tuple[int, ...]:
-        """The review gaps, in days, for this student: shorter ones if their answers show
-        that they forget mastered skills fast. Worked out once, last in __init__, so
-        every other fact about the student is ready to use. Not written yet: the usual
-        REVIEW_DAYS."""
-        return REVIEW_DAYS
+        return mastered_at, last_check, REVIEW_DAYS[gap]
 
     def new(self) -> list[_Target]:
         """Rule 5: skills never tried whose prerequisites are ready, in course order."""

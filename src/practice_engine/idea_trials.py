@@ -89,8 +89,6 @@ from practice_engine.simulate import (
 # The kind of student (a name in simulate.PROFILES) each idea is meant to help.
 OWN_KIND = {
     "notice_fast_learner": "fast-learning",
-    "extra_check_when_guessable": "guessing",
-    "shorter_reviews_when_forgetful": "quick-forgetting",
     "easy_wins_first": "impatient",
 }
 IDEAS = tuple(idea.name for idea in fields(EngineIdeas))
@@ -208,9 +206,7 @@ def _run_one(
         student = make_student(course, np.random.default_rng(student_seed))
         student.pair_draws(student_seed)
         policy = partial(engine_policy, ideas=ideas)
-        run = run_student(
-            course, student, policy, max_steps, DEFAULT_START, ideas=ideas, stop_when_done=True
-        )
+        run = run_student(course, student, policy, max_steps, DEFAULT_START, stop_when_done=True)
         if batches_off is None:  # the first arm is "off"
             batches_off = run.batches
         pairing[arm] = _outcome(run, max_steps, run.batches != batches_off)

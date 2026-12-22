@@ -36,11 +36,8 @@ one version of each:
 
 - updated_number(before, step, answer): one skill's or ability's number after one
   answer; the method itself, shared by update_mastery and ability_mastery.
-- has_mastery_streak(first_tries, needed): the streak half of is_mastered, for a list
-  of one skill's first tries that the caller already has.
-- mastery_bar(skill_tries, steps, ideas): the number and the streak that
-  count as mastered, usually MASTERED and MASTERY_STREAK; a trial idea (T13,
-  engine_ideas.py) may move them.
+- has_mastery_streak(first_tries): the streak half of is_mastered, for a list of
+  one skill's first tries that the caller already has.
 - learns_fast(first_tries, steps): True once the student's answers show that they pick
   up new skills quickly (T13; used only when that trial idea is on).
 - counts_as_right(answer): right with no hint. right_after_hint(answer): right, but
@@ -62,7 +59,6 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import NamedTuple
 
-from practice_engine.engine_ideas import LIVE_IDEAS, EngineIdeas
 from practice_engine.models import Course, MasteryState, Step, StepAnswer
 
 # The fixed numbers behind the method. They are set by hand, not learned from data
@@ -159,9 +155,7 @@ def new_mastery_state(
     )
 
 
-def update_mastery(
-    state: MasteryState, answer: StepAnswer, course: Course, ideas: EngineIdeas = LIVE_IDEAS
-) -> MasteryState:
+def update_mastery(state: MasteryState, answer: StepAnswer, course: Course) -> MasteryState:
     """The student's state after one step answer.
 
     Stops with a plain message (a ValueError) if the state is for a different course,
@@ -173,7 +167,7 @@ def update_mastery(
     Only a first try (attempt 1) changes mastery; any later try gives back an equal
     copy. A right first try made after reading a hint keeps only HINT_CREDIT (half)
     of the rise a right answer with no hint would give; a wrong one after a hint is
-    an ordinary wrong answer. `ideas` is the trial ideas that are on (T13).
+    an ordinary wrong answer.
     """
     _check_course(state, course)
     if answer.nickname != state.nickname:
@@ -198,7 +192,7 @@ def update_mastery(
 
     # Copy the table, then change only this skill, so the state passed in stays as it was.
     mastery = dict(state.mastery)
-    mastery[step.skill] = updated_number(before, step, answer, ideas)
+    mastery[step.skill] = updated_number(before, step, answer)
     return MasteryState(
         nickname=state.nickname,
         course_id=state.course_id,
@@ -207,15 +201,12 @@ def update_mastery(
     )
 
 
-def updated_number(
-    before: float, step: Step, answer: StepAnswer, ideas: EngineIdeas = LIVE_IDEAS
-) -> float:
+def updated_number(before: float, step: Step, answer: StepAnswer) -> float:
     """One skill's or ability's number (0 to 1) after one answer to `step`.
 
     This is the method itself, used by update_mastery for skills and by
     ability_mastery for abilities, so both follow the same rules. Only a first try
     (attempt 1) changes the number; a later try gives `before` back unchanged.
-    `ideas` is the trial ideas that are on (T13); none of them changes the number yet.
     """
     if answer.attempt > 1:
         return before
@@ -259,11 +250,7 @@ def updated_number(
 
 
 def is_mastered(
-    state: MasteryState,
-    history: list[StepAnswer],
-    skill_id: str,
-    course: Course,
-    ideas: EngineIdeas = LIVE_IDEAS,
+    state: MasteryState, history: list[StepAnswer], skill_id: str, course: Course
 ) -> bool:
     """True if the student counts as having mastered `skill_id`.
 
@@ -273,59 +260,25 @@ def is_mastered(
     it (a wrong one after a hint does break it). `history` is the student's step
     answers. Answers by other students, and answers to problems or steps no longer in
     the course (it may have been edited since), are ignored. A skill missing from the
-    state counts as new (START_MASTERY). `ideas` is the trial ideas that are on (T13);
-    one may ask for a different number or streak (see mastery_bar).
+    state counts as new (START_MASTERY).
     Stops with a ValueError if the state is for a different course, or if the answer
     times cannot be put in order (some with a time zone and some without).
     """
     _check_course(state, course)
-    number = state.mastery.get(skill_id, START_MASTERY)
-    # No idea lowers the number asked for, so a low number is answered here, before
-    # looking at the history.
-    if number < MASTERED:
+    if state.mastery.get(skill_id, START_MASTERY) < MASTERED:
         return False
     by_time = _oldest_first(history, lambda answer: answer.answered_at)
     steps = step_table(course)
-    # The student's first tries on this skill, oldest first. A step no longer in the
-    # course gives None, so it is left out.
-    skill_tries = [
+    # The student's first tries on this skill, oldest first, leaving out right ones
+    # made after a hint. A step no longer in the course gives None, so it is left out.
+    first_tries = [
         answer
         for answer in by_time
         if answer.nickname == state.nickname
         and answer.attempt == 1
         and _skill_in(steps, answer) == skill_id
     ]
-    bar = mastery_bar(skill_tries, steps, ideas)
-    return number >= bar.number and has_mastery_streak(skill_tries, bar.streak)
-
-
-class MasteryBar(NamedTuple):
-    """What a skill needs before it counts as mastered."""
-
-    number: float  # its number must be at least this
-    streak: int  # and this many of its newest first tries right, with no hint
-
-
-# What every skill needs when no trial idea moves it.
-USUAL_BAR = MasteryBar(MASTERED, MASTERY_STREAK)
-
-
-def mastery_bar(
-    skill_tries: list[StepAnswer],
-    steps: Mapping[tuple[str, int], Step],
-    ideas: EngineIdeas = LIVE_IDEAS,
-) -> MasteryBar:
-    """What one skill needs to count as mastered, for this student at this moment.
-
-    `skill_tries` is the student's first tries on this skill, oldest first; `steps` is
-    step_table(course).
-    USUAL_BAR, unless a trial idea (T13) that is on moves it. is_mastered and the rules
-    in selection.py both ask here, so the page and the picks always agree.
-    """
-    bar = USUAL_BAR
-    if ideas.extra_check_when_guessable:
-        bar = _guessable_bar(bar, skill_tries, steps)
-    return bar
+    return has_mastery_streak(first_tries)
 
 
 # Trial idea notice_fast_learner (T13); selection.py, ready_number, uses it.
@@ -480,16 +433,16 @@ def head_start_for(
     return starts
 
 
-def has_mastery_streak(first_tries: list[StepAnswer], needed: int = MASTERY_STREAK) -> bool:
-    """True if the newest `needed` of these first tries were right with no hint.
+def has_mastery_streak(first_tries: list[StepAnswer]) -> bool:
+    """True if the newest MASTERY_STREAK of these first tries were right with no hint.
 
     `first_tries` is one student's first tries on one skill, oldest first. A right one
     after a hint is skipped: it neither counts toward the streak nor breaks it. This
     is the streak half of is_mastered, for callers that already have the list.
     """
     counted = [answer for answer in first_tries if not right_after_hint(answer)]
-    last = counted[-needed:]  # the newest few (all of them if fewer)
-    return len(last) == needed and all(counts_as_right(answer) for answer in last)
+    last = counted[-MASTERY_STREAK:]  # the newest few (all of them if fewer)
+    return len(last) == MASTERY_STREAK and all(counts_as_right(answer) for answer in last)
 
 
 def chance_correct(state: MasteryState, step: Step, course: Course | None = None) -> float:
@@ -571,16 +524,6 @@ def _skill_in(steps: dict[tuple[str, int], Step], answer: StepAnswer) -> str | N
     """The skill of the step `answer` is for, or None if the table has no such step."""
     step = steps.get((answer.problem_id, answer.step_position))
     return step.skill if step is not None else None
-
-
-# Trial idea extra_check_when_guessable (T13): its code goes here.
-def _guessable_bar(
-    bar: MasteryBar, skill_tries: list[StepAnswer], steps: Mapping[tuple[str, int], Step]
-) -> MasteryBar:
-    """What one skill needs before it counts as mastered, given `bar`, the need so far.
-    `skill_tries` is the student's first tries on the skill, oldest first; how easy each
-    was to guess is _guess_chance of its step. Not written yet: gives `bar` back."""
-    return bar
 
 
 def _guess_chance(step: Step) -> float:

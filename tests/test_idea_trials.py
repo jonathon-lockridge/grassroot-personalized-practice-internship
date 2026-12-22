@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from test_simulate import COURSE, START, step_on, tiny_course
 
-from practice_engine import idea_trials, mastery, selection
+from practice_engine import idea_trials, selection
 from practice_engine.engine_ideas import EngineIdeas
 from practice_engine.idea_trials import (
     IDEAS,
@@ -31,14 +31,7 @@ from practice_engine.idea_trials import (
     judge,
     run_trials,
 )
-from practice_engine.mastery import (
-    MASTERED,
-    MASTERY_STREAK,
-    MasteryBar,
-    is_mastered,
-    new_mastery_state,
-    update_mastery,
-)
+from practice_engine.mastery import new_mastery_state, update_mastery
 from practice_engine.models import Course, MasteryState, StepAnswer
 from practice_engine.selection import next_problem, next_problems
 from practice_engine.simulate import (
@@ -59,8 +52,6 @@ OFF = EngineIdeas()
 def test_every_switch_is_off_unless_asked_for_and_cannot_be_changed_in_place():
     assert [field.name for field in fields(EngineIdeas)] == [
         "notice_fast_learner",
-        "extra_check_when_guessable",
-        "shorter_reviews_when_forgetful",
         "easy_wins_first",
     ]
     assert not any(getattr(OFF, field.name) for field in fields(EngineIdeas))
@@ -77,7 +68,7 @@ def test_with_every_switch_off_the_engine_picks_exactly_what_it_picked_before():
         for number in range(2):
             rng = np.random.default_rng(_seeds(11, kind_number, number)[0])
             policy = partial(engine_policy, ideas=OFF)
-            run = run_student(course, make_student(course, rng), policy, 200, START, ideas=OFF)
+            run = run_student(course, make_student(course, rng), policy, 200, START)
             seen.append(
                 (name, run.batches, run.steps_to_all_known, run.over_practice, run.quit_at_step)
             )
@@ -111,52 +102,8 @@ def answers(course, skill_id: str, rights: str, start=START) -> list[StepAnswer]
 def state_after(course, history):
     state = new_mastery_state(course, "sim")
     for answer in history:
-        state = update_mastery(state, answer, course, OFF)
+        state = update_mastery(state, answer, course)
     return state
-
-
-def test_the_guessable_idea_moves_the_mastered_bar_only_when_on(monkeypatch):
-    course = tiny_course()
-    history = answers(course, "c", "11111")
-    state = state_after(course, history)
-    assert is_mastered(state, history, "c", course, OFF)
-    monkeypatch.setattr(
-        mastery, "_guessable_bar", lambda bar, *rest: MasteryBar(bar.number, bar.streak + 9)
-    )
-    on = EngineIdeas(extra_check_when_guessable=True)
-    assert is_mastered(state, history, "c", course, OFF)
-    assert not is_mastered(state, history, "c", course, on)
-    # The picker agrees: a skill that is not mastered is partway, not due for review.
-    later = START + timedelta(days=2)
-    assert next_problems(course, state, history, later, ideas=OFF)[0].rule == "review"
-    assert next_problems(course, state, history, later, ideas=on)[0].rule == "partway"
-
-
-def test_the_bar_in_the_review_replay_sees_only_the_answers_up_to_then(monkeypatch):
-    course = tiny_course()
-    history = answers(course, "c", "11111")
-    lengths = []
-
-    def note(bar, skill_tries, steps):
-        lengths.append(len(skill_tries))
-        return bar
-
-    monkeypatch.setattr(mastery, "_guessable_bar", note)
-    ideas = EngineIdeas(extra_check_when_guessable=True)
-    next_problems(course, state_after(course, history), history, START, ideas=ideas)
-    assert {1, 2, 3} <= set(lengths)
-
-
-def test_shorter_reviews_bring_a_skill_back_sooner_only_when_on(monkeypatch):
-    course = tiny_course()
-    history = answers(course, "c", "11111")
-    state = state_after(course, history)
-    monkeypatch.setattr(selection._Selector, "_forgetful_review_days", lambda self: (0, 0))
-    on = EngineIdeas(shorter_reviews_when_forgetful=True)
-    now = START + timedelta(hours=1)
-    for ideas, expected in ((OFF, False), (on, True)):
-        picks = next_problems(course, state, history, now, ideas=ideas)
-        assert any(pick.rule == "review" for pick in picks) is expected
 
 
 def test_easy_wins_lead_later_picks_only_when_on(monkeypatch):
@@ -507,7 +454,3 @@ def test_several_ideas_are_tried_one_by_one_or_together():
 def test_the_command_refuses_a_mistaken_trial(flags):
     with pytest.raises(SystemExit):
         main(flags.split())
-
-
-def test_the_usual_bar_is_today_s_numbers():
-    assert mastery.USUAL_BAR == MasteryBar(MASTERED, MASTERY_STREAK)

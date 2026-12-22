@@ -158,8 +158,8 @@ def test_a_fast_learner_starts_the_next_skill_sooner_only_when_the_idea_is_on():
 
     assert "next" not in started(OFF)
     assert "next" in started(ON)
-    # "Mastered" asks as much as ever.
-    assert not is_mastered(state, answered, "base", a_course, ON)
+    # Ready to build on is not "mastered", which asks as much as ever.
+    assert not is_mastered(state, answered, "base", a_course)
 
 
 @pytest.mark.parametrize(
