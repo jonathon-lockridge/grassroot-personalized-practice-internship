@@ -36,7 +36,9 @@ from practice_engine.ai import (
     AIUnavailable,
     BudgetExceeded,
     client_from_env,
+    dollars,
     read_env_file,
+    spent_text,
 )
 from practice_engine.archive import ArchivePage, ArchiveUnavailable, Wikisource
 from practice_engine.generate import _lesson_text, lesson_of, lesson_sources
@@ -397,7 +399,9 @@ def main(
     parser.add_argument("course", help="the course's folder in data/")
     parser.add_argument("--lesson", help="only this lesson (even if it has sources)")
     parser.add_argument("--per-lesson", type=int, default=2, help="sources to find per lesson")
-    parser.add_argument("--budget", type=float, default=0.25, help="the most to spend, in dollars")
+    parser.add_argument(
+        "--budget", type=dollars, default=0.25, help="the most to spend, in dollars"
+    )
     args = parser.parse_args(argv)
     folder = (data or REPO / "data") / args.course
     try:
@@ -458,9 +462,7 @@ def main(
         if stopped:
             print(stopped)
             break
-    spent = getattr(ai, "spent_usd", None)
-    if spent is not None:
-        print(f"Spent ${spent:.2f}.")
+    print(f"Spent {spent_text(ai)}.")
     return 0
 
 

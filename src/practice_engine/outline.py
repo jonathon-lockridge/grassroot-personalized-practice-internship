@@ -35,7 +35,14 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from practice_engine import prompts
-from practice_engine.ai import AIClient, AIConfigError, AIUnavailable, BudgetExceeded
+from practice_engine.ai import (
+    AIClient,
+    AIConfigError,
+    AIUnavailable,
+    BudgetExceeded,
+    dollars,
+    spent_text,
+)
 from practice_engine.generate import GenerationFault
 from practice_engine.models import Course, Source, load_course, validate_course
 
@@ -231,7 +238,9 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
     parser.add_argument(
         "--rename-skills", metavar="FOLDER", help="rename the skills of the course in FOLDER"
     )
-    parser.add_argument("--budget", type=float, default=0.25, help="the most to spend, in dollars")
+    parser.add_argument(
+        "--budget", type=dollars, default=0.25, help="the most to spend, in dollars"
+    )
     args = parser.parse_args(argv)
     if args.rename_skills:
         return _rename_command(Path(args.out) / args.rename_skills, ai, args.budget)
@@ -258,13 +267,17 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
         course = draft_outline(ai, args.topic)
     except UnsupportedSubject as why:
         print(f"This subject needs an answer type the practice engine doesn't have yet: {why}")
+        print(f"Spent {spent_text(ai)}.")
         return 3
     except GenerationFault as fault:
         print("The outline still had faults after a rewrite:")
         print("\n".join(f"- {line}" for line in fault.faults))
+        print(f"Spent {spent_text(ai)}.")
         return 2
     except (AIConfigError, AIUnavailable, BudgetExceeded) as error:
         print(error)
+        if ai is not None:
+            print(f"Spent {spent_text(ai)}.")
         return 2
     if folder is None:
         folder = Path(args.out) / course.id
@@ -272,18 +285,21 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
         course.id = folder.name
     if (folder / "course.json").exists():
         print(f"{folder} already has a course; nothing was saved. Move it away to start again.")
+        print(f"Spent {spent_text(ai)}.")
         return 2
     sources_file = folder / "sources.json"
     if not sources:
         sources, problem = _read_sources(sources_file)
         if problem:
             print(problem)
+            print(f"Spent {spent_text(ai)}.")
             return 2
     course.sources = sources
     faults = validate_course(course, growing=True)
     if faults:
         print("The outline and its sources have faults; nothing was saved:")
         print("\n".join(f"- {line}" for line in faults))
+        print(f"Spent {spent_text(ai)}.")
         return 2
     folder.mkdir(parents=True, exist_ok=True)
     saved = folder / "course.json"
@@ -296,7 +312,7 @@ def main(argv: Sequence[str] | None = None, ai: AIClient | None = None) -> int:
             "yet. Find real ones for each lesson: python -m practice_engine.find_sources "
             f"{folder.name}"
         )
-    print(f"\nSaved to {saved} (spent ${ai.spent_usd:.2f}).")
+    print(f"\nSaved to {saved} (spent {spent_text(ai)}).")
     return 0
 
 
@@ -327,9 +343,12 @@ def _rename_command(folder: Path, ai: AIClient | None, budget: float) -> int:
     except GenerationFault as fault:
         print("The new names still had faults; nothing was changed:")
         print("\n".join(f"- {line}" for line in fault.faults))
+        print(f"Spent {spent_text(ai)}.")
         return 2
     except (AIConfigError, AIUnavailable, BudgetExceeded) as error:
         print(error)
+        if ai is not None:
+            print(f"Spent {spent_text(ai)}.")
         return 2
     for skill in course.skills:
         if names[skill.id] != skill.name:
@@ -338,12 +357,13 @@ def _rename_command(folder: Path, ai: AIClient | None, budget: float) -> int:
     faults = validate_course(course, growing=True)
     if faults:
         print("The renamed course has faults; nothing was changed:\n" + "\n".join(faults))
+        print(f"Spent {spent_text(ai)}.")
         return 2
     temporary = path.with_name("course.json.tmp")
     data = json.dumps(course.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
     temporary.write_text(data, encoding="utf-8")
     temporary.replace(path)
-    print(f"\nSaved to {path} (spent ${ai.spent_usd:.2f}).")
+    print(f"\nSaved to {path} (spent {spent_text(ai)}).")
     return 0
 
 

@@ -53,7 +53,9 @@ from practice_engine.ai import (
     BudgetExceeded,
     Image,
     client_from_env,
+    dollars,
     read_env_file,
+    spent_text,
 )
 from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import (
@@ -928,6 +930,7 @@ def make_problem(
     focus: str | None = None,
     *,
     folder: Path | None = None,
+    tries: list[list[str]] | None = None,
 ) -> tuple[Problem | None, ProblemReport]:
     """Write `idea` as a problem and check it; on faults, rewrite it with the faults
     as notes, up to MAX_REWRITES times. Gives back the problem that passed, or None
@@ -935,8 +938,9 @@ def make_problem(
     step on that skill fails the checks. A reply in the wrong shape counts
     as a failed try. `folder` is the course's folder, where its pictures are saved.
     BudgetExceeded and AIUnavailable are not caught: they stop the work, and the
-    caller keeps what already passed."""
-    tries: list[list[str]] = []
+    caller keeps what already passed. Each try's faults are added to `tries` as they
+    come, if it is given, so the caller still has them after a stop."""
+    tries = [] if tries is None else tries
     notes: list[str] = []
     checked: list[str] = []  # the faults of `previous`
     previous: Problem | None = None
@@ -976,7 +980,7 @@ def main(
     parser.add_argument("course", help="the course's folder in data/, like ap-us-history-period-3")
     parser.add_argument("--lesson", required=True, help="the lesson's id")
     parser.add_argument("--count", type=int, default=3, help="how many problems to try")
-    parser.add_argument("--budget", type=float, default=1.0, help="the most to spend, in dollars")
+    parser.add_argument("--budget", type=dollars, default=1.0, help="the most to spend, in dollars")
     args = parser.parse_args(argv)
     data = data or REPO / "data"
     folder = data / args.course
@@ -1025,8 +1029,9 @@ def main(
         return 2
 
     siblings = [p for p in course.problems if any(s.skill in lesson.skills for s in p.steps)]
-    reports: list[ProblemReport] = []
-    stopped = ""
+    passed = finished = 0
+    title, tries = "", []  # the idea being written, and its tries so far
+    stopped = "it was cut off"  # until the run ends by itself, or says why it stopped
     try:
         lost: list[str] = []
         titles = [p.title for p in siblings]
@@ -1044,28 +1049,35 @@ def main(
         )
         print(_ideas_line(ideas, chosen))
         for idea in chosen:
+            title, tries = idea.title, []
             taken = {p.id for p in course.problems} | saved_ids(save_to)
-            problem, report = make_problem(ai, course, lesson, idea, taken, siblings, folder=folder)
-            reports.append(report)
+            problem, report = make_problem(
+                ai, course, lesson, idea, taken, siblings, folder=folder, tries=tries
+            )
+            # Saved now, not at the end: a run can be cut off (real run, 2026-12-21).
+            line = {"lesson": lesson.id, **report.model_dump(), "spent_usd": ai.spent_usd}
+            _append_line(report_to, line)
+            finished += 1
             print(_report_line(report))
             if problem is not None:
+                passed += 1
                 course.problems = [*course.problems, problem]
                 siblings.append(problem)
                 save_problems(save_to, [problem])
-    except BudgetExceeded as error:
+            title, tries = "", []
+        stopped = ""
+    except (BudgetExceeded, AIConfigError, AIUnavailable) as error:
         stopped = str(error)
-    except (AIConfigError, AIUnavailable) as error:
-        stopped = str(error)
-    for report in reports:
-        line = {"lesson": lesson.id, **report.model_dump(), "spent_usd": ai.spent_usd}
-        _append_line(report_to, line)
-    passed = sum(report.status == "passed" for report in reports)
-    if stopped:
-        print(f"Stopped: {stopped}")
-    print(
-        f"{passed} of {len(reports)} problems passed every check, for ${ai.spent_usd:.2f}. "
-        f"Kept in {save_to}."
-    )
+    finally:
+        # Also on Ctrl+C or a crash, which then goes on: the money is spent either way.
+        if stopped:
+            line = {"lesson": lesson.id, "stopped": stopped, "idea": title, "tries": tries}
+            _append_line(report_to, line | {"spent_usd": ai.spent_usd})
+            print(f"Stopped: {stopped}")
+        print(
+            f"{passed} of {finished} problems passed every check, for {spent_text(ai)}. "
+            f"Kept in {save_to}."
+        )
     return 0
 
 

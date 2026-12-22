@@ -9,7 +9,7 @@ import pytest
 from ai_fakes import assert_strict
 
 from practice_engine import prompts
-from practice_engine.ai import FakeAI
+from practice_engine.ai import AIUnavailable, FakeAI
 from practice_engine.generate import GenerationFault
 from practice_engine.models import Course, Problem, validate_course
 from practice_engine.outline import (
@@ -382,6 +382,11 @@ def _recording_client(monkeypatch) -> list[dict]:
         seen.append(dict(env))
         raise AIConfigError("stopped by the test")
 
+    # A stand-in for the .env file, never the real one: the shell's key must win, and
+    # a setting only the file has must still arrive.
+    from_file = {"OPENAI_API_KEY": "file-key", "OPENAI_PRICE_IN_PER_M": "7"}
+    monkeypatch.delenv("OPENAI_PRICE_IN_PER_M", raising=False)
+    monkeypatch.setattr(ai_module, "read_env_file", lambda path: from_file)
     monkeypatch.setattr(ai_module, "client_from_env", fake_client_from_env)
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("OPENAI_MODEL", "test-model")
@@ -393,6 +398,7 @@ def test_the_outline_command_takes_a_budget_and_the_shell_key(tmp_path, monkeypa
     assert main(["Biology", "--out", str(tmp_path), "--budget", "0.1"]) == 2
     assert seen[0]["GENERATE_BUDGET_USD"] == "0.1"
     assert seen[0]["OPENAI_API_KEY"] == "test-key"
+    assert seen[0]["OPENAI_PRICE_IN_PER_M"] == "7"
     assert list(tmp_path.iterdir()) == []
 
 
@@ -404,4 +410,28 @@ def test_renaming_skills_takes_a_budget_and_the_shell_key(tmp_path, monkeypatch)
     assert main(args) == 2
     assert seen[0]["GENERATE_BUDGET_USD"] == "0.05"
     assert seen[0]["OPENAI_API_KEY"] == "test-key"
+    assert seen[0]["OPENAI_PRICE_IN_PER_M"] == "7"
     assert path.read_text() == before
+
+
+def test_an_outline_that_fails_still_says_what_it_spent(tmp_path, capsys) -> None:
+    def costly(answer: object):
+        def outline(user: str) -> dict:
+            ai.spent_usd += 0.01
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return outline
+
+    unsupported = {"fits": False, "why_not": "It needs listening.", "left_out": ""}
+    unsupported |= {"step_kinds": [], "source_based": False, "course": None}
+    for answer, code in ((unsupported, 3), ({}, 2), (AIUnavailable("It is down."), 2)):
+        ai = FakeAI({"outline": costly(answer)})
+        assert main(["Listening", "--out", str(tmp_path)], ai=ai) == code
+        assert f"Spent ${ai.spent_usd:.2f}." in capsys.readouterr().out and ai.spent_usd > 0
+
+    saved_outline(tmp_path, {})
+    ai = FakeAI({"outline": costly({"names": {}})})
+    assert main(["--out", str(tmp_path), "--rename-skills", "apush-3"], ai=ai) == 2
+    assert "Spent $0.02." in capsys.readouterr().out
