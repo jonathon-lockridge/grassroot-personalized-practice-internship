@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from practice_engine.agent_log import FIRST_GUESS_USD, LoggedAI
+from practice_engine.agent_log import FIRST_GUESS_USD, LoggedAI, RunInUse, only_one
 from practice_engine.ai import CHECK_ROLES, ROLES, AIUnavailable, BudgetExceeded, FakeAI
 
 SCHEMA = {"type": "object"}
@@ -160,3 +160,43 @@ def test_an_odd_line_break_inside_a_reply_does_not_lose_the_call(tmp_path) -> No
     odd = "one\u2028two\x85three"  # characters some programs treat as a new line
     LoggedAI(echo(), path, 1.0).ask("solve", "s", odd, SCHEMA)
     assert LoggedAI(PaidFake({}), path, 1.0).ask("solve", "s", odd, SCHEMA) == {"said": odd}
+
+
+def test_a_call_stopped_by_hand_may_still_be_billed_so_it_is_not_free(tmp_path) -> None:
+    path = tmp_path / "calls.jsonl"
+
+    def stopped(user: str) -> dict:
+        raise KeyboardInterrupt
+
+    ai = LoggedAI(FakeAI({"solve": stopped}), path, 1.0)
+    with pytest.raises(KeyboardInterrupt):
+        ai.ask("solve", "s", "u", SCHEMA)
+    for each in (ai, LoggedAI(echo(), path, 1.0)):  # now, and read back
+        assert each.spent_usd == pytest.approx(FIRST_GUESS_USD) and each.cut_off == 1
+    LoggedAI(echo(0.01), path, 1.0).ask("solve", "s", "u", SCHEMA)
+    # The guess is not taken for the price of a real call, or this one would not fit.
+    again = LoggedAI(echo(0.01), path, FIRST_GUESS_USD + 0.025)
+    assert again.ask("solve", "s", "two", SCHEMA) == {"said": "two"}
+
+
+def test_only_one_program_works_on_a_run_at_a_time(tmp_path) -> None:
+    pytest.importorskip("fcntl")
+    with only_one(tmp_path / "run"):
+        with pytest.raises(RunInUse, match="--run"):
+            with only_one(tmp_path / "run"):
+                pass
+        with only_one(tmp_path / "other"):  # another run is free
+            pass
+    with only_one(tmp_path / "run"):  # and this one is again, afterwards
+        pass
+
+
+def test_two_logs_on_one_file_never_mix_up_their_calls(tmp_path) -> None:
+    path = tmp_path / "calls.jsonl"
+    one, two = LoggedAI(echo(), path, 1.0), LoggedAI(echo(), path, 1.0)
+    one.ask("solve", "s", "one", SCHEMA)
+    two.ask("solve", "s", "two", SCHEMA)
+    both = LoggedAI(PaidFake({}), path, 1.0)
+    assert both.spent_usd == pytest.approx(0.02)
+    assert both.ask("solve", "s", "one", SCHEMA) == {"said": "one"}
+    assert both.ask("solve", "s", "two", SCHEMA) == {"said": "two"}

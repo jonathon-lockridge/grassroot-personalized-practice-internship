@@ -4,8 +4,9 @@ with no AI call and no opinion (T7k).
 Three looks:
 
 - typing_trouble: types each right answer the ways students type it (2 figures, with
-  a unit, a formula with the times signs left out) through the real answer checker. A
-  right answer marked wrong is unfair; one asked for again is only friction.
+  commas, a formula with the times signs left out) through the real answer checker. A
+  right answer marked wrong is unfair; one asked for again is only friction. A unit is
+  not tried: the page says "no units", and it always asks again.
 - clue_pickers: a student who knows nothing and picks the longest option, or the one
   that shares most words with the hint. Far above chance, over many steps, means the
   options or hints give answers away. One step on its own says nothing.
@@ -28,7 +29,6 @@ from practice_engine.models import TEMPLATE_VARIANTS, Problem, Step, fill_proble
 # A question that says how to round, so another rounding is not "sensible".
 _SAYS_ROUNDING = re.compile(r"significant|decimal|nearest|figures|\bround", re.IGNORECASE)
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
-_UNIT = re.compile(r", in ([^\s?.,]+)")  # "How fast, in m/s?"
 _WORD = re.compile(r"[a-z]{4,}")  # short words ("the", "and") are no clue
 _STEP_NAMED = re.compile(r"\bsteps?\s+(\d+)", re.IGNORECASE)
 _REVIEW_ITEM = re.compile(r"^review, (\w+) ")
@@ -70,8 +70,6 @@ def typed_forms(step: Step, problem_prompt: str) -> list[tuple[str, str]]:
     if fewest <= 2 and not _SAYS_ROUNDING.search(text):
         # Science class teaches: as many figures as the least exact number given.
         forms.append(("2 figures", rounded(value, 2)))
-    unit = _UNIT.search(step.prompt)
-    forms.append(("with a unit", f"{plain} {unit.group(1) if unit else 'm'}"))
     if abs(value) >= 1000:
         whole, _, rest = plain.partition(".")
         forms.append(("with commas", f"{int(whole):,}" + (f".{rest}" if rest else "")))
@@ -131,10 +129,16 @@ def typing_trouble(problem: Problem) -> list[Trouble]:
 
 def clue_pickers(problems: Sequence[Problem]) -> dict[str, dict]:
     """How often a student who knows nothing would be right by following a clue, over
-    every choice step of `problems`: right (a tie counts as a share), steps, and the
-    share expected by chance. Empty when there is no choice step."""
-    steps = [s for p in problems for s in _first_version(p).steps if s.kind == "choice"]
-    steps = [s for s in steps if s.options]
+    every choice step of `problems`: right (a tie counts as a share), steps, the share
+    expected by chance, and `at`, the steps ([problem, step]) where the clue points at
+    the right option and no other. Empty when there is no choice step."""
+    asked = [
+        (problem.id, position, step)
+        for problem in problems
+        for position, step in enumerate(_first_version(problem).steps, start=1)
+        if step.kind == "choice" and step.options
+    ]
+    steps = [step for _, _, step in asked]
     if not steps:
         return {}
     chance = round(sum(1 / len(s.options) for s in steps) / len(steps), 2)
@@ -145,12 +149,19 @@ def clue_pickers(problems: Sequence[Problem]) -> dict[str, dict]:
     }
     scores = {}
     for name, score in clues.items():
-        right = 0.0
-        for step in steps:
+        right, at = 0.0, []
+        for problem_id, position, step in asked:
             best = max(score(step, option) for option in step.options)
             picked = [option for option in step.options if score(step, option) == best]
             right += (step.answer in picked) / len(picked)
-        scores[name] = {"right": round(right, 2), "steps": len(steps), "chance": chance}
+            if picked == [step.answer]:
+                at.append([problem_id, position])
+        scores[name] = {
+            "right": round(right, 2),
+            "steps": len(steps),
+            "chance": chance,
+            "at": at,
+        }
     return scores
 
 

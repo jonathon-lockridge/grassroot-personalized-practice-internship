@@ -11,6 +11,7 @@ import re
 from ai_fakes import view_in
 
 from practice_engine import agent_prompts
+from practice_engine.agent_page import _skimmed_sentences
 from practice_engine.generate import problem_to_reply
 from practice_engine.models import TEMPLATE_VARIANTS, Problem, Source, fill_problem, is_template
 
@@ -33,9 +34,14 @@ def _versions(problem_json: str) -> list[Problem]:
     return [fill_problem(problem, v) for v in versions]
 
 
+def _skimmed(prompt: str) -> str:
+    return " ".join(_skimmed_sentences(prompt))
+
+
 class ScriptedStudent:
     """`careful(step, try_number)`, `second(step, hint_shown)` and `clue(step, hint_shown)`
-    say whether to be right there. `pages` keeps every page sent, by the part played."""
+    say whether to be right there; `skimming(step)` is for the impatient student, who is
+    sent less of the problem. `pages` keeps every page sent, by the part played."""
 
     def __init__(
         self,
@@ -45,11 +51,13 @@ class ScriptedStudent:
         clue=lambda step, hint: False,
         planted=lambda step: False,
         says=lambda part, step: {},
+        skimming=lambda step: True,
         cost: float = 0.0,
     ) -> None:
         self.versions = _versions(problem.model_dump_json())
         self.careful, self.second, self.clue = careful, second, clue
         self.planted, self.says, self.cost = planted, says, cost
+        self.skimming = skimming
         self.spent_usd = 0.0
         self.pages: list[tuple[str, str]] = []
         self._tried: dict[str, int] = {}
@@ -78,7 +86,9 @@ class ScriptedStudent:
         self.pages.append((part, user))
         if part == "clues":
             return self._clues(user)
-        problem = next((v for v in self.versions if v.prompt in user), self.versions[0])
+        whole = [v for v in self.versions if v.prompt in user]
+        seen = whole or [v for v in self.versions if _skimmed(v.prompt) in user]
+        problem = (seen or self.versions)[0]
         if part == "mistakes":
             return {
                 "steps": [
@@ -95,6 +105,8 @@ class ScriptedStudent:
         hint = "\nHint: " in user
         if "changed_by" in schema["properties"] and part == "careful":
             right, why = True, {"changed_by": step.hint}
+        elif part == "careful" and not whole:
+            right, why = self.skimming(number), {"thinking": ""}
         elif part == "careful":
             self._tried[user] = self._tried.get(user, 0) + 1
             right, why = self.careful(number, self._tried[user]), {"thinking": ""}

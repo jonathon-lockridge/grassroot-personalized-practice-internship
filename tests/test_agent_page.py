@@ -2,13 +2,17 @@
 and nothing it has not earned yet (no later step, no hint before a miss, no answer or
 reason before a step is finished)."""
 
+from pathlib import Path
+
 import pytest
 from ai_fakes import assert_strict
 
+import practice_engine
 from practice_engine.agent_page import (
     Done,
     Miss,
     given_from,
+    leaves_something_out,
     page_text,
     reply_schema,
     skim_text,
@@ -107,7 +111,7 @@ def test_the_same_moment_without_the_hint_says_nothing_of_a_hint() -> None:
 @pytest.mark.parametrize("index", range(4))
 def test_no_page_ever_holds_something_not_earned(index) -> None:
     done = [Done("first", "x", f"WHY-{n}") for n in range(1, index + 1)]
-    for page in (page_text(VIEW, index, done), skim_text(VIEW, index)):
+    for page in (page_text(VIEW, index, done), skim_text(VIEW, index, done)):
         assert "HINT" not in page
         for later in range(index + 2, 5):
             assert f"QUESTION-{later}" not in page and f"SKILL-{later}" not in page
@@ -117,7 +121,7 @@ def test_no_page_ever_holds_something_not_earned(index) -> None:
 
 
 def test_a_student_who_skims_is_not_sent_what_they_skip() -> None:
-    page = skim_text(VIEW, 0)
+    page = skim_text(VIEW, 0, [])
     assert "Your goal: LAST SENTENCE." in page and "QUESTION-1" in page and "red" in page
     assert "FIRST SENTENCE" not in page and "We will buy no goods" not in page
 
@@ -161,3 +165,35 @@ def test_typed_answers_are_kept_as_typed() -> None:
 def test_every_reply_shape_fits_the_strict_rules(index) -> None:
     assert_strict(reply_schema(VIEW["steps"][index]))
     assert_strict(reply_schema(VIEW["steps"][index], missed="red", second=True))
+
+
+def test_a_student_who_skims_still_sees_the_picture_and_the_answers_above() -> None:
+    picture = {"title": "A LEAF", "author": "A PAINTER", "date": "", "alt": "SECRET ALT"}
+    page = skim_text(VIEW | {"picture": picture}, 2, FINISHED)
+    assert "The picture (attached): A LEAF · A PAINTER" in page and "SECRET ALT" not in page
+    assert "Step 1. Answer: green" in page and "Step 2. Answer: 42" in page
+    assert "WHY-1" not in page and "QUESTION-1" not in page  # skipped
+
+
+def test_code_can_tell_when_there_is_nothing_to_skim_over() -> None:
+    assert not leaves_something_out("A 2 kg cart. Find its speed.", has_source=False)
+    assert leaves_something_out("A cart. It weighs 2 kg. Find its speed.", has_source=False)
+    assert leaves_something_out("Read it.", has_source=True)
+
+
+def test_the_page_is_in_the_real_pages_order() -> None:
+    """The source and the picture come before the problem's text, then the graph."""
+    page_html = Path(practice_engine.__file__).parent / "page" / "index.html"
+    html = page_html.read_text(encoding="utf-8")
+    ids = ("problem-title", "problem-source", "problem-picture", "problem-prompt", "problem-graph")
+    places = [html.index(f'id="{name}"') for name in ids]
+    picture = {"title": "A LEAF", "author": "", "date": ""}
+    page = page_text(VIEW | {"picture": picture}, 0, [])
+    shown = ("TITLE", "We will buy no goods.", "A LEAF", "FIRST SENTENCE", "straight lines")
+    assert places == sorted(places)
+    assert [page.index(text) for text in shown] == sorted(page.index(text) for text in shown)
+
+
+def test_the_hint_button_is_there_until_the_hint_is() -> None:
+    assert "[Show hint]" in page_text(VIEW, 0, [])
+    assert "[Show hint]" not in page_text(VIEW, 0, [], Miss("red", None))

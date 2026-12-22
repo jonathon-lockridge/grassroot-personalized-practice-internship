@@ -39,7 +39,8 @@ empty ("") when there is nothing to say, which is the usual case.
   or that left you unsure what to do. Not words that are only hard.
 - "confusion": one sentence on what was unclear about them.
 - "would_stop": true only if a real student in your place would probably close the page
-  here; "why_stop" says why, in one sentence.
+  here, even though a "Show hint" button is there to press; "why_stop" says why, in one
+  sentence. You can't press the button yourself.
 """
 
 CAREFUL_SYSTEM = (
@@ -95,7 +96,7 @@ belief, and give the answer it leads to next, even though it is wrong.
 
 CLUES_SYSTEM = """\
 You are testing whether a quiz gives its answers away. You see only the answer options
-of some steps; the questions are missing. For each step, pick the letter of the option
+of one or more steps; the questions are missing. For each step, pick the letter of the option
 most likely to be the right one, from any clue you can find in the wording, and give
 one entry per step.
 """

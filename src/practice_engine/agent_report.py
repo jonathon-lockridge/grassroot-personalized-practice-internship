@@ -28,20 +28,27 @@ from pydantic import BaseModel
 from practice_engine.agent_student import CLUE_TRIES, FRESH_TRIES, StepWalk, Walk, verdicts
 from practice_engine.prompts import PICTURE_RUBRIC, RUBRIC
 
-# A cause is a pattern once it shows at this many different steps, or in this many
+# A cause is a pattern once it shows in this many different problems, or in this many
 # subjects. Below that it is one story, and one story is not a reason to change a prompt.
-PATTERN_STEPS = 3
+# Steps don't count: one wrong number at step 2 is carried into every step after it.
+PATTERN_PROBLEMS = 3
 PATTERN_SUBJECTS = 2
 # A clue is scored only over at least this many choice steps: over a few it is luck.
 CLUE_STEPS = 10
+# Two kinds of step are compared only once each has been tried this many times.
+KIND_STEPS = 10
+# A right answer marked wrong counts once it happens in this share of a problem's
+# versions; in one version of 200 it is a rounding accident.
+VERSION_SHARE = 0.05
 # Causes serious enough to read by hand even once: a student may be told a right answer
 # is wrong. Three careful students, asked apart, is already more than one story.
 _SERIOUS = ("unfair_or_wrong_key", "stuck_typing")
-# How much of a step's question goes into the evidence, in characters.
+# How much of a step's question, hint or feedback goes into the evidence, in characters.
 _PROMPT_SHOWN = 90
+_HINT_SHOWN = 160
 # How many causes "Fix next" lists, and how much of an example it quotes, in characters.
 FIX_NEXT = 5
-_QUOTED = 260
+_QUOTED = 520
 
 
 @dataclass(frozen=True)
@@ -150,7 +157,7 @@ CAUSES: dict[str, Cause] = {
         "the feedback and hint did not change a planted mistake", f"{_RULES}, rule 5"
     ),
     "hint_gives_away": Cause(
-        "the hint gives the answer away to someone who never saw the question",
+        "the hint's own words point at the right option, even without the question",
         f"{_RULES}, rule 5; _hint_faults in generation_checks.py",
     ),
     "answerable_without_question": Cause(
@@ -165,12 +172,43 @@ CAUSES: dict[str, Cause] = {
     ),
     "unfair_mark": Cause(
         "a right answer, sensibly rounded or typed, is marked wrong",
-        "say how to round in the question, or _fair_tolerances in generate.py",
+        "say how to round in the question, or _fair_tolerances in generate.py; in a problem "
+        "written by hand, the step's own tolerance",
+    ),
+    "clue_in_hint": Cause(
+        "the option that shares most words with the hint is right far more often than luck",
+        f"{_RULES}, rule 5",
+    ),
+    "clue_in_options": Cause(
+        "the longest option is right far more often than luck", f"{_RULES}, rule 7"
+    ),
+    "clue_in_question": Cause(
+        "the option that shares most words with the question is right far more often than luck",
+        f"{_RULES}, rule 7",
+    ),
+    "code_broke": Cause(
+        "the code broke on what the AI wrote", "the place named in the fault", r"^the code broke"
+    ),
+    "refused": Cause(
+        "the AI service refused to write it", "read the fault", r"^the AI service refused"
     ),
     "unsorted": Cause("no known cause", "add it to CAUSES in agent_report.py"),
 }
 # Verdicts on a step that are not a fault.
-_FINE = {"hint_worked", "hint_not_needed", "knew_it_anyway"}
+FINE = {"hint_worked", "hint_not_needed", "knew_it_anyway", "hint_guessed"}
+# Faults that only a choice step can have, so they can't say which kind of step is better.
+_CHOICE_ONLY = {
+    "few_options",
+    "option_stands_out",
+    "answerable_without_question",
+    "hint_gives_away",
+}
+# The clues of agent_probes.clue_pickers, and the cause each one is.
+_CLUES = {
+    "shares most words with the hint": "clue_in_hint",
+    "the longest option": "clue_in_options",
+    "shares most words with the question": "clue_in_question",
+}
 _REVIEW = re.compile(r"^review, (\w+) ")
 _STEP = re.compile(r"\bstep (\d+)", re.IGNORECASE)
 
@@ -222,7 +260,8 @@ class Calibration(BaseModel):
     problem: str
     spoiled: str  # what was broken, or "nothing"
     looked_for: str
-    found: bool
+    found: bool | None  # None: the walk stopped early, so it tested nothing
+    profile: str = ""
     said: list[str] = []
 
 
@@ -230,6 +269,7 @@ class Results(BaseModel):
     """The whole run."""
 
     run: str
+    asked_for: dict = {}  # the command's subjects, lessons and counts
     budget: float
     spent: float = 0.0
     cut_off: int = 0
@@ -300,7 +340,7 @@ def findings(results: Results) -> list[Finding]:
                     )
                 )
         for row in subject.typing:
-            if row.result == "wrong":
+            if row.result == "wrong" and row.versions >= VERSION_SHARE * row.of:
                 found.append(
                     Finding(
                         subject=subject.name,
@@ -313,10 +353,23 @@ def findings(results: Results) -> list[Finding]:
                         f"({row.example}) is marked wrong in {row.versions} of {row.of} versions.",
                     )
                 )
+        for clue, score in subject.clues.items():
+            for problem, step in score.get("at", []) if _more_than_luck(score) else []:
+                found.append(
+                    Finding(
+                        subject=subject.name,
+                        problem=problem,
+                        title=problem,
+                        step=step,
+                        cause=_CLUES[clue],
+                        source="code",
+                        evidence=f"step {step}: picking {_clue(clue)} is right here.",
+                    )
+                )
         for walked in subject.walks:
             for step in walked.steps:
                 for verdict in verdicts(step):
-                    if verdict in _FINE:
+                    if verdict in FINE:
                         continue
                     found.append(
                         Finding(
@@ -332,17 +385,29 @@ def findings(results: Results) -> list[Finding]:
     return found
 
 
+def _more_than_luck(score: dict) -> bool:
+    """Whether a clue is right clearly more often than a blind pick (by two standard
+    errors), over enough steps to say."""
+    if score["steps"] < CLUE_STEPS:
+        return False
+    share, chance = score["right"] / score["steps"], score["chance"]
+    return share > chance + 2 * (chance * (1 - chance) / score["steps"]) ** 0.5
+
+
 def _evidence(step: StepWalk, verdict: str) -> str:
     """What was seen, in one or two sentences a person can check."""
+    hint = f'The hint: "{_cut(step.hint, _HINT_SHOWN)}"'
     where = f"step {step.step} ({_cut(step.prompt, _PROMPT_SHOWN)})"
     shown = _text(step.second.given) if step.second else ""
     if verdict in ("unfair_or_wrong_key", "unclear"):
         gave = ", ".join(f"'{_text(t.given)}'" for t in step.careful)
         return f"{where}: careful students answered {gave}; the stored answer is '{step.stored}'."
     if verdict == "hint_no_help":
+        then = "gave it again" if "planted" in step.kept else f"answered '{shown}'"
+        said = f' The feedback: "{_cut(step.feedback, _HINT_SHOWN)}"' if step.feedback else ""
         return (
-            f'{where}: a student who believed "{step.belief}" answered '
-            f"'{_text(step.planted.given)}', read the hint, then answered '{shown}'."
+            f'{where}: a student who believed "{_cut(step.belief, _HINT_SHOWN)}" answered '
+            f"'{_text(step.planted.given)}', read the hint, then {then}. {hint}{said}"
         )
     if verdict == "right_for_the_wrong_reason":
         return (
@@ -353,9 +418,10 @@ def _evidence(step: StepWalk, verdict: str) -> str:
     if verdict == "confusing_words":
         said = "; ".join(f'"{c.words}" ({c.why})' for c in step.confusions)
         return f"{where}: {said}"
-    times = f"{CLUE_TRIES} times out of {CLUE_TRIES}"
-    seen = "the options and the hint" if verdict == "hint_gives_away" else "only the options"
-    return f"{where}: seeing {seen}, never the question, '{step.stored}' was picked {times}."
+    picked = f"'{step.stored}' was picked {CLUE_TRIES} times out of {CLUE_TRIES}"
+    if verdict == "hint_gives_away":
+        return f"{where}: seeing the options and the hint, never the question, {picked}. {hint}"
+    return f"{where}: seeing only the options, never the question, {picked}."
 
 
 def cause_rows(found: Sequence[Finding]) -> list[CauseRow]:
@@ -375,7 +441,7 @@ def cause_rows(found: Sequence[Finding]) -> list[CauseRow]:
                 problems=len(problems),
                 steps=len(steps),
                 by_subject=dict(subjects),
-                pattern=len(steps) >= PATTERN_STEPS or len(subjects) >= PATTERN_SUBJECTS,
+                pattern=len(problems) >= PATTERN_PROBLEMS or len(subjects) >= PATTERN_SUBJECTS,
                 example=f"{group[0].title}, {group[0].evidence}",
                 source=group[0].source,
             )
@@ -383,25 +449,19 @@ def cause_rows(found: Sequence[Finding]) -> list[CauseRow]:
     return sorted(rows, key=lambda r: (-r.pattern, -len(r.by_subject), -r.problems, r.cause))
 
 
-def everyone(walks: Sequence[Walk], right: bool) -> list[tuple[str, int]]:
-    """(problem, step) for each step every student got right, even without the hint and,
-    for a choice, the question; or that every student got wrong, even after the hint."""
-    found = []
-    for walked in walks:
-        for step in walked.steps:
-            if step.second is None or not step.careful:
-                continue
-            if right:
-                easy = step.careful[0].correct and step.twin is not None and step.twin.correct
-                guessed = step.kind != "choice" or (
-                    len(step.from_options) == CLUE_TRIES and all(step.from_options)
-                )
-                if easy and guessed:
-                    found.append((walked.problem, step.step))
-            elif not step.second.correct and len(step.careful) > FRESH_TRIES:
-                if not any(t.correct for t in step.careful):
-                    found.append((walked.problem, step.step))
-    return found
+def everyone_wrong(walks: Sequence[Walk]) -> list[tuple[str, int]]:
+    """(problem, step) for each step that every student got wrong, even after the hint.
+    There is no such list of steps everyone got right: an AI student that is right shows
+    nothing."""
+    return [
+        (walked.problem, step.step)
+        for walked in walks
+        for step in walked.steps
+        if len(step.careful) > FRESH_TRIES
+        and not any(t.correct for t in step.careful)
+        and step.second is not None
+        and not step.second.correct
+    ]
 
 
 # ---------- the report as text ----------
@@ -415,6 +475,7 @@ def markdown(results: Results) -> str:
     parts = [
         _money(results),
         _calibration(results.calibration),
+        _cut_short(walks),
         _by_hand(found),
         _by_subject(results.subjects),
         _fix_next(rows, [s.name for s in results.subjects]),
@@ -438,6 +499,9 @@ def _money(results: Results) -> str:
         f"Spent ${results.spent:.2f} of the ${results.budget:.2f} budget, counting every "
         "earlier try of this run.",
     ]
+    elsewhere = results.spent - sum(s.build_cost + s.walk_cost for s in results.subjects)
+    if elsewhere > 0.005:
+        lines.append(f"${elsewhere:.2f} of it went to subjects that are not in this report.")
     if results.cut_off:
         calls = f"{results.cut_off} call{'' if results.cut_off == 1 else 's'}"
         lines.append(
@@ -454,28 +518,49 @@ def _money(results: Results) -> str:
 def _calibration(rows: Sequence[Calibration]) -> str:
     if not rows:
         return ""
-    good = sum(row.found for row in rows)
+    sound = [row for row in rows if row.spoiled == "nothing"]
+    broken = [row for row in rows if row.spoiled != "nothing"]
     lines = [
         "## Can the test itself be trusted?",
         "",
         "Hand-written problems were given to the students as they are, then spoiled on "
-        f"purpose. {good} of {len(rows)} came out as they should. If one did not, fix the "
-        "test before believing the rest.",
+        f"purpose. The students noticed {_share(broken)} of the ways they were spoiled, and "
+        f"left {_share(sound)} of the sound ones alone. That is one problem for each way, so "
+        "it is a first look and not a rate. Fix whatever says NO before believing the rest "
+        "(or, for a sound problem, see whether the fault is real).",
         "",
-        "| Problem | Spoiled | Looked for | As it should | What came out |",
-        "|---|---|---|---|---|",
+        "| Problem | Student | Spoiled | Looked for | As it should | What came out |",
+        "|---|---|---|---|---|---|",
     ]
     for row in rows:
         lines.append(
             _row(
                 row.problem,
+                row.profile,
                 row.spoiled,
                 row.looked_for,
-                "yes" if row.found else "NO",
+                {True: "yes", False: "NO", None: "could not be tested"}[row.found],
                 "; ".join(row.said) or "nothing",
             )
         )
     return "\n".join(lines)
+
+
+def _share(rows: Sequence[Calibration]) -> str:
+    return f"{sum(row.found is True for row in rows)} of {len(rows)}"
+
+
+def _cut_short(walks: Sequence[Walk]) -> str:
+    """The walks that did not reach the end, which say little or nothing."""
+    lines = [
+        f"- {walked.title} ({walked.subject}): {_cut(walked.stopped or 'stopped early')}"
+        for walked in walks
+        if not walked.complete
+    ]
+    if not lines:
+        return ""
+    head = "Finding nothing wrong in one of these means nothing. They are not counted as walked."
+    return "\n".join(["## Walks that stopped early", "", head, "", *lines])
 
 
 def _by_hand(found: Sequence[Finding]) -> str:
@@ -510,7 +595,7 @@ def _by_subject(subjects: Sequence[SubjectResult]) -> str:
                 len(passed),
                 f"${subject.build_cost:.2f}",
                 each,
-                len(subject.walks),
+                sum(walked.complete for walked in subject.walks),
                 f"${subject.walk_cost:.2f}",
             )
         )
@@ -544,11 +629,12 @@ def _fix_next(rows: Sequence[CauseRow], names: Sequence[str]) -> str:
 def _passed_but_troubled(walks: Sequence[Walk], found: Sequence[Finding]) -> str:
     written = {(w.subject, w.problem) for w in walks if w.generated}
     troubled = [f for f in found if f.source == "student" and (f.subject, f.problem) in written]
-    if not written:
+    walked = {(w.subject, w.problem) for w in walks if w.generated and w.complete}
+    if not walked and not troubled:
         return ""
     lines = ["## Passed every check, but a student found trouble", ""]
     if not troubled:
-        return "\n".join([*lines, f"None, over {_count(len(written), 'problem')}."])
+        return "\n".join([*lines, f"None, over {_count(len(walked), 'problem')}."])
     lines += ["The most useful list: this is what the four checks miss.", ""]
     for finding in troubled:
         lines.append(
@@ -568,50 +654,80 @@ def _hints(subjects: Sequence[SubjectResult]) -> str:
         "help only when the student quoted the words that changed the answer, and the same "
         "student without the hint stayed wrong.",
         "",
-        "| Subject | Hint helped | Right without the hint too | No help | Can't tell |",
-        "|---|---|---|---|---|",
+        "| Subject | Hint helped | Right without the hint too | No help | Can't tell | "
+        "No mistake to try it on |",
+        "|---|---|---|---|---|---|",
     ]
+    names = ("hint_worked", "hint_not_needed", "hint_no_help", "knew_it_anyway")
+    guessed = Counter()
     for subject in subjects:
-        counts = Counter(v for w in subject.walks for s in w.steps for v in verdicts(s))
-        names = ("hint_worked", "hint_not_needed", "hint_no_help", "knew_it_anyway")
-        lines.append(_row(subject.name, *(counts[name] for name in names)))
+        steps = [step for walked in subject.walks for step in walked.steps]
+        counts = Counter(verdict for step in steps for verdict in verdicts(step))
+        guessed.update(counts)
+        untried = sum(step.second is None for step in steps)
+        lines.append(_row(subject.name, *(counts[name] for name in names), untried))
+    if guessed["hint_guessed"]:
+        lines += [
+            "",
+            f"At {_count(guessed['hint_guessed'], 'choice step')} the AI also picked the right "
+            "option every time from the hint and the options, without the question. The hint's "
+            "words don't point at it, so the AI may just know the subject: not counted as a "
+            "fault.",
+        ]
     return "\n".join(lines)
 
 
 def _step_kinds(subjects: Sequence[SubjectResult], found: Sequence[Finding]) -> str:
-    """Which kinds of step fail most in each subject, to see the format that suits it."""
+    """Where the faults were, by kind of step. Only faults every kind can have are
+    compared; those only a choice step can have get a column of their own."""
     lines = []
     for subject in subjects:
         written, faulted = Counter(), Counter()
         for build in subject.builds:
             for kinds, faults in zip(build.kinds, build.tries, strict=False):
                 written.update(kinds)
-                hit = {int(n) for fault in faults for n in _STEP.findall(fault)}
+                shared = [fault for fault in faults if cause_of(fault) not in _CHOICE_ONLY]
+                hit = {int(n) for fault in shared for n in _STEP.findall(fault)}
                 faulted.update(kinds[n - 1] for n in hit if 1 <= n <= len(kinds))
-        walked, troubled = Counter(), Counter()
-        bad = {(f.problem, f.step) for f in found if f.source == "student"}
+        walked, troubled, clues = Counter(), Counter(), Counter()
+        mine = [f for f in found if f.source == "student" and f.subject == subject.name]
+        bad = {(f.problem, f.step) for f in mine if f.cause not in _CHOICE_ONLY}
+        clued = {(f.problem, f.step) for f in mine if f.cause in _CHOICE_ONLY}
         for each in subject.walks:
             for step in each.steps:
                 walked[step.kind] += bool(step.careful)
                 troubled[step.kind] += (each.problem, step.step) in bad
+                clues[step.kind] += (each.problem, step.step) in clued
         for kind in sorted(set(written) | set(walked)):
             lines.append(
                 _row(
                     subject.name,
                     kind,
-                    f"{faulted[kind]} of {written[kind]}" if written[kind] else "-",
-                    f"{troubled[kind]} of {walked[kind]}" if walked[kind] else "-",
+                    _of(faulted[kind], written[kind]),
+                    _of(troubled[kind], walked[kind]),
+                    _of(clues[kind], walked[kind]) if kind == "choice" else "-",
                 )
             )
     if not lines:
         return ""
     head = [
-        "## Which kind of step suits each subject",
+        "## Where the faults were, by kind of step",
         "",
-        "| Subject | Kind of step | Faulted by a check (every draft) | Trouble for a student |",
-        "|---|---|---|---|",
+        "This shows where faults were found, not which kind of step teaches better. The last "
+        "column is a fault only a choice step can have, so it is kept out of the comparison.",
+        "",
+        "| Subject | Kind of step | Faulted by a check (every draft) | Trouble for a student | "
+        "Options or hint gave it away |",
+        "|---|---|---|---|---|",
     ]
     return "\n".join(head + lines)
+
+
+def _of(some: int, tried: int) -> str:
+    """Like "3 of 12", with a warning when it is too few to compare."""
+    if not tried:
+        return "-"
+    return f"{some} of {tried}" + (" (too few to compare)" if tried < KIND_STEPS else "")
 
 
 def _free_checks(subjects: Sequence[SubjectResult]) -> str:
@@ -631,8 +747,7 @@ def _free_checks(subjects: Sequence[SubjectResult]) -> str:
             if score["steps"] < CLUE_STEPS:
                 continue
             share, chance = score["right"] / score["steps"], score["chance"]
-            wide = 2 * (chance * (1 - chance) / score["steps"]) ** 0.5
-            note = " More than luck: look at these options." if share > chance + wide else ""
+            note = " More than luck." if _more_than_luck(score) else ""
             lines.append(
                 f"- {subject.name}: picking {_clue(clue)} is right "
                 f"{share:.0%} of the time over {_count(score['steps'], 'step')}, against "
@@ -660,16 +775,11 @@ def _changed_minds(subjects: Sequence[SubjectResult]) -> str:
 
 
 def _everyone(walks: Sequence[Walk]) -> str:
-    lines = []
-    for right, words in (
-        (True, "right, even with no hint (for a choice, with no question): maybe too easy"),
-        (False, "wrong, even after the hint: read these first"),
-    ):
-        steps = everyone(walks, right)
-        if steps:
-            named = ", ".join(f"{problem} step {step}" for problem, step in steps)
-            lines.append(f"- Every student got these {words}: {named}.")
-    return "\n".join(["## Steps everyone got right or wrong", "", *lines]) if lines else ""
+    steps = everyone_wrong(walks)
+    if not steps:
+        return ""
+    named = ", ".join(f"{problem} step {step}" for problem, step in steps)
+    return f"## Steps everyone got wrong, even after the hint\n\nRead these first: {named}."
 
 
 def _opinions(walks: Sequence[Walk]) -> str:
@@ -679,7 +789,7 @@ def _opinions(walks: Sequence[Walk]) -> str:
         for step in walked.steps:
             where = f"- {walked.title}, step {step.step}"
             lines += [f"{where}, would stop here. {_cut(stop)}" for stop in step.stops]
-            if len({c.who for c in step.confusions}) == 1:
+            if "confusing_words" not in verdicts(step):
                 lines += [f'{where}, unclear to one: "{c.words}". {c.why}' for c in step.confusions]
     words = [walked.words_first for walked in walks if walked.words_first]
     if words:
@@ -710,6 +820,12 @@ bored. So nothing above shows how hard a problem is, how many students would mis
 when one would give up, or whether anyone would learn from it. A step an AI student gets
 right is no evidence of anything; only what goes wrong counts. Whether students learn can
 only come from real students (step T8).
+
+The careful student is the same AI model as the solver that already passed these problems.
+What one of them can't see, the other can't either, so finding no wrong answer here is weak
+proof that the answers are right. It also never pressed "Show hint" before answering, read
+a graph as points in words, typed formulas as plain text instead of in the math box, and
+did not see the lesson notes or the card that says why a problem was picked.
 
 This run checks first that problems are correct and fair. Which one should come first,
 that or learning, is an open question for my mentor, so this is a suggestion, not a

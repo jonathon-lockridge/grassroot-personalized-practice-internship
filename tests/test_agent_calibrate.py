@@ -17,7 +17,7 @@ from practice_engine.agent_calibrate import (
     telling_hint,
     wrong_key,
 )
-from practice_engine.agent_student import walk
+from practice_engine.agent_student import PROFILES, Walk, walk
 from practice_engine.ai import BudgetExceeded, FakeAI
 from practice_engine.models import fill_problem, validate_course
 
@@ -80,8 +80,31 @@ def test_good_students_notice_every_break_and_blame_no_sound_problem() -> None:
 
 def test_students_who_notice_nothing_fail_the_calibration() -> None:
     found = rows(lambda problem, sound: ScriptedStudent(problem))
-    missed = {row.spoiled for row in found if not row.found}
+    missed = {row.spoiled for row in found if row.found is False}
     assert {"a wrong stored answer", "a hint that tells the answer"} <= missed
+
+
+def test_a_sound_problem_with_any_fault_the_report_counts_is_blamed() -> None:
+    def fussy(problem, sound):
+        student = honest(problem, sound)
+        student.planted = lambda step: True  # planted mistakes give the right answer
+        return student
+
+    sound = [row for row in rows(fussy) if row.spoiled == "nothing" and row.profile != "impatient"]
+    assert sound and all(row.found is False for row in sound)
+
+
+def test_every_kind_of_planted_mistake_gets_a_turn() -> None:
+    assert {row.profile for row in rows(honest)} == set(PROFILES)
+
+
+def test_a_walk_that_broke_tests_nothing_and_never_passes() -> None:
+    def broken(problem, profile):
+        return Walk.empty("physics", problem, profile).model_copy(update={"stopped": "It broke."})
+
+    found = list(calibrate(real_course().problems, broken))
+    assert [row.found for row in found] == [None] * 8
+    assert all(row.said == ["It broke."] for row in found)
 
 
 def test_the_command_puts_it_first_and_keeps_it_out_of_the_failures(tmp_path, monkeypatch) -> None:
@@ -102,7 +125,11 @@ def test_the_command_puts_it_first_and_keeps_it_out_of_the_failures(tmp_path, mo
     assert all(row["found"] for row in report["results"]["calibration"])
     assert not [f for f in report["findings"] if f["source"] == "student"]
     text = (out / "c" / "report-calibration.md").read_text()
-    assert "Can the test itself be trusted?" in text and "8 of 8" in text
+    assert (
+        "Can the test itself be trusted?" in text
+        and "noticed 4 of 4" in text
+        and "left 4 of 4" in text
+    )
 
 
 def test_a_calibration_cut_off_keeps_its_rows_and_no_spoiled_problem(tmp_path, monkeypatch) -> None:

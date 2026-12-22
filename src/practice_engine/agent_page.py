@@ -3,9 +3,13 @@
 The real page (page/page.js) gets a whole problem at once, hints and later steps too,
 and hides them until the student gets there. An AI given that same data would read
 everything. So page_text writes out only what is on the screen at one moment: the
-problem, its source, graph and picture credit, the finished steps with their answer
-and reason, and the step being worked. A hint shows only after a miss. Nothing here
-ever holds a stored answer: the server doesn't send one until a step is finished.
+source, the picture's caption, the problem, its graph, the finished steps with their
+answer and reason, and the step being worked. Nothing here ever holds a stored answer:
+the server doesn't send one until a step is finished.
+
+A hint shows here only after a miss. On the real page a "Show hint" button can open it
+before the first try too. The button is on the page as text, but the AI student never
+presses it, and the report says so.
 
 Options and items get letters, and the student answers with a letter, the way a real
 student clicks: a slip in copying a long option can't count as a wrong answer.
@@ -71,7 +75,9 @@ def page_text(
         step["prompt"],
         *_answer_lines(step, miss),
     ]
-    if miss is not None:
+    if miss is None:
+        parts.append("  [Show hint] (a button)")
+    else:
         typed = f"You typed {miss.given}. " if step["kind"] in ("number", "expression") else ""
         read_on = "Read the hint below, then try once more." if hint else "Try once more."
         parts += ["", f"Not quite. {typed}{miss.why or read_on}"]
@@ -80,27 +86,38 @@ def page_text(
     return "\n".join(parts)
 
 
-def skim_text(view: dict, index: int) -> str:
+def skim_text(view: dict, index: int, done: Sequence[Done]) -> str:
     """What a student who skims takes in: of the problem, only the sentences with a
-    number and the last one; of a source, nothing but its title; and the step's
-    question. What they skip is left out here, since an AI told to "read fast" still
-    reads every word it is sent."""
-    sentences = _SENTENCE_END.split(view["prompt"].strip())
-    seen = [s for s in sentences[:-1] if re.search(r"\d", s)] + sentences[-1:]
+    number and the last one; of a source, nothing but its title; of the finished steps
+    (`done`), only their answers; and the step's question. What they skip is left out
+    here, since an AI told to "read fast" still reads every word it is sent."""
     step = view["steps"][index]
-    source = view.get("source")
+    source, picture = view.get("source"), view.get("picture")
     return "\n".join(
         [
             view["title"],
-            " ".join(seen),
             *([f"(There is a source to read: {source['title']}.)"] if source else []),
+            *([_picture_line(picture)] if picture else []),
+            " ".join(_skimmed_sentences(view["prompt"])),
             *_graph_lines(view),
             "",
+            *(f"Step {n}. Answer: {_plain(result.shown)}" for n, result in enumerate(done, 1)),
             f"Step {step['position']} of {len(view['steps'])}",
             step["prompt"],
             *_answer_lines(step, None),
         ]
     )
+
+
+def leaves_something_out(prompt: str, has_source: bool) -> bool:
+    """Whether a student who skims this problem misses anything at all. In a short
+    problem every sentence has a number, so skimming it is the same as reading it."""
+    return has_source or _skimmed_sentences(prompt) != _SENTENCE_END.split(prompt.strip())
+
+
+def _skimmed_sentences(prompt: str) -> list[str]:
+    sentences = _SENTENCE_END.split(prompt.strip())
+    return [s for s in sentences[:-1] if re.search(r"\d", s)] + sentences[-1:]
 
 
 def whole_problem(view: dict) -> str:
@@ -119,19 +136,25 @@ def words_before_answering(view: dict) -> int:
 
 
 def _problem_lines(view: dict) -> list[str]:
+    """The top of the page, in the page's own order: the source or picture comes
+    before the problem's text (index.html)."""
     source, picture = view.get("source"), view.get("picture")
-    lines = [view["title"], f"{len(view['steps'])} steps", "", view["prompt"]]
+    lines = [view["title"], f"{len(view['steps'])} steps", ""]
     if source:
         lines += [
-            "",
             "The source:",
             source["text"],
             f"{source['author']}, {source['title']} ({source['date']}) · Source: "
             f"{source['credit']}",
+            "",
         ]
     if picture:
-        lines += ["", "The picture (attached): " + _credit(picture)]
-    return lines + _graph_lines(view)
+        lines += [_picture_line(picture), ""]
+    return [*lines, view["prompt"], *_graph_lines(view)]
+
+
+def _picture_line(picture: dict) -> str:
+    return "The picture (attached): " + _credit(picture)
 
 
 def _credit(picture: dict) -> str:

@@ -2,8 +2,9 @@
 
 Before believing what AI students say about new problems, this gives them good ones, then
 the same ones broken in a known way. Each break has a sign the walk should show, and the
-sound problem should not show it. A break that goes unnoticed, or a sound problem that
-is blamed, means the test needs fixing first.
+sound problem should show no fault at all. A break that goes unnoticed, or a sound
+problem that is blamed, means the test needs fixing first. Every kind of planted mistake
+that a real run uses gets a turn. A walk that stopped early tested nothing, and says so.
 
 The breaks: a wrong answer stored, a hint that tells the answer, hints and feedback that
 say nothing, and a given number left out.
@@ -15,13 +16,10 @@ import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
-from practice_engine.agent_report import Calibration
+from practice_engine.agent_page import leaves_something_out
+from practice_engine.agent_report import FINE, Calibration
 from practice_engine.agent_student import Walk, verdicts
-from practice_engine.models import Problem
-
-# Verdicts that say a problem is wrong, unclear or gives its answer away. A sound
-# problem with one of these was blamed for nothing (or has a real fault: read it).
-_BLAME = {"unfair_or_wrong_key", "unclear", "stuck_typing", "hint_gives_away"}
+from practice_engine.models import Problem, fill_problem, is_template
 
 
 def wrong_key(problem: Problem) -> Problem | None:
@@ -77,26 +75,30 @@ def missing_number(problem: Problem) -> Problem | None:
 
 @dataclass(frozen=True)
 class Spoil:
-    """One way to break a problem, and the signs that a student noticed. When `gone` is
-    set, the sign is that this verdict, seen on the sound problem, is no longer there."""
+    """One way to break a problem, the kind of student to try it on, and the signs that
+    a student noticed. When `gone` is set, the sign is that this verdict, seen on the
+    sound problem, is no longer there."""
 
     name: str
     make: Callable[[Problem], Problem | None]
+    profile: str
     signs: tuple[str, ...] = ()
     gone: str = ""
 
 
 SPOILS = (
-    Spoil("a wrong stored answer", wrong_key, ("unfair_or_wrong_key",)),
+    Spoil("a wrong stored answer", wrong_key, "misreader", ("unfair_or_wrong_key",)),
     Spoil(
         "a hint that tells the answer",
         telling_hint,
-        ("hint_gives_away", "answerable_without_question"),
+        "shaky",
+        ("hint_gives_away",),
     ),
-    Spoil("hints that say nothing", empty_hints, gone="hint_worked"),
+    Spoil("hints that say nothing", empty_hints, "shaky", gone="hint_worked"),
     Spoil(
         "a given number left out",
         missing_number,
+        "impatient",
         ("unfair_or_wrong_key", "unclear", "stuck_typing"),
     ),
 )
@@ -115,33 +117,49 @@ def calibrate(
             (p, s) for p in sorted(problems, key=lambda p: len(p.steps)) if (s := spoil.make(p))
         ]
         ready.sort(key=lambda pair: pair[0].id in used)
+        if spoil.profile == "impatient":  # one with something to skip, if there is one
+            ready.sort(key=lambda pair: not _can_be_skimmed(pair[0]))
         if not ready:
             continue
         sound, spoiled = ready[0]
         used.add(sound.id)
         spoiled.id = f"{sound.id}_spoiled"
-        before = _said(walk_one(sound, "shaky"))
-        after = _said(walk_one(spoiled, "shaky"))
+        walks = [walk_one(sound, spoil.profile), walk_one(spoiled, spoil.profile)]
+        tested = [_was_tested(walked) for walked in walks]
+        before, after = (_said(walked) for walked in walks)
+        sound_ok = not set(before) - FINE
+        noticed = bool(set(spoil.signs) & set(after))
         if spoil.gone:
-            sound_ok, noticed = spoil.gone in before, bool(after) and spoil.gone not in after
-            looked_for = f"at least one {spoil.gone}"
-        else:
-            sound_ok, noticed = not _BLAME & set(before), bool(set(spoil.signs) & set(after))
-            looked_for = "no blame"
+            sound_ok = sound_ok and spoil.gone in before
+            noticed = spoil.gone in before and spoil.gone not in after
+            tested[1] = all(tested)  # nothing to compare with
         yield Calibration(
             problem=sound.id,
+            profile=spoil.profile,
             spoiled="nothing",
-            looked_for=looked_for,
-            found=sound_ok,
-            said=before,
+            looked_for="no fault" + (f", and at least one {spoil.gone}" if spoil.gone else ""),
+            found=sound_ok if tested[0] else None,
+            said=before or [walks[0].stopped],
         )
         yield Calibration(
             problem=sound.id,
+            profile=spoil.profile,
             spoiled=spoil.name,
             looked_for=f"no {spoil.gone}" if spoil.gone else " or ".join(spoil.signs),
-            found=noticed,
-            said=after,
+            found=noticed if tested[1] else None,
+            said=after or [walks[1].stopped],
         )
+
+
+def _was_tested(walked: Walk) -> bool:
+    """Whether the walk says anything: it went to the end, or stopped because the
+    careful student could type no answer, which is a finding."""
+    return walked.complete or any(step.stuck for step in walked.steps)
+
+
+def _can_be_skimmed(problem: Problem) -> bool:
+    filled = fill_problem(problem, 1) if is_template(problem) else problem
+    return leaves_something_out(filled.prompt, bool(problem.source))
 
 
 def _said(walked: Walk) -> list[str]:

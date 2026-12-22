@@ -11,13 +11,16 @@ around that in three ways:
   the impatient student, code leaves out what a student who skims would miss). A fresh
   call then sees the page after that wrong answer and may change it only by quoting the
   words on the page that show it is wrong. Code checks that the quote is really there.
+  An impatient student who gets a step right shows nothing: no mistake happened there.
 - When the second try is right, the same moment is played again with the hint left out.
   Right again: the hint was not what helped.
 
 Every answer goes through the real server (create_app, with an empty saved file), so
 right, wrong, "could not be read", the feedback and the hint are what a student gets.
 The options alone, and the options with the hint, are also given to a guesser who never
-sees the questions, to find answers that give themselves away.
+sees the question, one step at a time, to find answers that give themselves away. The
+guesser knows the subject too, so a hint counts as giving the answer away only when its
+words also point at the right option by a plain count (`_says_the_answer`).
 
 `verdicts` turns a step's record into causes, by rule. What this can't tell is in the
 report: how hard a step is, whether a student learns from it, or when one would quit.
@@ -27,10 +30,12 @@ How to read this file: see models.py.
 
 import json
 import random
+import re
 import shutil
 import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +46,7 @@ from practice_engine.agent_page import (
     Done,
     Miss,
     given_from,
+    leaves_something_out,
     page_text,
     reply_schema,
     skim_text,
@@ -67,6 +73,11 @@ _SAME_NUMBER = 0.01
 _QUOTE_WORDS = 3
 _SKIMMED = "I read the page quickly, went for the numbers and the goal, and answered."
 _NO_BELIEF = "I was sure of my first answer."
+_SAME_ANSWER = "That is your first answer. Change it, then check again."  # page.js
+# A hint says the answer when it has this many of the words that only the right option
+# has, and at least half of them. One shared word ("work") is how a good hint reads.
+_TELLING_WORDS = 2
+_WORD = re.compile(r"[a-z]{4,}")
 _READ_AGAIN = {
     "number": "That could not be read as a number. Type just the number, like 5.48 or -240.",
     "expression": "That formula could not be read. {why}",
@@ -97,19 +108,24 @@ class StepWalk(BaseModel):
     skill_name: str
     prompt: str
     stored: str
+    options: list[str] = []  # as this student saw them, for a choice step
+    hint: str = ""
+    feedback: str = ""  # what the page said about the planted mistake
     careful: list[Try] = []  # the first tries of up to three careful students
+    slipped: int = 0  # fresh careful students who typed nothing the page could read
     same_wrong: bool = False  # all three gave the same wrong answer
     careful_second: Try | None = None
     unreadable: list[str] = []  # answers the page asked for again
-    stuck: bool = False  # nothing the careful student typed could be read
+    stuck: bool = False  # nothing the first careful student typed could be read
+    kept: list[str] = []  # who gave their first answer again, which the page refuses
     belief: str = ""  # the planted mistake
     planted: Try | None = None
     second: Try | None = None  # after the feedback and the hint
     changed_by: str = ""  # the words said to have changed the student's mind
     quote_ok: bool = False  # ...which are on the page
     twin: Try | None = None  # the same moment without the hint
-    from_options: list[bool] = []  # the guesser, seeing only the options
-    from_hint: list[bool] = []  # the guesser, seeing the options and the hint
+    from_options: list[bool] = []  # the guesser, seeing only this step's options
+    from_hint: list[bool] = []  # the guesser, seeing this step's options and hint
     confusions: list[Confusion] = []
     stops: list[str] = []  # why a student said they would close the page here
 
@@ -152,12 +168,16 @@ def verdicts(step: StepWalk) -> list[str]:
     - knew_it_anyway: the right second try quoted nothing on the page, so it says
       nothing about the hint.
     - right_for_the_wrong_reason: the planted mistake led to the right answer.
-    - answerable_without_question, hint_gives_away: the guesser was right every time.
-    - confusing_words: at least two students, asked apart, found this step unclear.
+    - answerable_without_question: the guesser was right every time from the options.
+    - hint_gives_away: the guesser was right every time once it had the hint, and the
+      hint's own words point at the right option.
+    - hint_guessed: the same, but the words do not: the AI may just know the subject,
+      so this is not a fault.
+    - confusing_words: two students, asked apart, found the same words unclear.
     """
     found = []
     missed = sum(not t.correct for t in step.careful)
-    suspect = len(step.careful) > FRESH_TRIES and missed >= 2
+    suspect = len(step.careful) + step.slipped > FRESH_TRIES and missed >= 2
     if step.stuck:
         found.append("stuck_typing")
     if suspect:
@@ -175,10 +195,37 @@ def verdicts(step: StepWalk) -> list[str]:
     if len(step.from_options) == CLUE_TRIES and all(step.from_options):
         found.append("answerable_without_question")
     elif len(step.from_hint) == CLUE_TRIES and all(step.from_hint):
-        found.append("hint_gives_away")
-    if len({c.who for c in step.confusions}) >= 2:
+        found.append("hint_gives_away" if _says_the_answer(step) else "hint_guessed")
+    if any(
+        one.who != other.who and _same_words(one.words, other.words)
+        for one, other in combinations(step.confusions, 2)
+    ):
         found.append("confusing_words")
     return found
+
+
+def _says_the_answer(step: StepWalk) -> bool:
+    """Whether the hint's words alone point at the right option: it has the option word
+    for word and no other option, or most of the words that no wrong option has."""
+    padded = f" {_plain(step.hint)} "
+    named = [option for option in step.options if f" {_plain(option)} " in padded]
+    if named == [step.stored]:
+        return True
+    wrong = " ".join(option for option in step.options if option != step.stored)
+    own = set(_WORD.findall(step.stored.casefold())) - set(_WORD.findall(wrong.casefold()))
+    said = own & set(_WORD.findall(step.hint.casefold()))
+    return len(said) >= _TELLING_WORDS and 2 * len(said) >= len(own)
+
+
+def _same_words(one: str, other: str) -> bool:
+    """Whether two quotes from the page are about the same words: one is inside the
+    other, or they share a few words in a row."""
+    one, other = f" {_plain(one)} ", f" {_plain(other)} "
+    if one in other or other in one:
+        return True
+    words = one.split()
+    runs = (words[n : n + _QUOTE_WORDS] for n in range(len(words) - _QUOTE_WORDS + 1))
+    return any(f" {' '.join(run)} " in other for run in runs)
 
 
 def walk(
@@ -251,6 +298,8 @@ class _Walker:
                 skill_name=shown["skill_name"],
                 prompt=shown["prompt"],
                 stored=_text(step.answer),
+                options=shown.get("options") or [],
+                hint=shown["hint"],
             )
             for shown, step in zip(self.view["steps"], filled.steps, strict=True)
         ]
@@ -297,7 +346,11 @@ class _Walker:
                 done.append(Done("first", given, reply["explanation"]))
                 continue
             for number in range(2, 2 + FRESH_TRIES):
-                again, marked = self._answer(f"careful-{number}", index, page)
+                try:
+                    again, marked = self._answer(f"careful-{number}", index, page)
+                except _Stuck:
+                    step.slipped += 1  # one fresh student's slip does not end the walk
+                    continue
                 self._note(step.careful, again, marked)
             answers = [t.given for t in step.careful if not t.correct]
             step.same_wrong = len(answers) > FRESH_TRIES and all(
@@ -305,7 +358,10 @@ class _Walker:
             )
             miss = Miss(given, reply["why"])
             page = page_text(self.view, index, done, miss)
-            second, marked = self._answer("careful", index, page, miss)
+            try:
+                second, marked = self._answer("careful", index, page, miss)
+            except _Stuck:  # no second answer: the first one again shows the right one
+                second, marked = given, self._send("careful", index, given, 2)
             step.careful_second = Try(given=second, correct=marked["correct"])
             done.append(_finished(second, marked))
         return done
@@ -318,12 +374,16 @@ class _Walker:
         for index, step in enumerate(self.record.steps):
             belief, given = plan.get(step.step, ("", None))
             if self.record.profile == "impatient":
-                belief, given = _SKIMMED, self._skimmed_answer(index)
+                belief, given = _SKIMMED, self._skimmed_answer(index, done)
             if given is None or not can_read(self.filled[index], given):
                 done.append(careful[index])
                 continue
-            step.belief = belief
             reply = self._send("planted", index, given, 1)
+            if reply["correct"] and self.record.profile == "impatient":
+                # Nothing was planted, and an AI that is right shows nothing.
+                done.append(Done("first", given, reply["explanation"]))
+                continue
+            step.belief, step.feedback = belief, reply["why"] or ""
             step.planted = Try(given=given, correct=reply["correct"])
             if reply["correct"]:
                 done.append(Done("first", given, reply["explanation"]))
@@ -345,8 +405,10 @@ class _Walker:
             done.append(_finished(second, marked))
 
     def _guesser(self) -> None:
-        """Right from the options alone, or from the options and the hint? Each is
-        asked again only while some step has been right every time."""
+        """Right from the options alone, or from the options and the hint? One cheap
+        call about every step sorts out those it gets wrong. That call also shows it the
+        other steps' options and hints, which no student has yet, so a step it got right
+        is asked about again on its own, and only those answers count."""
         for field, hint in (("from_options", False), ("from_hint", True)):
             asked = [
                 index
@@ -354,12 +416,18 @@ class _Walker:
                 if step.kind == "choice"
                 and not (hint and len(step.from_options) == CLUE_TRIES and all(step.from_options))
             ]
-            for number in range(1, CLUE_TRIES + 1):
-                asked = [i for i in asked if all(getattr(self.record.steps[i], field))]
-                if asked:
-                    self._guess(asked, field, hint, number)
+            if not asked:
+                continue
+            for index, right in self._guess(asked, field, hint, 0).items():
+                tries = getattr(self.record.steps[index], field)
+                if not right:
+                    tries.append(False)
+                while right and len(tries) < CLUE_TRIES and all(tries):
+                    alone = self._guess([index], field, hint, len(tries) + 1)
+                    tries.append(alone[index])
 
-    def _guess(self, asked: list[int], field: str, hint: bool, number: int) -> None:
+    def _guess(self, asked: list[int], field: str, hint: bool, number: int) -> dict[int, bool]:
+        """One call about the steps `asked` for: which of them the guesser got right."""
         shuffled, blocks = {}, []
         for index in asked:
             step = self.view["steps"][index]
@@ -377,11 +445,13 @@ class _Walker:
             for entry in reply.get("answers") or []
             if isinstance(entry, dict)
         }
+        found = {}
         for index in asked:
             step = self.view["steps"][index]
             given = given_from(shuffled[step["position"]], picks.get(step["position"]))
             right = given is not None and self._send(f"{field}-{number}", index, given, 1)
-            getattr(self.record.steps[index], field).append(bool(right and right["correct"]))
+            found[index] = bool(right and right["correct"])
+        return found
 
     # ---------- asking and answering ----------
 
@@ -404,10 +474,14 @@ class _Walker:
                 plan[position] = (str(entry.get("belief") or "").strip() or _NO_BELIEF, given)
         return plan
 
-    def _skimmed_answer(self, index: int) -> str | list[str] | None:
+    def _skimmed_answer(self, index: int, done: Sequence[Done]) -> str | list[str] | None:
+        """What a student who skims answers, or None when there is nothing to skip."""
+        if not leaves_something_out(self.view["prompt"], bool(self.view.get("source"))):
+            return None
         shown = self.view["steps"][index]
-        page = skim_text(self.view, index)
-        reply = self.ai.ask("student", agent_prompts.CAREFUL_SYSTEM, page, reply_schema(shown))
+        page = skim_text(self.view, index, done)
+        system, schema = agent_prompts.CAREFUL_SYSTEM, reply_schema(shown)
+        reply = self.ai.ask("student", system, page, schema, images=self.images)
         return given_from(shown, reply.get("answer"))
 
     def _answer(
@@ -415,7 +489,13 @@ class _Walker:
     ) -> tuple[str | list[str], dict]:
         """Ask one student for an answer to the step on `page` and send it. One that
         can't be read is asked for once more, with the page's own reminder, like a
-        student who typed a unit; twice, and the student is stuck."""
+        student who typed a unit; twice, and the student is stuck.
+
+        The page also refuses a second try that is the first typed answer again. The
+        careful student is reminded once. A student acting out a belief is not: giving
+        the same answer is how it says that nothing on the page changed its mind. When
+        the answer stays the same it is sent anyway, so the walk can go on (the real
+        page would wait), and `kept` says so."""
         shown, step = self.view["steps"][index], self.record.steps[index]
         system = agent_prompts.SECOND_TRY_SYSTEM if belief else agent_prompts.CAREFUL_SYSTEM
         schema = reply_schema(shown, miss.given if miss else None, second=miss is not None)
@@ -433,6 +513,11 @@ class _Walker:
                 self._listen(who, step, page, reply)
             given = given_from(shown, reply.get("answer"))
             marked = None
+            if miss and isinstance(given, str) and given == miss.given:
+                if not belief and not reminder:
+                    reminder = f"\n\nYour answer box still holds: {given}\n{_SAME_ANSWER}"
+                    continue
+                step.kept.append(who)
             if given is not None:
                 marked = self._send(who, index, given, 2 if miss else 1)
                 if marked["readable"]:
@@ -443,8 +528,9 @@ class _Walker:
             step.unreadable.append(_text(given) if given is not None else "")
             why = (marked or {}).get("why") or "Check the brackets and symbols."
             again = _READ_AGAIN.get(step.kind, "That answer did not match this step.")
-            reminder = "\n\n" + again.format(why=why)
-        if who.startswith("careful"):
+            typed = f"Your answer box still holds: {given}\n" if isinstance(given, str) else ""
+            reminder = f"\n\n{typed}{again.format(why=why)}"
+        if who == "careful" and miss is None:
             step.stuck = True
         raise _Stuck(
             f"step {step.step}: what the student typed could not be read, twice "

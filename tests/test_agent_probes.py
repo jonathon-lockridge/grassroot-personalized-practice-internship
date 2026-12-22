@@ -49,7 +49,6 @@ def test_a_right_answer_is_typed_in_the_ways_students_type_it() -> None:
     assert forms["3 figures"] == "-1230" and forms["2 figures"] == "-1200"
     assert forms["with commas"] == "-1,234.5"
     assert forms["with the long minus sign"] == "\u22121234.5"
-    assert forms["with a unit"].startswith("-1234.5 ")
     assert "x 10^3" in forms["as a power of ten"]
 
 
@@ -65,8 +64,11 @@ def test_a_right_answer_marked_wrong_is_found() -> None:
     found = typing_trouble(problem(number_step(1.049, tolerance=0.02)))
     wrong = [t for t in found if t.result == "wrong"]
     assert [(t.step, t.form, t.example) for t in wrong] == [(1, "2 figures", "1.0")]
-    # A unit is asked again, never marked wrong: friction, not a lost try.
-    assert ("with a unit", "asked again") in {(t.form, t.result) for t in found}
+
+
+def test_a_fraction_is_asked_again_not_marked_wrong() -> None:
+    found = typing_trouble(problem(number_step(0.5)))
+    assert [(t.form, t.result) for t in found] == [("as a fraction", "asked again")]
 
 
 def test_a_formula_is_tried_as_the_page_and_the_math_box_write_it() -> None:
@@ -104,7 +106,12 @@ def test_a_student_with_only_clues_is_scored_against_chance() -> None:
         choice_step("red", "a much longer wrong option", "blue"),
     ]
     scores = clue_pickers([problem(*steps)])
-    assert scores["the longest option"] == {"right": 1.0, "steps": 2, "chance": 0.33}
+    assert scores["the longest option"] == {
+        "right": 1.0,
+        "steps": 2,
+        "chance": 0.33,
+        "at": [["p", 1]],
+    }
     assert scores["shares most words with the hint"]["right"] == pytest.approx(1 + 1 / 3, abs=0.01)
 
 
@@ -136,11 +143,3 @@ def test_a_changed_step_or_a_repeated_fault_is_not_a_changed_mind() -> None:
     # The first draft never reached the reviewer, so nothing can be compared.
     solver = ["variant 1, step 1: a solver who saw only the question answered '3'."]
     assert flip_flops([draft(), draft()], [solver, hints]) == []
-
-
-def test_the_unit_typed_is_the_one_the_question_asks_for() -> None:
-    step = number_step(30, prompt="How much work does it do, in joules (J)?")
-    assert dict(typed_forms(step, ""))["with a unit"] == "30 joules"
-    step = number_step(30, prompt="How fast is it, in m/s?")
-    assert dict(typed_forms(step, ""))["with a unit"] == "30 m/s"
-    assert dict(typed_forms(number_step(30, prompt="How many?"), ""))["with a unit"] == "30 m"

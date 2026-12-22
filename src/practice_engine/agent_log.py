@@ -13,19 +13,27 @@ That file does three jobs:
 - A hard budget. What was spent is added up from the file, so earlier tries of the
   same run count, and a call is not sent when it could go past the budget. Each
   subject may also have a limit of its own, so one subject can't use all the money.
-- An honest cost. A failed call keeps its cost. A call with no second line was cut off
-  in the middle: nobody knows its cost, so a guess on the safe side is counted.
+- An honest cost. A failed call keeps its cost. A call stopped in the middle (by hand,
+  or with no second line at all) may still be billed, and nobody knows for how much, so
+  a guess on the safe side is counted.
 
-Only one program may write to a run at a time.
+Only one program may write to a run at a time: `only_one` keeps a second one out.
 
 How to read this file: see models.py.
 """
 
 import hashlib
 import json
+import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows has no such lock; there, only_one keeps nobody out
+    fcntl = None
 
 from practice_engine.ai import CHECK_ROLES, AIClient, BudgetExceeded, Image
 
@@ -33,6 +41,28 @@ from practice_engine.ai import CHECK_ROLES, AIClient, BudgetExceeded, Image
 # seen. After that, the dearest one so far is expected (a high guess only stops a run
 # a little early; a low one would go past the budget).
 FIRST_GUESS_USD = 0.03
+
+
+class RunInUse(RuntimeError):
+    """Another program is working in this run's folder."""
+
+
+@contextmanager
+def only_one(folder: Path) -> Iterator[None]:
+    """Hold a run's folder, so a second program can't write to the same log: each would
+    count only its own calls, and together they could go past the budget. The computer
+    lets go of it by itself when the program ends, even when it is killed."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "run.lock").open("w") as file:
+        try:
+            if fcntl is not None:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise RunInUse(
+                f"Another program is working on the run in {folder}. Wait for it to end, or "
+                "give this one another --run name."
+            ) from None
+        yield
 
 
 class LoggedAI:
@@ -63,7 +93,11 @@ class LoggedAI:
     @property
     def cut_off(self) -> int:
         """How many calls were cut off in the middle, so their cost is a guess."""
-        return sum("cost" not in call for call in self._calls)
+        return sum("cost" not in call or "guess" in call for call in self._calls)
+
+    def has_asked(self, **tags: str) -> bool:
+        """Whether the file holds any call with these tags, answered or not."""
+        return any(all(c.get(k) == v for k, v in tags.items()) for c in self._calls)
 
     def spent_on(self, **tags: str) -> float:
         """What the calls with these tags cost, in this run and its earlier tries."""
@@ -99,16 +133,22 @@ class LoggedAI:
         self._refuse_over_budget(role)
         if self.ai is None:
             raise BudgetExceeded("This run has no AI to ask; it only reads calls already made.")
-        call = {"id": len(self._calls), **self.tags, "role": role, "key": key, "nth": nth}
+        call = {"id": uuid.uuid4().hex, **self.tags, "role": role, "key": key, "nth": nth}
         self._calls.append(call)
         self._write({"event": "asked", **call})
         before = self.ai.spent_usd
         try:
             reply = self.ai.ask(role, system, user, schema, images=images)
-        except BaseException as error:  # also Ctrl-C: whatever it cost is written down
+        except BaseException as error:
             call["cost"] = self.ai.spent_usd - before
+            if not isinstance(error, Exception):
+                # Ctrl-C: the question was sent, so it may be billed, and no reply came
+                # to say how much.
+                call["guess"] = FIRST_GUESS_USD
+                call["cost"] += FIRST_GUESS_USD
             why = f"{type(error).__name__}: {error}"
-            self._write({"event": "failed", "id": call["id"], "cost": call["cost"], "error": why})
+            known = {name: call[name] for name in ("id", "cost", "guess") if name in call}
+            self._write({"event": "failed", **known, "error": why})
             raise
         call["cost"] = self.ai.spent_usd - before
         call["reply"] = reply
@@ -116,7 +156,12 @@ class LoggedAI:
         return reply
 
     def _refuse_over_budget(self, role: str) -> None:
-        seen = [c["cost"] for c in self._calls if c["role"] == role and c.get("cost")]
+        # A call stopped by hand holds a guess, which must not stand for real calls.
+        seen = [
+            c["cost"]
+            for c in self._calls
+            if c["role"] == role and c.get("cost") and "guess" not in c
+        ]
         next_call = max(seen, default=FIRST_GUESS_USD)
         subject = self.tags.get("subject", "")
         amounts = [(self.budget_usd, self.spent_usd, "this run")]

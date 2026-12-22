@@ -11,11 +11,13 @@ this can never be the only test. One command does a run:
 
 For each subject, in turn:
 
-1. Free checks by code on every problem the course already has (agent_probes.py).
-2. The builder writes problems with the engine's own code (generate.py), a lesson at a
+1. The builder writes problems with the engine's own code (generate.py), a lesson at a
    time. Every try and every fault is kept.
-3. Each problem that passes is walked through at once by AI students, on the real
-   server (agent_student.py).
+2. Each problem that passes gets the free checks by code (agent_probes.py) and is walked
+   through at once by AI students, on the real server (agent_student.py).
+
+What the problems a course already had do wrong is a report of its own (--free), so it
+never crowds out what is wrong with the new ones.
 
 Then it writes one report (agent_report.py): what failed, sorted by cause over every
 subject, and where a fix would go.
@@ -25,11 +27,13 @@ a little over. Each subject may use only its share (what one leaves over goes to
 next). Every call is written down with its cost as it happens (agent_log.py), and the
 report is written again after every problem. After a stop, the same command with the same
 --run goes on: calls already paid for are read back for nothing. The course is copied
-into the run's folder at the start, so a problem added to the page meanwhile does not
-change the run.
+into the run's folder before the first paid call, so a problem added to the page
+meanwhile does not change the run (the report says when the two differ). Only one
+program can work on a run at a time.
 
 Cheaper ways to run it:
-    --free            only the checks by code; no AI, no key, nothing spent
+    --free            only the checks by code, on every problem the course already has;
+                      no AI, no key, nothing spent
     --students-only   walk through problems already written, write none
     --build-only      write problems, walk through none
     --calibrate       first test the test: spoil good problems on purpose, and see
@@ -37,23 +41,30 @@ Cheaper ways to run it:
 
 --free, --students-only and --calibrate each write their own report (report-free.md,
 report-students.md, report-calibration.md), so none replaces the report on the writing.
+The same run name with another subject, lesson or count keeps the earlier report under a
+name with its date.
 
 Everything goes in data/generated/agent_runs/<run>/, which never reaches GitHub. The
-problems written are kept there (courses/<subject>/problems.json), not on the page.
+problems written are kept there (courses/<folder>/problems.json, or topics/ for a new
+subject), not on the page.
 
 How to read this file: see models.py.
 """
 
 import argparse
+import hashlib
+import json
 import math
 import os
 import re
+import traceback
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
 from practice_engine.agent_calibrate import calibrate
-from practice_engine.agent_log import LoggedAI
+from practice_engine.agent_log import LoggedAI, RunInUse, only_one
+from practice_engine.agent_page import leaves_something_out
 from practice_engine.agent_probes import clue_pickers, flip_flops, typing_trouble
 from practice_engine.agent_report import Build, Results, SubjectResult, TypingRow, save_report
 from practice_engine.agent_student import PROFILES, Walk, walk
@@ -80,6 +91,8 @@ from practice_engine.models import (
     Course,
     Lesson,
     Problem,
+    fill_problem,
+    is_template,
     load_course,
     save_course,
     validate_course,
@@ -88,6 +101,10 @@ from practice_engine.outline import UnsupportedSubject, draft_outline
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_BUDGET_USD = 1.0
+# The log decides, before each call, whether the budget allows it. The AI client has a
+# limit of its own, which throws away a reply that was already paid for when it is
+# passed, so it gets this much more room. Its retries inside one call stop there.
+CLIENT_ROOM_USD = 0.25
 _REPORTS = {
     "free": "report-free",
     "students_only": "report-students",
@@ -123,6 +140,33 @@ class AgentRun:
             (name for mode, name in _REPORTS.items() if getattr(args, mode)), "report"
         )
         self.subject: SubjectResult = SubjectResult(name="", title="")
+        self.written: list[Problem] = []  # by this run, for this subject
+        self.results.asked_for = {
+            name: getattr(args, name)
+            for name in ("subjects", "lessons", "lesson", "count", "profile", "problem")
+        }
+        self.results.asked_for["build_only"] = args.build_only
+        self._keep_another_commands_report()
+
+    def _keep_another_commands_report(self) -> None:
+        """This run's report so far, when it answers another command (another subject or
+        lesson), is given a name with its date, so this one does not replace it."""
+        old = self.folder / f"{self.report}.json"
+        try:
+            asked_for = json.loads(old.read_text(encoding="utf-8"))["results"]["asked_for"]
+        except (OSError, ValueError, LookupError, TypeError):
+            return
+        if asked_for == json.loads(json.dumps(self.results.asked_for)):
+            return
+        when = datetime.fromtimestamp(old.stat().st_mtime).strftime("%Y-%m-%d-%H%M%S")
+        kept, number = f"{self.report}-{when}", 2
+        while (self.folder / f"{kept}.json").exists():
+            kept, number = f"{self.report}-{when}-{number}", number + 1
+        for ending in (".md", ".json"):
+            each = old.with_suffix(ending)
+            if each.exists():
+                each.replace(self.folder / f"{kept}{ending}")
+        print(f"The earlier report of this run is kept as {kept}.md.")
 
     def go(self) -> int:
         """Every subject in turn. Gives back 0, 1 when the service or a setting stopped
@@ -133,6 +177,7 @@ class AgentRun:
             self.log.limits[name] = self.args.budget * (number + 1) / len(subjects) - earlier
             self.subject = SubjectResult(name=name, title=name)
             self.results.subjects.append(self.subject)
+            self.written = []
             self.log.at(subject=name, stage="build", problem="")
             print(f"\n{name}")
             try:
@@ -145,6 +190,8 @@ class AgentRun:
             except KeyboardInterrupt:
                 self.subject.stopped = "stopped by hand."
                 return 130
+            except Exception as error:  # a fault in the code must not end the other subjects
+                self.subject.stopped = f"the code broke: {_what_broke(error)}"
             finally:
                 self.save()
                 if self.subject.stopped:
@@ -165,67 +212,114 @@ class AgentRun:
     def _one_subject(self, kind: str, name: str) -> None:
         course, folder = self._course(kind, name)
         self.subject.title = course.title
-        written = self.folder / "courses" / (name if kind == "course" else course.id)
-        written = written / "problems.json"
+        written = self._kept_in(kind, name) / "problems.json"
         if self.args.students_only:
             # In a building run these are written again from the log; loaded first, they
             # would change what the writer is told and so be paid for twice.
-            course.problems += load_generated(course, written, folder)[0]
-        self._free_checks(course, course.problems)
+            self._add_written(course, written, folder)
         if self.args.free:
-            return
-        if self.args.calibrate:
+            self._free_checks(course.problems)
+        elif self.args.calibrate:
             self._calibrate(course, folder)
         elif self.args.students_only:
-            for lesson, problem in self._chosen_problems(course):
+            chosen = self._chosen_problems(course)
+            self._free_checks([problem for _, problem in chosen])
+            for lesson, problem in chosen:
                 self._walk(course, folder, problem, lesson)
         else:
             for lesson in self._chosen_lessons(course, folder):
                 self._build(course, folder, lesson, written)
 
+    def _kept_in(self, kind: str, name: str) -> Path:
+        """This subject's folder in the run. Courses and new subjects are kept apart: the
+        AI picks a new subject's id, and it may be a real course's name."""
+        if kind == "course":
+            return self.folder / "courses" / name
+        plain = re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")[:40]
+        mark = hashlib.sha256(name.encode("utf-8")).hexdigest()[:6]  # no two topics share one
+        return self.folder / "topics" / f"{plain}-{mark}".strip("-")
+
     def _course(self, kind: str, name: str) -> tuple[Course, Path]:
-        """The subject's course and the folder with its pictures. The first time, a new
-        subject gets an outline and the course is copied into the run; after that the
-        copy is used."""
+        """The subject's course and the folder with its pictures. A course is copied into
+        the run until the first call is made about it; after that the copy is used, so
+        going on asks the same questions."""
         if kind == "topic":
             return self._outlined(name)
-        folder, copy = self.data / name, self.folder / "courses" / name
+        folder, copy = self.data / name, self._kept_in(kind, name)
+        started = self.log.has_asked(subject=name) and (copy / "course.json").is_file()
         try:
-            if (copy / "course.json").is_file():
-                return load_course(copy / "course.json"), folder
+            if started:
+                course = load_course(copy / "course.json")
+                self._say_if_changed(course, folder)
+                return course, folder
             course = load_course(folder / "course.json")
         except (OSError, ValueError) as error:
             raise _Stop(f"the course could not be read: {error}") from None
         faults = validate_course(course, growing=True)
         if faults:
             raise _Stop(f"the course has faults: {faults[0]}")
-        course.problems += load_generated(course, generated_file(self.data, name), folder)[0]
+        self._add_written(course, generated_file(self.data, name), folder)
         copy.mkdir(parents=True, exist_ok=True)
         save_course(copy, course)
         return course, folder
 
+    def _say_if_changed(self, course: Course, folder: Path) -> None:
+        """Note it when the course in data/ is no longer the one this run copied. The
+        problems written for the page meanwhile are not looked at."""
+        try:
+            now = load_course(folder / "course.json")
+        except (OSError, ValueError):
+            return  # the run has its own copy
+        theirs = {problem.id for problem in now.problems}
+        mine = [p for p in course.problems if p.id in theirs or not p.generated]
+        if now != course.model_copy(update={"problems": mine}):
+            self.subject.notes.append(
+                "the course in data/ has changed since this run began, and the run keeps the "
+                "copy it began with. To test the new one, give a new --run name."
+            )
+
+    def _add_written(self, course: Course, path: Path, folder: Path) -> None:
+        """Add the AI-written problems saved at `path`, and note any that can't be used."""
+        try:
+            problems, skipped = load_generated(course, path, folder)
+        except (OSError, ValueError) as error:  # such as a file that is not text
+            problems, skipped = [], [f"{path.name} could not be read ({error})."]
+        course.problems += problems
+        self.subject.notes += skipped
+
     def _outlined(self, topic: str) -> tuple[Course, Path]:
-        """A new subject's outline, drafted by the engine's own code."""
+        """A new subject's outline: this run's own, once it has one, or else drafted by
+        the engine's own code."""
+        folder = self._kept_in("topic", topic)
+        try:
+            return load_course(folder / "course.json"), folder
+        except (OSError, ValueError):
+            pass  # none yet, or only half saved
+        if self.args.free or self.args.students_only or self.args.calibrate:
+            raise _Stop(
+                "a new subject has no problems until this run has written some. Run it "
+                "without --free, --students-only or --calibrate first."
+            )
         try:
             course = draft_outline(self.log, topic)
         except UnsupportedSubject as why:
             raise _Stop(f"it needs an answer type the engine doesn't have yet: {why}") from None
         except GenerationFault as fault:
             raise _Stop(f"its outline still had faults after a rewrite: {fault}") from None
-        folder = self.folder / "courses" / course.id
         folder.mkdir(parents=True, exist_ok=True)
         save_course(folder, course)
         return course, folder
 
-    def _free_checks(self, course: Course, new: Sequence[Problem]) -> None:
-        """The checks by code: how answers are typed, for the `new` problems, and the
-        clues in the options, over all of the course's."""
-        self.subject.typing += [
+    def _free_checks(self, problems: Sequence[Problem]) -> None:
+        """The checks by code on this run's `problems`: how answers are typed, and the
+        clues in the hints and options."""
+        typing = [
             TypingRow(problem=problem.id, **vars(trouble))
-            for problem in new
+            for problem in problems
             for trouble in typing_trouble(problem)
         ]
-        self.subject.clues = clue_pickers(course.problems)
+        clues = clue_pickers(problems)
+        self.subject.typing, self.subject.clues = typing, clues
 
     def _named_lessons(self, course: Course) -> list[Lesson]:
         """The lessons asked for with --lesson, or all of them."""
@@ -312,10 +406,16 @@ class AgentRun:
                     self.log, course, lesson, idea, taken, siblings, folder=folder
                 )
                 build.id, build.tries, build.status = report.id, report.tries, report.status
-            except (BudgetExceeded, AIUnavailable, AIConfigError) as stop:
-                if not isinstance(stop, AIRefused):
-                    raise
-                build.status, build.tries = "dropped", [[f"the AI service refused it: {stop}"]]
+                if problem is not None:
+                    self._free_checks([*self.written, problem])
+                    save_problems(save_to, [problem])
+            except AIRefused as refused:
+                build.status, build.tries = "dropped", [[f"the AI service refused it: {refused}"]]
+            except (BudgetExceeded, AIUnavailable, AIConfigError):
+                raise
+            except Exception as error:  # one odd reply must not lose the rest of the run
+                problem, build.status = None, "dropped"
+                build.tries = [*build.tries, [f"the code broke on it: {_what_broke(error)}"]]
             finally:
                 drafts = self.log.replies("write", problem=tag)
                 build.kinds = [[s.get("kind", "") for s in d.get("steps") or []] for d in drafts]
@@ -324,9 +424,8 @@ class AgentRun:
             print(_build_line(build))
             if problem is not None:
                 course.problems = [*course.problems, problem]
+                self.written.append(problem)
                 siblings.append(problem)
-                save_problems(save_to, [problem])
-                self._free_checks(course, [problem])
                 self.save()
                 if not self.args.build_only:
                     self._walk(course, folder, problem, lesson.id)
@@ -337,7 +436,7 @@ class AgentRun:
     def _walk(self, course: Course, folder: Path, problem: Problem, lesson: str) -> None:
         """Walk students through one problem. The kinds of mistake take turns, a
         problem each."""
-        turns = self.args.profile or PROFILES
+        turns = self.args.profile or _fitting_profiles(problem)
         profile = turns[len(self.subject.walks) % len(turns)]
         record = Walk.empty(self.subject.name, problem, profile, lesson)
         self.subject.walks.append(record)
@@ -359,7 +458,7 @@ class AgentRun:
             record.stopped = str(stop)
             raise
         except Exception as error:  # one odd problem must not lose the rest of the run
-            record.stopped = f"{type(error).__name__}: {error}"
+            record.stopped = f"the code broke: {_what_broke(error)}"
         ending = f". Stopped: {record.stopped}" if record.stopped else ""
         print(f"    Walked ({record.profile}): {problem.title}{ending}")
         self.save()
@@ -373,9 +472,27 @@ class AgentRun:
             record = Walk.empty(self.subject.name, problem, profile)
             return self._walk_into(record, course, folder, problem)
 
-        for row in calibrate([p for p in course.problems if not p.generated], walk_one):
+        by_hand = [problem for problem in course.problems if not problem.generated]
+        if not by_hand:
+            raise _Stop("it has no hand-written problem to spoil. Calibrate on a course that has.")
+        for row in calibrate(by_hand, walk_one):
             self.results.calibration.append(row)
             self.save()
+
+
+def _fitting_profiles(problem: Problem) -> tuple[str, ...]:
+    """The kinds of mistake that can happen on this problem: skimming a problem where
+    nothing can be skipped is only reading it."""
+    prompt = (fill_problem(problem, 1) if is_template(problem) else problem).prompt
+    if leaves_something_out(prompt, bool(problem.source)):
+        return PROFILES
+    return tuple(profile for profile in PROFILES if profile != "impatient")
+
+
+def _what_broke(error: Exception) -> str:
+    """An error in one line, with the place in the code it came from."""
+    place = traceback.extract_tb(error.__traceback__)[-1]
+    return f"{type(error).__name__}: {str(error)[:200]} ({Path(place.filename).name}, {place.name})"
 
 
 def _build_line(build: Build) -> str:
@@ -405,7 +522,7 @@ def _parser() -> argparse.ArgumentParser:
     add("--count", type=int, default=3, help="problems per lesson (default 3)")
     add("--budget", type=float, default=DEFAULT_BUDGET_USD,
         help="the most the whole run may spend, in dollars (default 1.00)")  # fmt: skip
-    add("--run", default=datetime.now().strftime("%Y-%m-%d-%H%M"),
+    add("--run", default=datetime.now().strftime("%Y-%m-%d-%H%M%S"),
         help="the run's name; an earlier run's name goes on with it")  # fmt: skip
     add("--out", help="the folder for runs (default data/generated/agent_runs)")
     add("--profile", action="append", choices=PROFILES,
@@ -433,7 +550,7 @@ def main(
     args = parser.parse_args(argv)
     if not args.subjects:
         parser.error("say at least one --course FOLDER or --topic SUBJECT")
-    if len(set(args.subjects)) < len(args.subjects):
+    if len({name for _, name in args.subjects}) < len(args.subjects):
         parser.error("each subject can be given only once")
     if not _RUN_NAME.fullmatch(args.run):
         parser.error("--run is letters, digits, - and _ only")
@@ -449,12 +566,20 @@ def main(
             return 2
     data = data or DATA
     args.out = args.out or data / "generated" / "agent_runs"
+    try:
+        with only_one(Path(args.out) / args.run):
+            return _run(args, ai, data)
+    except RunInUse as error:
+        print(error)
+        return 2
+
+
+def _run(args: argparse.Namespace, ai: AIClient | None, data: Path) -> int:
+    """The run itself, once its folder is held."""
     if ai is None and not args.free:
-        # The client's own limit is what the run has left, so even its retries inside
-        # one call can't go past the budget.
         spent = LoggedAI(None, Path(args.out) / args.run / "calls.jsonl", args.budget).spent_usd
         settings = {**read_env_file(REPO / ".env"), **os.environ}
-        settings["GENERATE_BUDGET_USD"] = str(max(args.budget - spent, 0))
+        settings["GENERATE_BUDGET_USD"] = str(max(args.budget - spent, 0) + CLIENT_ROOM_USD)
         try:
             ai = client_from_env(settings)
         except AIConfigError as error:
