@@ -1,0 +1,742 @@
+"""The report of an agent test run: what failed, why, and what to fix next (T7k).
+
+Every failure becomes a Finding with a cause, whether an automatic check, code alone or
+an AI student found it. Causes are counted by how many problems they hit, over every
+subject, since a cause that shows up in both physics and history is in the general
+prompts or checks, and that is what to fix (never one course by hand). Each cause names
+the place in the code where a fix would go. A fault whose cause is not known is printed
+whole, so the table can't hide it.
+
+What an AI student only said (confusing words nobody else noticed, "I would stop here")
+is kept apart, as an opinion. The report ends with what no AI student can tell.
+
+save_report writes report.md, to read, and report.json, with everything in it.
+
+How to read this file: see models.py.
+"""
+
+import json
+import re
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from practice_engine.agent_student import CLUE_TRIES, FRESH_TRIES, StepWalk, Walk, verdicts
+from practice_engine.prompts import PICTURE_RUBRIC, RUBRIC
+
+# A cause is a pattern once it shows at this many different steps, or in this many
+# subjects. Below that it is one story, and one story is not a reason to change a prompt.
+PATTERN_STEPS = 3
+PATTERN_SUBJECTS = 2
+# How many causes "Fix next" lists, and how much of an example it quotes, in characters.
+FIX_NEXT = 5
+_QUOTED = 260
+
+
+@dataclass(frozen=True)
+class Cause:
+    """One reason problems fail: a short name for the report, and where a fix goes."""
+
+    label: str
+    fix: str
+    says: str = ""  # a pattern that is in the fault's text (for the checks in code)
+
+
+_RULES = "HOUSE_RULES in prompts.py"
+CAUSES: dict[str, Cause] = {
+    # Faults of the checks in code and of the blind solver, known by their wording.
+    "shape": Cause(
+        "the problem breaks the course format",
+        "FORMAT_GUIDE in prompts.py",
+        r"^Problem '|^problem: the reply |^problem: \(",
+    ),
+    "same_title": Cause(
+        "the title is already taken",
+        "IDEAS_SYSTEM in prompts.py",
+        r"already has a problem called",
+    ),
+    "skill": Cause(
+        "it practices the wrong skills for the lesson",
+        f"{_RULES}, rule 9",
+        r"has not been taught yet|no step practices",
+    ),
+    "length": Cause("too few or too many steps", f"{_RULES}, rule 3", r"a problem needs \d+ to"),
+    "no_reason": Cause(
+        "a step does not say why its answer is right",
+        f"{_RULES}, rule 6",
+        r"there is no explanation",
+    ),
+    "few_options": Cause(
+        "too few options", f"{_RULES}, rule 7", r"a choice step needs at least \d+ options"
+    ),
+    "fixed_numbers": Cause(
+        "the numbers never change", f"{_RULES}, rule 8", r"its numbers never change"
+    ),
+    "unseen_number": Cause(
+        "a changing number is not in the text, or can't be worked out",
+        "FORMAT_GUIDE in prompts.py",
+        r"never shows in the question|cannot be filled in",
+    ),
+    "hint_shows_answer": Cause(
+        "the hint shows the answer", f"{_RULES}, rule 5", r"the hint (shows the answer|names)"
+    ),
+    "option_stands_out": Cause(
+        "the right option stands out without any knowledge",
+        f"{_RULES}, rule 7",
+        r"the longest by far|only wrong options use|the right option gives a reason",
+    ),
+    "repeats": Cause(
+        "two steps share a hint or an answer",
+        f"{_RULES}, rules 5 and 7",
+        r"(hint|right option) is the same as",
+    ),
+    "no_ability": Cause("a step names no ability", f"{_RULES}, rule 12", r"it names no ability"),
+    "misquote": Cause(
+        "the source is misquoted", f"{_RULES}, rule 10", r"is not word for word in the"
+    ),
+    "picture_file": Cause(
+        "the picture's file is missing", "find_pictures.py", r"picture's file is missing"
+    ),
+    "source_not_needed": Cause(
+        "it can be answered without the source or picture",
+        f"{_RULES}, rules 10 and 11",
+        r"a solver who never saw the",
+    ),
+    "solver_disagrees": Cause(
+        "a second AI reached another answer (a wrong answer or an unclear question)",
+        "WRITER_SYSTEM in prompts.py; resolve_faults in generation_checks.py if it is a slip",
+        r"a solver who saw only the question|the solver gave no answer",
+    ),
+    # Faults of the quality review, known by the name of the rubric question.
+    **{
+        f"review_{item}": Cause(f"reviewer: {words}", f"{fix} (RUBRIC '{item}' if too strict)")
+        for item, words, fix in (
+            ("clear", "a question is unclear", f"{_RULES}, rules 1 and 2"),
+            ("one_right_answer", "another answer could be defended", f"{_RULES}, rule 7"),
+            ("assumptions_stated", "something needed is not stated", f"{_RULES}, rule 1"),
+            ("right_level", "too easy or too hard for the lesson", f"{_RULES}, rules 3 and 10"),
+            ("skill_fit", "a step does not need its skill", f"{_RULES}, rules 3 and 12"),
+            ("hints_help", "a hint gives the answer away or doesn't help", f"{_RULES}, rule 5"),
+            ("why_explains", "a reason only repeats the answer", f"{_RULES}, rules 6 and 7"),
+            ("different", "too much like another problem", "IDEAS_SYSTEM in prompts.py"),
+            ("worth_doing", "not worth a student's time", "IDEAS_SYSTEM in prompts.py"),
+            ("picture_needed", "the picture is not needed", f"{_RULES}, rule 11"),
+            ("picture_alt", "can't be done without seeing the picture", f"{_RULES}, rule 11"),
+        )
+    },
+    # What the students and the free checks found.
+    "unfair_or_wrong_key": Cause(
+        "careful students all give the same other answer (a wrong answer key, or unfair)",
+        "check the problem by hand; if it passed the checks, resolve_faults missed it",
+    ),
+    "unclear": Cause(
+        "careful students give different answers (an unclear question)", f"{_RULES}, rules 1 and 2"
+    ),
+    "stuck_typing": Cause(
+        "a student could not type an answer the page can read", "checking.py and FORMAT_GUIDE"
+    ),
+    "hint_no_help": Cause(
+        "the feedback and hint did not change a planted mistake", f"{_RULES}, rule 5"
+    ),
+    "hint_gives_away": Cause(
+        "the hint gives the answer away to someone who never saw the question",
+        f"{_RULES}, rule 5; _hint_faults in generation_checks.py",
+    ),
+    "answerable_without_question": Cause(
+        "the options alone give the answer (or the AI just knows it)",
+        f"{_RULES}, rule 7; giveaway_faults in generation_checks.py",
+    ),
+    "right_for_the_wrong_reason": Cause(
+        "a planted mistake still gives the right answer", f"{_RULES}, rule 7"
+    ),
+    "confusing_words": Cause(
+        "two students, asked apart, found the wording unclear", f"{_RULES}, rule 2"
+    ),
+    "unfair_mark": Cause(
+        "a right answer, sensibly rounded or typed, is marked wrong",
+        "say how to round in the question, or _fair_tolerances in generate.py",
+    ),
+    "unsorted": Cause("no known cause", "add it to CAUSES in agent_report.py"),
+}
+# Verdicts on a step that are not a fault.
+_FINE = {"hint_worked", "hint_not_needed", "knew_it_anyway"}
+_REVIEW = re.compile(r"^review, (\w+) ")
+_STEP = re.compile(r"\bstep (\d+)", re.IGNORECASE)
+
+
+class Build(BaseModel):
+    """What happened to one idea: each try's faults, and the kinds of step it had."""
+
+    lesson: str
+    id: str
+    title: str
+    status: Literal["passed", "dropped", "cut off"]
+    tries: list[list[str]] = []
+    kinds: list[list[str]] = []  # per draft written, the kind of each step
+    flips: list[str] = []  # where the reviewer changed its mind (agent_probes.flip_flops)
+    source: str = ""
+    cost: float = 0.0
+
+
+class TypingRow(BaseModel):
+    """A right answer the page did not take (agent_probes.Trouble), and whose it was."""
+
+    problem: str
+    step: int
+    form: str
+    result: str
+    example: str
+    versions: int
+    of: int
+
+
+class SubjectResult(BaseModel):
+    """Everything the run did for one subject."""
+
+    name: str
+    title: str
+    builds: list[Build] = []
+    walks: list[Walk] = []
+    typing: list[TypingRow] = []
+    clues: dict[str, dict] = {}
+    build_cost: float = 0.0
+    walk_cost: float = 0.0
+    stopped: str = ""  # why it ended early, if it did
+    notes: list[str] = []
+
+
+class Calibration(BaseModel):
+    """One problem spoiled on purpose (or left sound), and whether the students saw it."""
+
+    problem: str
+    spoiled: str  # what was broken, or "nothing"
+    looked_for: str
+    found: bool
+    said: list[str] = []
+
+
+class Results(BaseModel):
+    """The whole run."""
+
+    run: str
+    budget: float
+    spent: float = 0.0
+    cut_off: int = 0
+    subjects: list[SubjectResult] = []
+    calibration: list[Calibration] = []
+
+
+class Finding(BaseModel):
+    """One failure with its cause. `source` is who found it: an automatic check, code
+    alone, or a student (by rule, from what it answered)."""
+
+    subject: str
+    problem: str
+    title: str
+    step: int | None
+    cause: str
+    source: Literal["check", "code", "student"]
+    evidence: str
+
+
+@dataclass(frozen=True)
+class CauseRow:
+    """One cause over the whole run."""
+
+    cause: str
+    problems: int
+    steps: int
+    by_subject: dict[str, int]
+    pattern: bool  # seen often enough to act on
+    example: str
+    source: str
+
+
+def cause_of(fault: str) -> str:
+    """The cause of one fault of an automatic check, or "unsorted"."""
+    review = _REVIEW.match(fault)
+    if review:
+        return f"review_{review.group(1)}"
+    for name, cause in CAUSES.items():
+        if cause.says and re.search(cause.says, fault):
+            return name
+    return "unsorted"
+
+
+def _cause(name: str) -> Cause:
+    """The cause's record; a rubric question added later still gets a plain one."""
+    item = name.removeprefix("review_")
+    question = {**RUBRIC, **PICTURE_RUBRIC}.get(item, "")
+    return CAUSES.get(name) or Cause(f"reviewer: {item} {question}".strip(), "prompts.py")
+
+
+def findings(results: Results) -> list[Finding]:
+    """Every failure of the run, from the checks, the free code checks and the students."""
+    found = []
+    for subject in results.subjects:
+        for build in subject.builds:
+            for fault in dict.fromkeys(f for each in build.tries for f in each):
+                named = _STEP.search(fault)
+                found.append(
+                    Finding(
+                        subject=subject.name,
+                        problem=build.id,
+                        title=build.title,
+                        step=int(named.group(1)) if named else None,
+                        cause=cause_of(fault),
+                        source="check",
+                        evidence=fault,
+                    )
+                )
+        for row in subject.typing:
+            if row.result == "wrong":
+                found.append(
+                    Finding(
+                        subject=subject.name,
+                        problem=row.problem,
+                        title=row.problem,
+                        step=row.step,
+                        cause="unfair_mark",
+                        source="code",
+                        evidence=f"step {row.step}: the right answer to {row.form} "
+                        f"({row.example}) is marked wrong in {row.versions} of {row.of} versions.",
+                    )
+                )
+        for walked in subject.walks:
+            for step in walked.steps:
+                for verdict in verdicts(step):
+                    if verdict in _FINE:
+                        continue
+                    found.append(
+                        Finding(
+                            subject=subject.name,
+                            problem=walked.problem,
+                            title=walked.title,
+                            step=step.step,
+                            cause=verdict,
+                            source="student",
+                            evidence=_evidence(step, verdict),
+                        )
+                    )
+    return found
+
+
+def _evidence(step: StepWalk, verdict: str) -> str:
+    """What was seen, in one or two sentences a person can check."""
+    where = f"step {step.step} ({step.prompt})"
+    shown = _text(step.second.given) if step.second else ""
+    if verdict in ("unfair_or_wrong_key", "unclear"):
+        gave = ", ".join(f"'{_text(t.given)}'" for t in step.careful)
+        return f"{where}: careful students answered {gave}; the stored answer is '{step.stored}'."
+    if verdict == "hint_no_help":
+        return (
+            f'{where}: a student who believed "{step.belief}" answered '
+            f"'{_text(step.planted.given)}', read the hint, then answered '{shown}'."
+        )
+    if verdict == "right_for_the_wrong_reason":
+        return (
+            f"{where}: believing \"{step.belief}\" still gives the right answer, '{step.stored}'."
+        )
+    if verdict == "stuck_typing":
+        return f"{where}: typed {', '.join(step.unreadable)}; none could be read."
+    if verdict == "confusing_words":
+        said = "; ".join(f'"{c.words}" ({c.why})' for c in step.confusions)
+        return f"{where}: {said}"
+    times = f"{CLUE_TRIES} times out of {CLUE_TRIES}"
+    seen = "the options and the hint" if verdict == "hint_gives_away" else "only the options"
+    return f"{where}: seeing {seen}, never the question, '{step.stored}' was picked {times}."
+
+
+def cause_rows(found: Sequence[Finding]) -> list[CauseRow]:
+    """The causes, the most worth fixing first: those seen often enough to be a
+    pattern, then in the most subjects, then in the most problems."""
+    grouped: dict[str, list[Finding]] = defaultdict(list)
+    for finding in found:
+        grouped[finding.cause].append(finding)
+    rows = []
+    for name, group in grouped.items():
+        problems = {(f.subject, f.problem) for f in group}
+        steps = {(f.subject, f.problem, f.step) for f in group}
+        subjects = Counter(subject for subject, _ in sorted(problems))
+        rows.append(
+            CauseRow(
+                cause=name,
+                problems=len(problems),
+                steps=len(steps),
+                by_subject=dict(subjects),
+                pattern=len(steps) >= PATTERN_STEPS or len(subjects) >= PATTERN_SUBJECTS,
+                example=f"{group[0].title}, {group[0].evidence}",
+                source=group[0].source,
+            )
+        )
+    return sorted(rows, key=lambda r: (-r.pattern, -len(r.by_subject), -r.problems, r.cause))
+
+
+def everyone(walks: Sequence[Walk], right: bool) -> list[tuple[str, int]]:
+    """(problem, step) for each step every student got right, even without the hint and,
+    for a choice, the question; or that every student got wrong, even after the hint."""
+    found = []
+    for walked in walks:
+        for step in walked.steps:
+            if step.second is None or not step.careful:
+                continue
+            if right:
+                easy = step.careful[0].correct and step.twin is not None and step.twin.correct
+                guessed = step.kind != "choice" or (
+                    len(step.from_options) == CLUE_TRIES and all(step.from_options)
+                )
+                if easy and guessed:
+                    found.append((walked.problem, step.step))
+            elif not step.second.correct and len(step.careful) > FRESH_TRIES:
+                if not any(t.correct for t in step.careful):
+                    found.append((walked.problem, step.step))
+    return found
+
+
+# ---------- the report as text ----------
+
+
+def markdown(results: Results) -> str:
+    """The report to read: what it cost, what to fix next, then the detail."""
+    found = findings(results)
+    rows = cause_rows(found)
+    walks = [walked for subject in results.subjects for walked in subject.walks]
+    parts = [
+        _money(results),
+        _calibration(results.calibration),
+        _by_subject(results.subjects),
+        _fix_next(rows, [s.name for s in results.subjects]),
+        _passed_but_troubled(walks, found),
+        _hints(results.subjects),
+        _step_kinds(results.subjects, found),
+        _free_checks(results.subjects),
+        _changed_minds(results.subjects),
+        _everyone(walks),
+        _opinions(walks),
+        _unsorted(found),
+        _CANT_TELL,
+    ]
+    return "\n\n".join(part for part in parts if part) + "\n"
+
+
+def _money(results: Results) -> str:
+    lines = [
+        f"# Agent test run: {results.run}",
+        "",
+        f"Spent ${results.spent:.2f} of the ${results.budget:.2f} budget, counting every "
+        "earlier try of this run.",
+    ]
+    if results.cut_off:
+        calls = f"{results.cut_off} call{'' if results.cut_off == 1 else 's'}"
+        lines.append(
+            f"{calls} stopped in the middle, so nobody knows what it cost; a guess on the "
+            "high side is counted."
+        )
+    for subject in results.subjects:
+        if subject.stopped:
+            lines.append(f"- {subject.name} stopped early: {subject.stopped}")
+        lines += [f"- {subject.name}: {note}" for note in subject.notes]
+    return "\n".join(lines)
+
+
+def _calibration(rows: Sequence[Calibration]) -> str:
+    if not rows:
+        return ""
+    good = sum(row.found for row in rows)
+    lines = [
+        "## Can the test itself be trusted?",
+        "",
+        "Hand-written problems were given to the students as they are, then spoiled on "
+        f"purpose. {good} of {len(rows)} came out as they should. If one did not, fix the "
+        "test before believing the rest.",
+        "",
+        "| Problem | Spoiled | Looked for | As it should | What came out |",
+        "|---|---|---|---|---|",
+    ]
+    for row in rows:
+        lines.append(
+            _row(
+                row.problem,
+                row.spoiled,
+                row.looked_for,
+                "yes" if row.found else "NO",
+                "; ".join(row.said) or "nothing",
+            )
+        )
+    return "\n".join(lines)
+
+
+def _by_subject(subjects: Sequence[SubjectResult]) -> str:
+    if not subjects:
+        return ""
+    lines = [
+        "## By subject",
+        "",
+        "| Subject | Tried | Passed first try | Passed | Writing cost | Cost per passed "
+        "problem | Problems walked | Walking cost |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for subject in subjects:
+        tried = [b for b in subject.builds if b.status != "cut off"]
+        passed = [b for b in tried if b.status == "passed"]
+        each = f"${subject.build_cost / len(passed):.2f}" if passed else "-"
+        lines.append(
+            _row(
+                subject.name,
+                len(tried),
+                sum(len(b.tries) == 1 for b in passed),
+                len(passed),
+                f"${subject.build_cost:.2f}",
+                each,
+                len(subject.walks),
+                f"${subject.walk_cost:.2f}",
+            )
+        )
+    return "\n".join(lines)
+
+
+def _fix_next(rows: Sequence[CauseRow], names: Sequence[str]) -> str:
+    lines = ["## Fix next", ""]
+    patterns = [row for row in rows if row.pattern and row.cause != "unsorted"]
+    if not patterns:
+        lines.append("No cause showed often enough to act on.")
+    for number, row in enumerate(patterns[:FIX_NEXT], start=1):
+        cause = _cause(row.cause)
+        counts = ", ".join(f"{name} {row.by_subject.get(name, 0)}" for name in names)
+        lines += [
+            f"{number}. **{cause.label}**: {_count(row.problems, 'problem')}, "
+            f"{_count(row.steps, 'step')} ({counts}).",
+            f"   - Where: {cause.fix}.",
+            f"   - Example: {_cut(row.example)}",
+        ]
+    rest = [row for row in rows if row.cause != "unsorted" and row not in patterns[:FIX_NEXT]]
+    if rest:
+        lines += ["", "Also seen:", "", "| Cause | Problems | Steps | Enough to act on |"]
+        lines.append("|---|---|---|---|")
+        for row in rest:
+            enough = "yes" if row.pattern else "not yet"
+            lines.append(_row(_cause(row.cause).label, row.problems, row.steps, enough))
+    return "\n".join(lines)
+
+
+def _passed_but_troubled(walks: Sequence[Walk], found: Sequence[Finding]) -> str:
+    written = {(w.subject, w.problem) for w in walks if w.generated}
+    troubled = [f for f in found if f.source == "student" and (f.subject, f.problem) in written]
+    if not written:
+        return ""
+    lines = ["## Passed every check, but a student found trouble", ""]
+    if not troubled:
+        return "\n".join([*lines, f"None, over {_count(len(written), 'problem')}."])
+    lines += ["The most useful list: this is what the four checks miss.", ""]
+    for finding in troubled:
+        lines.append(
+            f"- {finding.title} ({finding.subject}): {_cause(finding.cause).label}. "
+            f"{_cut(finding.evidence)}"
+        )
+    return "\n".join(lines)
+
+
+def _hints(subjects: Sequence[SubjectResult]) -> str:
+    if not any(subject.walks for subject in subjects):
+        return ""
+    lines = [
+        "## Did the hints help?",
+        "",
+        "Each planted mistake was followed by the page's feedback and hint. It counts as "
+        "help only when the student quoted the words that changed the answer, and the same "
+        "student without the hint stayed wrong.",
+        "",
+        "| Subject | Hint helped | Right without the hint too | No help | Can't tell |",
+        "|---|---|---|---|---|",
+    ]
+    for subject in subjects:
+        counts = Counter(v for w in subject.walks for s in w.steps for v in verdicts(s))
+        names = ("hint_worked", "hint_not_needed", "hint_no_help", "knew_it_anyway")
+        lines.append(_row(subject.name, *(counts[name] for name in names)))
+    return "\n".join(lines)
+
+
+def _step_kinds(subjects: Sequence[SubjectResult], found: Sequence[Finding]) -> str:
+    """Which kinds of step fail most in each subject, to see the format that suits it."""
+    lines = []
+    for subject in subjects:
+        written, faulted = Counter(), Counter()
+        for build in subject.builds:
+            for kinds, faults in zip(build.kinds, build.tries, strict=False):
+                written.update(kinds)
+                hit = {int(n) for fault in faults for n in _STEP.findall(fault)}
+                faulted.update(kinds[n - 1] for n in hit if 1 <= n <= len(kinds))
+        walked, troubled = Counter(), Counter()
+        bad = {(f.problem, f.step) for f in found if f.source == "student"}
+        for each in subject.walks:
+            for step in each.steps:
+                walked[step.kind] += bool(step.careful)
+                troubled[step.kind] += (each.problem, step.step) in bad
+        for kind in sorted(set(written) | set(walked)):
+            lines.append(
+                _row(
+                    subject.name,
+                    kind,
+                    f"{faulted[kind]} of {written[kind]}" if written[kind] else "-",
+                    f"{troubled[kind]} of {walked[kind]}" if walked[kind] else "-",
+                )
+            )
+    if not lines:
+        return ""
+    head = [
+        "## Which kind of step suits each subject",
+        "",
+        "| Subject | Kind of step | Faulted by a check (every draft) | Trouble for a student |",
+        "|---|---|---|---|",
+    ]
+    return "\n".join(head + lines)
+
+
+def _free_checks(subjects: Sequence[SubjectResult]) -> str:
+    lines = []
+    for subject in subjects:
+        forms: dict[tuple[str, str], list[TypingRow]] = defaultdict(list)
+        for row in subject.typing:
+            forms[row.form, row.result].append(row)
+        for (form, result), rows in sorted(forms.items(), key=lambda item: item[0][::-1]):
+            what = "marked WRONG" if result == "wrong" else "asked again"
+            lines.append(
+                f"- {subject.name}: a right answer typed {_typed(form)} is {what} at "
+                f"{_count(len(rows), 'step')}, such as {rows[0].example} in "
+                f"{rows[0].problem}, step {rows[0].step}."
+            )
+        for clue, score in subject.clues.items():
+            share, chance = score["right"] / score["steps"], score["chance"]
+            wide = 2 * (chance * (1 - chance) / score["steps"]) ** 0.5
+            note = " More than luck: look at these options." if share > chance + wide else ""
+            lines.append(
+                f"- {subject.name}: picking the option that is or has {_clue(clue)} is right "
+                f"{share:.0%} of the time over {_count(score['steps'], 'step')}, against "
+                f"{chance:.0%} by chance.{note}"
+            )
+    if not lines:
+        return ""
+    return "\n".join(["## Free checks by code", "", *lines])
+
+
+def _typed(form: str) -> str:
+    return f"to {form}" if form.endswith("figures") else form
+
+
+def _clue(clue: str) -> str:
+    return clue.replace("shares most", "the most").replace(" with the", " in common with the")
+
+
+def _changed_minds(subjects: Sequence[SubjectResult]) -> str:
+    flips = [f"- {b.title}, {_cut(f)}" for s in subjects for b in s.builds for f in b.flips]
+    if not flips:
+        return ""
+    head = "The reviewer faulted words it had let pass. Then the check may be what is unsteady."
+    return "\n".join(["## Checks that may be wrong", "", head, "", *flips])
+
+
+def _everyone(walks: Sequence[Walk]) -> str:
+    lines = []
+    for right, words in (
+        (True, "right, even with no hint (for a choice, with no question): maybe too easy"),
+        (False, "wrong, even after the hint: read these first"),
+    ):
+        steps = everyone(walks, right)
+        if steps:
+            named = ", ".join(f"{problem} step {step}" for problem, step in steps)
+            lines.append(f"- Every student got these {words}: {named}.")
+    return "\n".join(["## Steps everyone got right or wrong", "", *lines]) if lines else ""
+
+
+def _opinions(walks: Sequence[Walk]) -> str:
+    """What one AI student said, with nothing to back it up."""
+    lines = []
+    for walked in walks:
+        for step in walked.steps:
+            where = f"- {walked.title}, step {step.step}"
+            lines += [f"{where}, would stop here. {_cut(stop)}" for stop in step.stops]
+            if len({c.who for c in step.confusions}) == 1:
+                lines += [f'{where}, unclear to one: "{c.words}". {c.why}' for c in step.confusions]
+    words = [walked.words_first for walked in walks if walked.words_first]
+    if words:
+        middle = sorted(words)[len(words) // 2]
+        lines.append(
+            f"- Counted, not an opinion: a student reads {middle} words before the first "
+            f"answer in the middle problem, and {max(words)} in the longest."
+        )
+    if not lines:
+        return ""
+    head = "One AI student each, so not a count of how often it happens."
+    return "\n".join(["## AI opinion: confusing words and stopping", "", head, "", *lines])
+
+
+def _unsorted(found: Sequence[Finding]) -> str:
+    whole = [f"- {f.title} ({f.subject}): {_line(f.evidence)}" for f in found]
+    whole = [line for line, f in zip(whole, found, strict=True) if f.cause == "unsorted"]
+    if not whole:
+        return ""
+    return "\n".join(["## Faults with no known cause", "", *whole])
+
+
+_CANT_TELL = """\
+## What this can't tell
+
+The students here know the subject, get no worse with a hard page, and never get tired or
+bored. So nothing above shows how hard a problem is, how many students would miss a step,
+when one would give up, or whether anyone would learn from it. A step an AI student gets
+right is no evidence of anything; only what goes wrong counts. Whether students learn can
+only come from real students (step T8).
+
+This run checks first that problems are correct and fair. Which one should come first,
+that or learning, is an open question for my mentor, so this is a suggestion, not a
+decision."""
+
+
+def _count(number: int, word: str) -> str:
+    return f"{number} {word}{'' if number == 1 else 's'}"
+
+
+def _text(given: str | list[str]) -> str:
+    return " → ".join(given) if isinstance(given, list) else given
+
+
+def _line(text: object) -> str:
+    """Any text on one line."""
+    return " ".join(str(text).split())
+
+
+def _cut(text: str) -> str:
+    text = _line(text)
+    return text if len(text) <= _QUOTED else text[:_QUOTED].rstrip() + "..."
+
+
+def _row(*cells: object) -> str:
+    """One line of a table; a "|" inside a cell must not start a new one."""
+    return "| " + " | ".join(_line(cell).replace("|", "\\|") for cell in cells) + " |"
+
+
+def save_report(results: Results, folder: Path) -> None:
+    """Write report.md and report.json, each whole under another name first, so a stop
+    never leaves half a report."""
+    found = findings(results)
+    data = {
+        "results": results.model_dump(mode="json"),
+        "causes": [
+            vars(row) | {"label": _cause(row.cause).label, "fix": _cause(row.cause).fix}
+            for row in cause_rows(found)
+        ],
+        "findings": [finding.model_dump(mode="json") for finding in found],
+    }
+    folder.mkdir(parents=True, exist_ok=True)
+    texts = {
+        "report.md": markdown(results),
+        "report.json": json.dumps(data, ensure_ascii=False, indent=1) + "\n",
+    }
+    for name, text in texts.items():
+        temporary = folder / f"{name}.tmp"
+        temporary.write_text(text, encoding="utf-8")
+        temporary.replace(folder / name)
