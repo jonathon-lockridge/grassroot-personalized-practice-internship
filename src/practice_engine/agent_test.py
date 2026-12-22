@@ -321,21 +321,26 @@ class AgentRun:
         clues = clue_pickers(problems)
         self.subject.typing, self.subject.clues = typing, clues
 
-    def _named_lessons(self, course: Course) -> list[Lesson]:
-        """The lessons asked for with --lesson, or all of them."""
+    def _named_lessons(self, course: Course) -> tuple[list[Lesson], bool]:
+        """The lessons asked for with --lesson and True, or all of them and False."""
         lessons = [lesson for unit in course.units for lesson in unit.lessons]
         if not self.args.lesson:
-            return lessons
+            return lessons, False
         named = [lesson for lesson in lessons if lesson.id in self.args.lesson]
+        beside_others = len(self.args.subjects) > 1
+        if not named and beside_others and ("topic", self.subject.name) in self.args.subjects:
+            # Its lesson ids come from the AI, so nobody could name one beforehand.
+            self.subject.notes.append("none of its lessons was named, so they were spread out.")
+            return lessons, False
         if not named:
             ids = ", ".join(lesson.id for lesson in lessons)
             raise _Stop(f"it has none of the lessons asked for. Its lessons are: {ids}.")
-        return named
+        return named, True
 
     def _chosen_lessons(self, course: Course, folder: Path) -> list[Lesson]:
         """The lessons to write problems for: those named, or a few spread over the
         course. In a course built on sources, only lessons that have one."""
-        lessons = self._named_lessons(course)
+        lessons, named = self._named_lessons(course)
         if course.source_based:
             lessons = [
                 lesson
@@ -349,7 +354,7 @@ class AgentRun:
                     "yet. Save the course in data/ and find some first: "
                     "python -m practice_engine.find_sources <folder>"
                 )
-        return lessons if self.args.lesson else spread(lessons, self.args.lessons)
+        return lessons if named else spread(lessons, self.args.lessons)
 
     def _chosen_problems(self, course: Course) -> list[tuple[str, Problem]]:
         """(lesson id, problem) for the problems already written to walk through: those
@@ -360,13 +365,14 @@ class AgentRun:
                 raise _Stop(f"it has no problem called {', '.join(self.args.problem)}.")
             return chosen
         by_lesson: list[tuple[str, list[Problem]]] = []
-        for lesson in self._named_lessons(course):
+        lessons, named = self._named_lessons(course)
+        for lesson in lessons:
             mine = [p for p in course.problems if any(s.skill in lesson.skills for s in p.steps)]
             if mine:
                 by_lesson.append((lesson.id, sorted(mine, key=lambda p: not p.generated)))
         if not by_lesson:
             raise _Stop("it has no problems written yet for these lessons.")
-        picked = by_lesson if self.args.lesson else spread(by_lesson, self.args.lessons)
+        picked = by_lesson if named else spread(by_lesson, self.args.lessons)
         chosen, seen = [], set()
         for lesson_id, problems in picked:
             fresh = [p for p in problems if p.id not in seen][: self.args.count]

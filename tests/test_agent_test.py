@@ -573,3 +573,17 @@ def test_a_problem_with_nothing_to_skip_never_gets_the_impatient_student() -> No
     assert "impatient" not in agent_test._fitting_profiles(short)
     short.prompt = f"It is red. {short.prompt}"
     assert agent_test._fitting_profiles(short) == agent_test.PROFILES
+
+
+def test_a_lesson_named_for_a_course_does_not_stop_a_new_subject_beside_it(data) -> None:
+    """The lessons of a new subject have no ids to name until its outline is drafted."""
+    ai = ScriptedRun([cart()])
+    ai.outline = outlined()
+    both = ("--course", PHYSICS, "--topic", "Algebra 1", *WORK, "--count", "1")
+    _, _, report = run(data, ai, *both)
+    algebra = subject(report, "Algebra 1")
+    assert algebra["stopped"] == "" and algebra["build_cost"] > 0
+    assert any("none of its lessons was named" in note for note in algebra["notes"])
+    # On its own, a name that fits nothing is a mistake, and stops before the next call.
+    _, _, report = run(data, ScriptedRun([]), "--topic", "Algebra 1", *WORK, "--count", "1")
+    assert "1_1_slope" in subject(report, "Algebra 1")["stopped"]
