@@ -171,7 +171,7 @@ def caption_faults(problem: Problem, picture: Picture | None) -> list[str]:
     when one shared word refused good steps and exact titles passed)."""
     if picture is None:
         return []
-    title = _words(picture.title.replace("_", " "))
+    title = _words(_spaced(picture.title))
     years = {_words(year)[0] for year in _numbers_in(picture.date) if len(year) >= 3}
     numbers = _caption_numbers(picture)
     found: dict[int, str] = {}  # step position -> the answer the caption names
@@ -204,6 +204,11 @@ def caption_faults(problem: Problem, picture: Picture | None) -> list[str]:
         "change."
         for position in sorted(found)
     ]
+
+
+def _spaced(title: str) -> str:
+    """A picture's title with spaces for underscores: some are file names."""
+    return title.replace("_", " ")
 
 
 def _words(text: str) -> list[str]:
@@ -244,7 +249,9 @@ def _picks_out(step: Step, words: list[str], years: Set[str] = frozenset()) -> b
 
     def named(option: str) -> bool:
         phrase = _core(option)
-        if any(_telling(word) for word in phrase) and _holds(words, phrase):
+        # A lettered part "A" is not named by the "a" of "Diagram of a leaf".
+        says = any(_telling(word) and word not in _SMALL_WORDS for word in phrase)
+        if says and _holds(words, phrase):
             return True
         others = {word for other in options if other != option for word in _words(other)}
         apart = set(phrase) - others - _SMALL_WORDS
@@ -279,10 +286,11 @@ def _caption_numbers(picture: Picture) -> set[float]:
     but not ones that only label the file or figure (after "Figure", with a zero in
     front, or under 100 with no word after it to count)."""
     numbers = {value for value in _numbers_in(picture.date).values() if value >= 100}
-    for match in _NUMBER.finditer(picture.title):
+    title = _spaced(picture.title)
+    for match in _NUMBER.finditer(title):
         value = float(match.group().replace(",", "").replace("−", "-"))
-        label = re.search(r"\bfig(?:ure|\.)?\s*$", picture.title[: match.start()], re.IGNORECASE)
-        counts = value >= 100 or re.match(r"\s+[^\W\d]", picture.title[match.end() :])
+        label = re.search(r"\bfig(?:ure|\.)?\s*$", title[: match.start()], re.IGNORECASE)
+        counts = value >= 100 or re.match(r"\s+[^\W\d]", title[match.end() :])
         if counts and not label and not re.match(r"0\d", match.group()):
             numbers.add(value)
     return numbers

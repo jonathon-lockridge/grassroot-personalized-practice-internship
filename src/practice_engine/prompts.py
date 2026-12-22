@@ -130,8 +130,10 @@ PICTURE_RUBRIC = {
         "Does each such step ask the student to reason from what the picture shows, not "
         "only finding a label? The caption (title, maker, date) is fixed and always shown: "
         "it may name the topic, but if someone who knows the lesson and has read the "
-        "caption, but never saw the picture, could answer a step, the writer must change "
-        "the step (say which one); never ask to change the title, the description or the alt text."
+        "caption, but never saw the picture, could answer a step that uses the picture, the "
+        "writer must change the step (say which one). Judge a step that does not use the "
+        "picture by the other questions, and never ask to change the title, the description "
+        "or the alt text."
     ),
     # A student who cannot see the picture hears its alt text and its full description
     # (review and real run, 2026-12-16).
@@ -364,7 +366,8 @@ Before you answer, read the problem as the strict reviewer will, and fix what fa
 - Does any step repeat an earlier one, or is its answer already in the problem's text?
 - Is any step only recall or plugging in, below the level of this lesson?
 - Is it built on a picture? Cover the picture and answer each step from the caption and
-  what you know. Change every step you can answer that way.
+  what you know. Change every step that asks about the picture and that you can answer
+  that way. Most steps must need the picture.
 """
 )
 

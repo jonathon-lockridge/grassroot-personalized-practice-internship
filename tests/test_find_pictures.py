@@ -400,9 +400,13 @@ def test_the_command_stops_when_the_money_runs_out_and_says_so(tmp_path, capsys)
     def stop(user: str) -> dict:
         raise BudgetExceeded("The budget of $0.01 is used up.")
 
-    code = main(["test-biology"], FakeAI({"picture_plan": stop}), FakeCommons(), tmp_path)
+    ai = FakeAI({"picture_plan": stop})
+    ai.unanswered = 2
+    code = main(["test-biology"], ai, FakeCommons(), tmp_path)
 
-    assert code == 0 and "budget" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert code == 0 and "budget" in shown
+    assert "Spent $0.00, plus 2 requests with no reply (cost unknown)." in shown
 
 
 def test_the_command_says_when_there_is_no_course_or_lesson(tmp_path, capsys) -> None:

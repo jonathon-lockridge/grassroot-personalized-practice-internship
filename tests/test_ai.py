@@ -110,7 +110,7 @@ class StandIn:
     def create(self, **arguments):
         self.calls.append(arguments)
         outcome = self.outcomes.pop(0)
-        if isinstance(outcome, Exception):
+        if isinstance(outcome, BaseException):
             raise outcome
         usage = SimpleNamespace(input_tokens=1000, output_tokens=500)
         return SimpleNamespace(output_text=outcome, usage=usage)
@@ -392,6 +392,26 @@ def test_every_paid_call_is_written_down_at_once(tmp_path) -> None:
     assert "user" not in ai.spend_log.read_text()  # never what was asked
 
 
+def test_a_reply_that_goes_over_the_budget_is_written_down_too(tmp_path) -> None:
+    ai, _ = stood_in(["{}"], budget_usd=0.001)
+    ai.spend_log = tmp_path / "spending.jsonl"
+    with pytest.raises(BudgetExceeded):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+    (line,) = [json.loads(line) for line in ai.spend_log.read_text().splitlines()]
+    assert line["replied"] and line["run_usd"] == pytest.approx(0.002)
+
+
+def test_a_run_stopped_while_waiting_for_a_reply_says_its_cost_is_unknown(tmp_path) -> None:
+    from practice_engine.ai import spent_text
+
+    ai, _ = stood_in([KeyboardInterrupt()])
+    ai.spend_log = tmp_path / "spending.jsonl"
+    with pytest.raises(KeyboardInterrupt):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+    assert "1 request with no reply" in spent_text(ai)
+    assert json.loads(ai.spend_log.read_text())["replied"] is False
+
+
 def test_a_spending_log_that_cannot_be_written_never_stops_a_run(tmp_path) -> None:
     (tmp_path / "file").write_text("")
     ai, _ = stood_in(["{}"])
@@ -419,3 +439,14 @@ def test_a_command_refuses_a_budget_that_is_not_an_amount(value: str) -> None:
     assert dollars("0") == 0 and dollars("0.25") == 0.25
     with pytest.raises(argparse.ArgumentTypeError, match="dollars"):
         dollars(value)
+
+
+@pytest.mark.parametrize("command", ["generate", "find_pictures", "find_sources", "outline"])
+def test_every_paid_command_refuses_a_budget_below_zero(command: str, capsys) -> None:
+    import importlib
+
+    main = importlib.import_module(f"practice_engine.{command}").main
+    lesson = ["--lesson", "1_1_x"] if command == "generate" else []
+    with pytest.raises(SystemExit):
+        main(["no-such-course", *lesson, "--budget=-1"], ai=FakeAI({}))
+    assert "it must be a number of dollars" in capsys.readouterr().err

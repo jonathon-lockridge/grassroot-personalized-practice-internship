@@ -872,6 +872,11 @@ def one_step(kind: str, answer, wrong: tuple[str, ...] = (), prompt: str = "What
         ),
         ("Figure 40 03 02", "Tube 2", ("Tube 1", "Tube 3")),
         ("Arteries and veins", "Arteries", ("Veins", "Nerves")),
+        ("Leaf drawing", "A drawing", ("A photograph", "A map")),  # the picture's kind
+        ("Human heart 2", "Tube 2", ("Tube 1", "Tube 3")),
+        # A lettered part, or a little word, is not named by "a" or "in" in the title.
+        ("Diagram of a leaf", "A", ("B", "C")),
+        ("Blood in the heart", "In", ("Out", "Neither")),
     ],
 )
 def test_a_caption_that_only_shares_a_word_with_the_answer_is_no_fault(
@@ -892,6 +897,7 @@ def test_a_caption_that_only_shares_a_word_with_the_answer_is_no_fault(
             ("Triple Alliance", "Entente Cordiale", "Entente"),
         ),
         ("Stoma of a leaf", "It is a stoma", ("It is a root", "It is a vein")),
+        ("Stoma of a leaf", "The open stoma", ("The open root", "The open vein")),
         ("DNA replication", "DNA", ("RNA", "ATP")),
         ("The Sun and planets", "The Sun", ("The Moon", "Mars")),
         ("Darwin's finches", "Darwin", ("Lamarck", "Mendel")),
@@ -942,7 +948,11 @@ def test_the_makers_name_counts_only_when_the_answer_is_the_maker() -> None:
         # A number that only labels the file or figure says nothing about the picture.
         ("Figure 40 03 02", "", 2, False),
         ("Figure 4", "", 4, False),
+        ("Leaf 02 cut open", "", 2, False),
+        ("The boiling point", "1912-10-02", 10, False),
         ("Human heart 4", "", 4, False),
+        ("Figure_400", "", 400, False),
+        ("Map_of_the_13_colonies", "", 13, True),
         ("The 13 colonies", "", 13, True),
     ],
 )
@@ -981,6 +991,23 @@ def test_a_caption_that_lists_an_order_steps_items_in_order_is_a_fault() -> None
     assert len(caption_faults(ordered, captioned(title))) == 1
     other = one_step("order", ["Metaphase", "Prophase", "Anaphase"])
     assert caption_faults(other, captioned(title)) == []
+
+
+def test_a_caption_that_lists_the_order_the_problem_gives_is_no_fault() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    said = "Is prophase, metaphase, anaphase the right order?"
+    ordered = one_step("order", ["Prophase", "Metaphase", "Anaphase"], prompt=said)
+    assert caption_faults(ordered, captioned("Mitosis: prophase, metaphase, anaphase")) == []
+
+
+def test_a_templates_changing_answer_is_never_the_captions() -> None:
+    from practice_engine.generation_checks import caption_faults
+
+    problem = one_step("number", "n", prompt="How many cells?")
+    data = problem.model_dump() | {"numbers": {"n": {"start": 12, "stop": 14, "step": 1}}}
+    problem = Problem.model_validate(data)
+    assert caption_faults(problem, captioned("The 13 cells")) == []
 
 
 # A guess is no proof that a step does not need its picture (review, 2026-12-22).
@@ -1081,6 +1108,15 @@ def test_every_picture_prompt_says_how_a_step_can_need_the_picture(tmp_path) -> 
     assert "Cover the picture" in prompts.WRITER_SYSTEM  # the writer's own last check
 
 
+def test_a_step_that_does_not_use_the_picture_may_be_answered_without_it() -> None:
+    # Rule 11 asks for most steps, so the reviewer and the last check may not ask for all.
+    assert "Most steps can be answered only by looking" in " ".join(prompts.HOUSE_RULES.split())
+    assert "could answer a step that uses the picture" in PICTURE_RUBRIC["picture_needed"]
+    last_check = " ".join(prompts.WRITER_SYSTEM.split("Cover the picture")[1].split())
+    assert "Most steps must need the picture" in last_check
+    assert "every step you can answer" not in last_check
+
+
 def test_the_picture_rules_do_not_contradict_each_other(tmp_path) -> None:
     rules = " ".join(prompts.HOUSE_RULES.split())
     # Options and explanations may name what the picture shows; the questions may not.
@@ -1155,6 +1191,25 @@ def test_an_idea_on_the_picture_or_a_focus_means_no_second_ask(tmp_path) -> None
     # Live writing asks for a few ideas on one skill, and takes the first that fits.
     ai = FakeAI({"ideas": [{"ideas": [idea_reply(picture="")]}]})
     assert len(brainstorm(ai, course, lesson(course), focus="leaf_parts", folder=folder)) == 1
+
+
+def test_each_idea_thrown_away_says_why(tmp_path) -> None:
+    course = two_skill_course()
+    ideas = [
+        idea_reply("Kept", picture="", skills=["leaf_parts"]),
+        idea_reply("kept", picture="", skills=["leaf_parts"]),
+        idea_reply("Off the skill", picture="", skills=["leaf_food"]),
+        {"title": "No shape"},
+    ]
+    dropped: list[str] = []
+    ai = FakeAI({"ideas": [{"ideas": ideas}]})
+    kept = brainstorm(ai, course, lesson(course), focus="leaf_parts", dropped=dropped)
+    assert [idea.title for idea in kept] == ["Kept"]
+    assert dropped[:2] == [
+        "'kept': an earlier idea has its title.",
+        "'Off the skill': it does not practice leaf_parts.",
+    ]
+    assert len(dropped) == 3 and "does not have an idea's shape" in dropped[2]
 
 
 def test_the_chooser_is_told_to_keep_an_idea_on_a_picture() -> None:

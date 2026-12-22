@@ -147,6 +147,7 @@ def test_a_run_cut_off_keeps_every_try_and_what_it_spent(tmp_path, capsys, stop)
         write=write,
         review=review,
     )
+    ai.unanswered = 1
     args = ["test-history", "--lesson", "1_1_protest", "--count", "2"]
     if isinstance(stop, KeyboardInterrupt):
         with pytest.raises(KeyboardInterrupt):
@@ -154,7 +155,8 @@ def test_a_run_cut_off_keeps_every_try_and_what_it_spent(tmp_path, capsys, stop)
     else:
         assert main(args, ai, tmp_path) == 0
 
-    assert "1 of 1 problems passed every check, for $0.20" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert "1 of 1 problems passed every check, for $0.20, plus 1 request with no reply" in shown
     text = (tmp_path / "generated" / "test-history" / "report.jsonl").read_text()
     ideas, passed, cut_off = [json.loads(line) for line in text.splitlines()]
     assert passed["status"] == "passed" and passed["spent_usd"] == pytest.approx(0.1)

@@ -222,6 +222,10 @@ class OpenAIClient:
                             raise AIUnavailable(
                                 f"{problem}, {timeouts} times. Try again later."
                             ) from error
+            except KeyboardInterrupt:  # stopped while waiting: it may still be charged
+                self.unanswered += 1
+                self._write_down(call, started, replied=False)
+                raise
             except openai.InternalServerError:
                 problem = "OpenAI could not be reached or was overloaded"
             except openai.APIStatusError as error:
