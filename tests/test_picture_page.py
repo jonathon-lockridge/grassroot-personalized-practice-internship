@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from test_api import no_others
 from test_pictures import PICTURE, PNG, leaf_course, leaf_problem
 
 from practice_engine.api import PAGE, create_app
@@ -18,7 +19,7 @@ def saved_course(folder: Path, course=None, *, with_file: bool = True) -> TestCl
     if with_file:
         (folder / "pictures").mkdir(exist_ok=True)
         (folder / "pictures" / PICTURE["file"]).write_bytes(PNG)
-    return TestClient(create_app(path, folder / "practice.db"))
+    return TestClient(create_app(path, folder / "practice.db", data_folder=no_others(folder)))
 
 
 def test_the_page_gets_the_picture_with_its_credit(tmp_path: Path) -> None:
