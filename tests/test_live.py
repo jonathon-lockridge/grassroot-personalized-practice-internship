@@ -228,6 +228,7 @@ def test_a_broken_list_of_abilities_stops_writing_before_any_ai_call(tmp_path, m
 
     status = live.status()
     assert status["on"] is False and "abilities" in status["stopped_because"]
+    assert status["writing_now"] == 0
     assert ai.calls == []
 
 

@@ -311,6 +311,7 @@ class LiveWriter:
         except ValueError as error:
             with self._lock:
                 self._stopped_because = f"The list of abilities could not be read: {error}"
+                self._busy.discard((lesson.id, skill))
             return
         try:
             course = self.course
