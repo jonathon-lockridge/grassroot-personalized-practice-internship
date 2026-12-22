@@ -14,7 +14,7 @@ engine already sees: the student's answers and the course.
 Each idea has one function of its own to fill in, which gives today's rule back until
 someone writes it:
 
-- notice_fast_learner: mastery.py, _fast_learner_bar
+- notice_fast_learner (written): selection.py, ready_number, with mastery.py, learns_fast
 - extra_check_when_guessable: mastery.py, _guessable_bar
 - shorter_reviews_when_forgetful: selection.py, _Selector._forgetful_review_days
 - easy_wins_first: selection.py, _easy_win
@@ -30,7 +30,8 @@ from dataclasses import dataclass
 class EngineIdeas:
     """Which trial ideas are on. All off is the engine as it was before step T13."""
 
-    # Several right first tries in a row on new skills: check this student less.
+    # A student who gets new skills right after a try or two: move on to the skills that
+    # build on them a little sooner.
     notice_fast_learner: bool = False
     # Ask for more right answers before "mastered" when the steps are easy to guess.
     extra_check_when_guessable: bool = False

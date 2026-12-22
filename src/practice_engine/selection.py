@@ -66,7 +66,9 @@ Throughout:
   2026-11-29; before, the engine counted the skills in every problem).
 - A skill is "ready" only when every skill it builds on is known well enough. A
   skill that is not ready is not picked by rules 3 and 5. A course with no
-  prerequisites at all switches this off.
+  prerequisites at all switches this off. "Well enough" is READY_MASTERY, or a little
+  less for a student whose answers show that they learn fast, while the trial idea
+  notice_fast_learner is on (T13, see ready_number).
 - Not too hard: a problem the student is predicted to get less than SUCCESS_FLOOR
   (50 percent) of steps right on never beats one at or above it (review board,
   2026-11-22): mostly-wrong practice is discouraging and teaches little.
@@ -167,8 +169,7 @@ Nothing here knows about algebra or physics, and nothing here touches the web
 server or stored data.
 """
 
-from bisect import bisect_right
-from collections.abc import Set
+from collections.abc import Mapping, Set
 from datetime import UTC, datetime, timedelta
 from typing import Literal, get_args
 
@@ -177,11 +178,11 @@ from pydantic import BaseModel
 from practice_engine.engine_ideas import LIVE_IDEAS, EngineIdeas
 from practice_engine.mastery import (
     START_MASTERY,
-    USUAL_BAR,
     MasteryBar,
     chance_correct,
     counts_as_right,
     has_mastery_streak,
+    learns_fast,
     mastery_bar,
     new_mastery_state,
     right_after_hint,
@@ -192,6 +193,7 @@ from practice_engine.models import (
     Course,
     MasteryState,
     Problem,
+    Step,
     StepAnswer,
     general_skills,
     is_template,
@@ -202,6 +204,16 @@ from practice_engine.models import (
 # A skill is ready when every skill it builds on has at least this mastery: known
 # well enough to build on, though not yet "mastered".
 READY_MASTERY = 0.85
+# The same for a student noticed as a fast learner (T13, trial idea notice_fast_learner):
+# from a new student's start, 2 right number steps in a row reach it, instead of 3. What
+# counts as "mastered" is the same for everyone.
+# Measured 2026-12-22 on seeds 1, 7 and 11 (T13): fast learners finish 12 steps (BKT-like)
+# and 6 steps (learning-curve) sooner, and the usual learning-curve students are almost
+# never noticed. Using 0.6 for everyone could cost those students (up to 3 fewer in 100
+# finish) and slow learners knew less, so the noticing matters. Also asking less for
+# "mastered" (0.85 and 2 in a row) added about 1 step, so it was left out; clearing a miss
+# after 1 right answer instead of 2 made learning-curve fast learners 7 steps slower.
+READY_MASTERY_FAST = 0.6
 # The gaps, in days, before a mastered skill comes back for review. A right first try
 # once the gap has passed moves to the next gap; the last gap repeats.
 REVIEW_DAYS = (1, 3, 7, 14, 30)
@@ -657,6 +669,24 @@ def _easy_win(state: MasteryState, problem: Problem, answered: int) -> float:
     return 0.0
 
 
+def ready_number(
+    first_tries: list[StepAnswer],
+    steps: Mapping[tuple[str, int], Step],
+    ideas: EngineIdeas = LIVE_IDEAS,
+) -> float:
+    """The mastery a skill needs before the skills that build on it are ready for this
+    student: READY_MASTERY, or less for a fast learner while that trial idea (T13) is on.
+
+    `first_tries` is the student's first tries on every skill of the course, oldest
+    first, and `steps` is step_table(course). The server asks here too, so the page and
+    the picks agree on which skills can be started. A miss on a harder skill still
+    brings it back, so starting it a little soon is put right.
+    """
+    if ideas.notice_fast_learner and learns_fast(first_tries, steps):
+        return READY_MASTERY_FAST
+    return READY_MASTERY
+
+
 class _Selector:
     """What the rules need to know about one student, worked out once.
 
@@ -700,13 +730,15 @@ class _Selector:
         self.tries_of: dict[str, list[StepAnswer]] = {skill.id: [] for skill in course.skills}
         for answer in self.first_tries:
             self.tries_of[self.skill_of(answer)].append(answer)
+        self.steps = step_table(course)
+        # The mastery a skill needs before the skills that build on it may start.
+        self.ready_at = ready_number(self.first_tries, self.steps, ideas)
         # The same test as mastery.is_mastered (a high number and a streak), worked out
         # from the lists just built instead of searching the whole history per skill.
-        self.steps = step_table(course)
         self.mastered = {}
         for skill in course.skills:
             tries = self.tries_of[skill.id]
-            bar = mastery_bar(self.first_tries, tries, self.steps, ideas)
+            bar = mastery_bar(tries, self.steps, ideas)
             self.mastered[skill.id] = self.mastery[skill.id] >= bar.number and has_mastery_streak(
                 tries, bar.streak
             )
@@ -772,10 +804,10 @@ class _Selector:
         return (self.focus is not None and skill_id in self.focus) or self.is_ready(skill_id)
 
     def is_ready(self, skill_id: str) -> bool:
-        """Every prerequisite is at READY_MASTERY or above (always true if switched off)."""
+        """Every prerequisite is at self.ready_at or above (always true if switched off)."""
         if not self.uses_prerequisites:
             return True
-        return all(self.mastery[p] >= READY_MASTERY for p in self.prerequisites_of[skill_id])
+        return all(self.mastery[p] >= self.ready_at for p in self.prerequisites_of[skill_id])
 
     def watch_list(self) -> list[tuple[StepAnswer, int]]:
         """The skills on the watch list, newest miss first: for each, its latest first
@@ -885,7 +917,7 @@ class _Selector:
             unready = [
                 p
                 for p in self.prerequisites_of[target]
-                if self.mastery[p] < READY_MASTERY and p not in self.general
+                if self.mastery[p] < self.ready_at and p not in self.general
             ]
             if not unready:
                 break
@@ -1055,14 +1087,7 @@ class _Selector:
     def _bar_after(self, skill_id: str, tried: int) -> MasteryBar:
         """What the skill needed to count as mastered just after its first `tried` first
         tries, from only the answers given by then."""
-        if not (self.ideas.notice_fast_learner or self.ideas.extra_check_when_guessable):
-            return USUAL_BAR  # nothing moves the bar, so skip gathering the answers
-        skill_tries = self.tries_of[skill_id][:tried]
-        # first_tries is in time order, so everything up to this moment is a front part.
-        until = bisect_right(
-            self.first_tries, skill_tries[-1].answered_at, key=lambda answer: answer.answered_at
-        )
-        return mastery_bar(self.first_tries[:until], skill_tries, self.steps, self.ideas)
+        return mastery_bar(self.tries_of[skill_id][:tried], self.steps, self.ideas)
 
     # Trial idea shorter_reviews_when_forgetful (T13): its code goes here.
     def _forgetful_review_days(self) -> tuple[int, ...]:
