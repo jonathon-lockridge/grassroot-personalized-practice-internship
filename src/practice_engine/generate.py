@@ -61,6 +61,7 @@ from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import (
     ability_faults,
     caption_faults,
+    hint_word_faults,
     picture_needed_faults,
     quote_faults,
     resolve_faults,
@@ -539,8 +540,11 @@ def _free_id(title: str, taken_ids: set[str]) -> str:
 
 def _example(course: Course, lesson: Lesson) -> Problem | None:
     """One of the course's own problems to show the writer the format: a template
-    with the most kinds of step, preferring one from this lesson."""
-    candidates = [p for p in course.problems if is_template(p)] or course.problems
+    with the most kinds of step, preferring one from this lesson. One whose hints point
+    at the right options is shown only when there is no other, since the writer copies
+    what it sees (agent test run, 2026-12-22)."""
+    usable = [p for p in course.problems if not hint_word_faults(p)] or course.problems
+    candidates = [p for p in usable if is_template(p)] or usable
     if not candidates:
         return None
 
@@ -642,12 +646,20 @@ def write_problem(
     if example is not None:
         parts += [
             "",
-            "An example of a finished problem in the format (a different idea; do not copy it):",
+            "An example of a finished problem, to show the format (a different idea; do not "
+            "copy it, and where it differs from the house rules, follow the rules):",
             json.dumps(_example_reply(example), ensure_ascii=False, indent=1),
         ]
     if notes:
         parts += ["", "Your last version failed these checks. Fix every one:"]
         parts += [f"- {note}" for note in notes]
+        # Agent test run, 2026-12-22: a dropped history problem kept the same text for 3
+        # tries, so its first step went on asking for a cause the text had given.
+        parts += [
+            "When a note says a step is recall, plugging in, a repeat, or already said, ask "
+            "a different question or take the answer out of the problem's text: new wording "
+            "is not enough. Then make your last check again on every step you changed."
+        ]
     if earlier:
         # Found in the US History run of 2026-12-14: a giveaway fixed on the second
         # try came back on the third.
@@ -892,9 +904,9 @@ def check_problem(
 ) -> list[str]:
     """The four checks, cheapest first, stopping at the first that finds faults:
     (a) the course checker and lesson rules, (c) the house rules, an ability from the
-    shared list on every step and no step answered by its picture's caption (newly
-    written problems only, decided 2026-12-21) and, with a source, quotations word for
-    word from it, all in code; then (b) the blind
+    shared list on every step, no hints that point at the right options by their words
+    and no step answered by its picture's caption (newly written problems only) and,
+    with a source, quotations word for word from it, all in code; then (b) the blind
     re-solve (and, with a source or a picture, a solve without it, which must fail on
     most steps) and (d) the quality review, which ask the AI. A problem that does not
     need its source or picture is reviewed all the same, so the writer hears both at
@@ -908,7 +920,8 @@ def check_problem(
     source = source_of(course, problem.source)
     picture = picture_of(course, problem.picture)
     faults = rule_faults(problem, picture) + ability_faults(problem)
-    faults += caption_faults(problem, picture) + quote_faults(problem, source)
+    faults += hint_word_faults(problem) + caption_faults(problem, picture)
+    faults += quote_faults(problem, source)
     if faults:
         return faults
     image = read_picture(folder, picture) if picture is not None else None

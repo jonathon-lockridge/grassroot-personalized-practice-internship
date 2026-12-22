@@ -16,6 +16,7 @@ from practice_engine.generate import (
     MAX_REWRITES,
     GenerationFault,
     Idea,
+    _example,
     brainstorm,
     check_problem,
     choose_ideas,
@@ -25,6 +26,7 @@ from practice_engine.generate import (
     taught_skills,
     write_problem,
 )
+from practice_engine.generation_checks import hint_word_faults
 from practice_engine.models import fill_problem, validate_course
 from practice_engine.prompts import RUBRIC, ideas_schema, writer_schema
 
@@ -446,6 +448,29 @@ def test_an_example_with_no_abilities_never_shows_an_empty_one() -> None:
     assert '"ability": ""' not in ai.calls[0][1]
 
 
+def test_the_example_shown_does_not_break_the_hint_rule_when_another_can_serve() -> None:
+    course = real_course()
+    leaky = next(p for p in course.problems if p.id == "probe_launch")
+    sound = real_problem("bead_on_wire")
+    course.problems = [leaky, sound]
+    for problem in course.problems:  # the same kinds of step, so only the hints decide
+        problem.numbers, problem.values, problem.settings = {}, {}, []
+    assert hint_word_faults(leaky) and not hint_word_faults(sound)
+
+    assert _example(course, work_lesson()) is sound
+    course.problems = [leaky]
+    assert _example(course, work_lesson()) is leaky  # better than no example
+
+
+def test_the_example_is_for_the_format_and_the_house_rules_win() -> None:
+    # The example given most often (push_cart) has a "which principle?" step and steps
+    # that only plug in, which the rules warn against (agent test run, 2026-12-22).
+    ai = FakeAI({"write": [cart_reply()]})
+    write_problem(ai, real_course(), work_lesson(), the_idea(), set())
+
+    assert "where it differs from the house rules, follow the rules" in ai.calls[0][1]
+
+
 def test_the_list_of_abilities_is_read_once(monkeypatch) -> None:
     reads = []
 
@@ -493,6 +518,19 @@ def test_a_problem_off_the_lesson_is_a_fault_without_asking_the_ai() -> None:
 
     assert any("not been taught yet" in f for f in faults)
     assert any("none of this lesson's skills" in f for f in faults)
+
+
+def test_hints_with_the_right_options_words_are_a_fault_without_asking_the_ai() -> None:
+    problem = real_problem("push_cart")
+    problem.steps[0].hint = "Which principle is about work?"
+    problem.steps[4].hint = "Should something be divided by a root?"
+    problem.steps[4].options[0] = problem.steps[4].answer = "Smaller (divided by the root)"
+    problem.steps[4].options[1:] = ["Half as large", "The same", "Twice as large"]
+    problem.steps[4].feedback = dict.fromkeys(problem.steps[4].options[1:], "No.")
+
+    faults = check_problem(FakeAI({}), real_course(), work_lesson(), problem, [])
+
+    assert len(faults) == 1 and "the hint names a word only the right option has" in faults[0]
 
 
 def test_a_title_the_course_already_has_is_a_fault() -> None:
@@ -607,6 +645,17 @@ def test_make_problem_sends_a_missing_ability_back_as_a_note() -> None:
     assert "step 2: it names no ability" in second_write
 
 
+def test_a_rewrite_is_told_to_change_the_question_not_only_its_words() -> None:
+    # A history problem kept the same text for 3 tries, so its step 1 kept restating it
+    # (agent test run, 2026-12-22).
+    ai = scripted([cart_reply(), cart_reply()], [bad_review(), good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    first, second = [user for role, user in ai.calls if role == "write"]
+    assert "new wording is not enough" in second and "new wording is not enough" not in first
+
+
 def test_running_out_of_budget_stops_the_problem_and_is_not_hidden() -> None:
     def broke(user: str) -> dict:
         raise BudgetExceeded("The spending budget of $1.00 is used up.")
@@ -615,3 +664,25 @@ def test_running_out_of_budget_stops_the_problem_and_is_not_hidden() -> None:
 
     with pytest.raises(BudgetExceeded):
         make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+
+# What the prompts say about the two main faults of the first agent test run (2026-12-22).
+
+
+def test_no_step_may_be_recall_or_plugging_in_at_any_difficulty() -> None:
+    # Rule 3 once forbade it only in medium and hard problems, while the reviewer
+    # fails it in easy ones too.
+    rules = " ".join(prompts.HOUSE_RULES.split())
+    assert "At any difficulty" in rules and "a medium or hard problem never" not in rules
+    assert "explanation" in rules.split("3. ")[1].split("4. ")[0]  # said there counts too
+    for text in (prompts.IDEAS_SYSTEM, prompts.CHOOSE_SYSTEM):
+        assert "one formula" in " ".join(text.split())
+
+
+def test_the_options_alone_may_not_show_which_is_right() -> None:
+    rules = " ".join(prompts.HOUSE_RULES.split())
+    rule = rules.split("7. ")[1].split("8. A number")[0]
+    assert "true or sensible" in rule and "the options without the question" in rule
+    assert "in all four ways" in rule  # an answer made of two parts
+    last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
+    assert "Cover the question" in last_check and "Cover the options" in last_check
