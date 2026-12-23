@@ -24,10 +24,12 @@ from practice_engine.idea_trials import (
     MAIN_MEASURES,
     MIN_JUDGED,
     NAMED,
+    ONLY_WAY,
     OWN_KIND,
     PROTECTED,
     TOLERANCES,
     TRIAL_KINDS,
+    USUAL,
     USUAL_FACTOR,
     USUAL_REALISTIC,
     Outcome,
@@ -38,7 +40,7 @@ from practice_engine.idea_trials import (
     run_trials,
 )
 from practice_engine.mastery import new_mastery_state, update_mastery
-from practice_engine.models import Course, Lesson, StepAnswer, Unit
+from practice_engine.models import Course, Lesson, StepAnswer, Unit, load_course
 from practice_engine.selection import READY_MASTERY, next_problem, next_problems
 from practice_engine.simulate import (
     ALL_STUDENT_TYPES,
@@ -58,6 +60,7 @@ OFF, ON = EngineIdeas(), EngineIdeas(notice_fast_learner=True)
 def test_every_switch_is_off_unless_asked_for_and_cannot_be_changed_in_place():
     assert [field.name for field in fields(EngineIdeas)] == [
         "notice_fast_learner",
+        "take_turns",
     ]
     assert not any(getattr(OFF, field.name) for field in fields(EngineIdeas))
     with pytest.raises(FrozenInstanceError):
@@ -359,6 +362,20 @@ def test_only_the_measure_named_beforehand_counts_as_help():
     assert verdict(knows_more, way=LESSONS).keep
 
 
+def test_an_idea_for_the_usual_students_is_judged_on_them():
+    trials = {
+        kind: [
+            {"off": outcome(), "take_turns": outcome(known={100: 0.4, 200: 0.6, 300: high})}
+            for _ in range(300)
+        ]
+        for kind in TRIAL_KINDS
+        for high in [0.9 if kind == USUAL_REALISTIC else 0.8]
+    }
+    assert judge(trials, "take_turns", ["take_turns"], LESSONS).keep
+    trials[USUAL_REALISTIC] = trials[OWN]
+    assert not judge(trials, "take_turns", ["take_turns"], LESSONS).keep
+
+
 def test_help_with_the_simpler_model_alone_is_not_help():
     assert not verdict({"BKT-like, fast-learning": [outcome(steps=300.0)] * 300}).keep
 
@@ -449,7 +466,7 @@ def test_every_idea_has_its_own_kind_and_every_main_measure_a_tolerance():
     assert set(OWN_KIND) == set(NAMED) == set(IDEAS)
     for named in NAMED.values():
         assert set(named) == {BATCHES, LESSONS} and set(named.values()) <= set(MAIN_MEASURES)
-    assert set(OWN_KIND.values()) <= set(PROFILES)
+    assert set(OWN_KIND.values()) <= {*PROFILES, USUAL}
     assert set(TOLERANCES) == set(MAIN_MEASURES)
     assert "over" not in MAIN_MEASURES
 
@@ -460,6 +477,15 @@ def test_the_report_shows_every_kind_and_measure():
         assert f"{kind} students (300 of them)" in text
     for words in ("Finished", "Steps to finish", "Known @100", "Over-practice", "Quit", "better"):
         assert words in text
+
+
+def test_an_idea_for_one_way_of_practicing_changes_nothing_in_the_other():
+    course = load_course(COURSE)
+    for idea, own_way in ONLY_WAY.items():
+        for way in (BATCHES, LESSONS):
+            trials = run_trials(course, arms_for([idea]), 1, [1], 100, processes=1, way=way)
+            changed = [pairing[idea].changed for kind in trials.values() for pairing in kind]
+            assert any(changed) == (way == own_way)
 
 
 # The command
@@ -511,8 +537,8 @@ def test_several_ideas_are_tried_one_by_one_or_together(monkeypatch):
     [
         "--ideas no_such_idea",
         "--ideas notice_fast_learner --transfer",
-        "--ideas notice_fast_learner --seeds 201",
-        "--ideas notice_fast_learner --seed 203",
+        "--ideas notice_fast_learner --seeds 301",
+        "--ideas notice_fast_learner --seed 303",
         "--ideas notice_fast_learner --processes 0",
         "--together",
         "--lessons",

@@ -75,6 +75,11 @@ the held-out seeds were run. A KEEP on the seeds used for building an idea is st
 candidate: it counts once both ways of practicing also say KEEP on seeds nobody has
 looked at (HELD_OUT_SEEDS).
 
+An idea that changes only one way of practicing (take_turns changes only next_problem) can
+never help in the other, so "both ways" would always drop it. Such an idea is judged on the
+way it changes, with the same rule, and the other way must give every student exactly the
+same problems (ONLY_WAY). Written down on 2026-12-22, before seeds 201 to 206 were run.
+
 This file knows the kinds of student; the engine never does.
 """
 
@@ -109,9 +114,11 @@ from practice_engine.simulate import (
 
 # The rule's numbers. Set on 2026-12-22, before any idea was written or tried.
 
-# The kind of student (a name in simulate.PROFILES) each idea is meant to help.
+# The kind of student (a name in simulate.PROFILES, or USUAL) each idea is meant to help.
+USUAL = "usual"
 OWN_KIND = {
     "notice_fast_learner": "fast-learning",
+    "take_turns": USUAL,
 }
 IDEAS = tuple(idea.name for idea in fields(EngineIdeas))
 # The two ways of practicing (see the top of this file).
@@ -121,7 +128,11 @@ BATCHES, LESSONS = "batches", "lessons"
 # there: a fast learner should know more early on.
 NAMED = {
     "notice_fast_learner": {BATCHES: "steps", LESSONS: "known_100"},
+    "take_turns": {BATCHES: "known_300", LESSONS: "known_300"},
 }
+# Ideas that change only one way of practicing, and which. Step T14: take_turns changes only
+# next_problem, so in batches every student must get exactly the same problems as before.
+ONLY_WAY = {"take_turns": LESSONS}
 # The model whose students need the basics first, as real students do.
 REALISTIC = "Learning-curve"
 # The usual realistic students, who must not pay for an idea.
@@ -163,9 +174,9 @@ USUAL_FACTOR = 4
 # How many standard errors on each side make a 95% interval.
 INTERVAL_WIDTH = 1.96
 # Seeds nobody may look at while building an idea. Only the final check runs them, once.
-# Seeds 101 to 106 were used up on 2026-12-22 (notice_fast_learner), so the next idea has
-# new ones. Move them again after the next final check.
-HELD_OUT_SEEDS = range(201, 207)
+# Seeds 101 to 106 (notice_fast_learner) and 201 to 206 (take_turns) were used up on
+# 2026-12-22, so the next idea has new ones. Move them again after the next final check.
+HELD_OUT_SEEDS = range(301, 307)
 # Processes at once if the command does not say.
 PROCESSES = 3
 
@@ -417,7 +428,12 @@ def _gain(pairings: list[Pairing], arm: str, measure: str) -> Difference:
 
 def _models_of(idea: str) -> list[str]:
     """The idea's own kind of student on both models, by the names in ALL_STUDENT_TYPES."""
-    return [f"{model}, {OWN_KIND[idea]}" for model in STUDENT_TYPES]
+    return [_kind_of(model, idea) for model in STUDENT_TYPES]
+
+
+def _kind_of(model: str, idea: str) -> str:
+    """The idea's own kind of student on one model. The usual kind has the model's name."""
+    return model if OWN_KIND[idea] == USUAL else f"{model}, {OWN_KIND[idea]}"
 
 
 @dataclass(frozen=True)
@@ -455,7 +471,7 @@ def judge(
     keep = True
     lines = []
     for idea in ideas:
-        own, measure = f"{REALISTIC}, {OWN_KIND[idea]}", NAMED[idea][way]
+        own, measure = _kind_of(REALISTIC, idea), NAMED[idea][way]
         helps = _gain(trials[own], arm, measure).low > 0
         hurts = past(_models_of(idea), TOLERANCES)
         keep = keep and helps and not hurts
