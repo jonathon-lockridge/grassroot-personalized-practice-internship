@@ -194,11 +194,10 @@ def test_the_ready_number(marks, ideas, expected):
     assert ready_number(history(marks), step_table(course()), ideas) == expected
 
 
-def test_students_get_it():
-    # On since 2026-12-22, after it passed on seeds 101 to 106. The picks and the page
-    # both use it when nobody says otherwise.
-    assert LIVE_IDEAS.notice_fast_learner
-    assert ready_number(history("011111"), step_table(course())) == READY_MASTERY_FAST
+def test_students_do_not_get_it_yet():
+    # It passed on new simulated students, but with a gain of about 1 step (2026-12-22).
+    assert not LIVE_IDEAS.notice_fast_learner
+    assert ready_number(history("011111"), step_table(course())) == READY_MASTERY
 
 
 def test_an_answer_to_a_step_no_longer_in_the_course_is_left_out():

@@ -14,10 +14,11 @@ engine already sees: the student's answers and the course.
 
 Where each idea's code is:
 
-- notice_fast_learner: selection.py, ready_number, with mastery.py, learns_fast. On
-  since 2026-12-22 (the numbers are at READY_MASTERY_FAST in selection.py). The gain is
-  small, and on the page very small: practicing one lesson, its skills may always be
-  started, so only about 3 in 100 fast learners get different problems.
+- notice_fast_learner: selection.py, ready_number, with mastery.py, learns_fast (the
+  numbers are at READY_MASTERY_FAST in selection.py). It passed the rule on new students,
+  but it is still off: the gain is about 1 step in batches and next to nothing lesson by
+  lesson, as on the page, where only about 3 in 100 fast learners get different problems.
+  Turning it on changes PRD decision 4, so that waits for me (2026-12-22).
 
 Tried and taken out on 2026-12-22, on seeds 1, 7 and 11, so nobody repeats them without
 a new reason:
@@ -58,5 +59,5 @@ class EngineIdeas:
 
 
 # What the engine uses when nobody says otherwise, so what students get. An idea that
-# passes its trial is turned on here, in one place. To switch it off, set it to False.
-LIVE_IDEAS = EngineIdeas(notice_fast_learner=True)
+# passes its trial, and that I say yes to, is turned on here, in one place.
+LIVE_IDEAS = EngineIdeas()

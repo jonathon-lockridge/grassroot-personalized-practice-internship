@@ -39,7 +39,7 @@ one version of each:
 - has_mastery_streak(first_tries): the streak half of is_mastered, for a list of
   one skill's first tries that the caller already has.
 - learns_fast(first_tries, steps): True once the student's answers show that they pick
-  up new skills quickly (T13; selection.py then lets them start the next skill sooner).
+  up new skills quickly (T13; used only when notice_fast_learner is switched on).
 - counts_as_right(answer): right with no hint. right_after_hint(answer): right, but
   after a hint.
 - find_step(course, problem_id, step_position): one step, or a plain ValueError.

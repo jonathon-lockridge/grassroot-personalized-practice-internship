@@ -67,7 +67,8 @@ Throughout:
 - A skill is "ready" only when every skill it builds on is known well enough. A
   skill that is not ready is not picked by rules 3 and 5. A course with no
   prerequisites at all switches this off. "Well enough" is READY_MASTERY, or less for a
-  student whose answers show that they learn fast (T13, see ready_number).
+  student whose answers show that they learn fast, if notice_fast_learner is switched on
+  (T13, off for now; see ready_number).
 - Not too hard: a problem the student is predicted to get less than SUCCESS_FLOOR
   (50 percent) of steps right on never beats one at or above it (review board,
   2026-11-22): mostly-wrong practice is discouraging and teaches little.
