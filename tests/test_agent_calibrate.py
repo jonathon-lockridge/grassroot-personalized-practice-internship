@@ -18,8 +18,9 @@ from practice_engine.agent_calibrate import (
     telling_options,
     wrong_key,
 )
-from practice_engine.agent_student import PROFILES, Walk, walk
+from practice_engine.agent_student import PROFILES, Walk, hide_subject, walk
 from practice_engine.ai import BudgetExceeded, FakeAI
+from practice_engine.generation_checks import rule_faults
 from practice_engine.models import fill_problem, validate_course
 
 
@@ -42,11 +43,38 @@ def test_each_way_of_breaking_a_problem_does_what_it_says() -> None:
     assert wrong_key(cart).steps[0].answer != cart.steps[0].answer
     assert cart.steps[0].answer in telling_hint(cart).steps[0].hint
     first = telling_options(cart).steps[0]
-    assert first.answer == cart.steps[0].answer
-    assert sum(option.startswith("Only this, always") for option in first.options) == 3
+    assert first.answer.startswith("This may be it") and first.answer in first.options
+    assert sum(option.startswith("This must be it") for option in first.options) == 3
+    assert set(first.feedback) == set(first.options) - {first.answer}
     assert len({step.hint for step in empty_hints(cart).steps}) == 1
     left_out = missing_number(real_problem("timed_push"))
     assert "some" in fill_problem(left_out, 1).prompt
+
+
+def test_the_telling_options_are_a_clue_the_free_checks_let_through() -> None:
+    # A clue those checks refuse never reaches the students in a real run.
+    spoiled = telling_options(real_problem("push_cart"))
+    assert rule_faults(spoiled) == []
+    # The clue is still there once the subject's words are hidden.
+    hidden = hide_subject(spoiled.steps[0].options)
+    assert sum(option.startswith("This may be it: W") for option in hidden) == 1
+    assert sum(option.startswith("This must be it: W") for option in hidden) == 3
+
+
+def test_a_break_is_noticed_only_at_the_step_that_was_spoiled() -> None:
+    # The trunk problem's step 4 gives itself away to this guesser, spoiled or not; step 1
+    # is the one that is spoiled, and the guesser misses it.
+    crate = real_problem("drag_crate")
+
+    def walk_one(problem, profile):
+        student = honest(problem, crate)
+        student.clue = lambda step, hint: step == 4
+        return walk(student, real_course(), problem, profile, seed="s")
+
+    found = list(calibrate([crate], walk_one))
+    row = next(r for r in found if r.spoiled == "options whose wording tells the answer")
+    assert "answerable_without_question (step 4)" in "; ".join(row.said)
+    assert row.found is False
 
 
 def honest(problem, sound):
@@ -63,7 +91,7 @@ def honest(problem, sound):
     student.second = lambda step, hint: hint and not empty
     student.clue = lambda step, hint: (
         (hint and "The right one is" in problem.steps[step - 1].hint)
-        or any(o.startswith("Only this") for o in problem.steps[step - 1].options or [])
+        or any(o.startswith("This must be it") for o in problem.steps[step - 1].options or [])
     )
     return student
 

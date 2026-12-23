@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from practice_engine.agent_page import leaves_something_out
 from practice_engine.agent_report import FINE, Calibration, _evidence
-from practice_engine.agent_student import Walk, verdicts
+from practice_engine.agent_student import Walk, can_hide, verdicts
 from practice_engine.models import Problem, fill_problem, is_template
 
 
@@ -47,13 +47,17 @@ def telling_hint(problem: Problem) -> Problem | None:
 
 
 def telling_options(problem: Problem) -> Problem | None:
-    """The first choice step's wrong options are all put the same careless way, so the
-    right one stands out to a student who knows nothing."""
+    """In the first choice step whose subject can be hidden, only the right option is put
+    with a careful word ("may"), so it stands out to a student who knows nothing. The
+    checks in code let this clue through, so a real problem could have it."""
     spoiled = problem.model_copy(deep=True)
     for step in spoiled.steps:
-        if step.kind == "choice" and step.options:
-            said = {o: o if o == step.answer else f"Only this, always: {o}" for o in step.options}
-            step.options = list(said.values())
+        if step.kind == "choice" and can_hide(step.options or []):
+            said = {
+                option: f"This {'may' if option == step.answer else 'must'} be it: {option}"
+                for option in step.options or []
+            }
+            step.options, step.answer = list(said.values()), said[step.answer]
             step.feedback = {said[option]: why for option, why in (step.feedback or {}).items()}
             return spoiled
     return None
@@ -147,7 +151,7 @@ def calibrate(
         tested = [_was_tested(walked) for walked in walks]
         before, after = (_said(walked) for walked in walks)
         sound_ok = not set(before) - FINE
-        noticed = bool(set(spoil.signs) & set(after))
+        noticed = _shows_the_break(spoil, sound, spoiled, *walks)
         if spoil.gone:
             sound_ok = sound_ok and spoil.gone in before
             noticed = spoil.gone in before and spoil.gone not in after
@@ -174,6 +178,22 @@ def calibrate(
             found=noticed if tested[1] else None,
             said=_said_where(walks[1]) or [walks[1].stopped],
         )
+
+
+def _shows_the_break(
+    spoil: Spoil, sound: Problem, spoiled: Problem, before: Walk, after: Walk
+) -> bool:
+    """Whether a sign of the break came up at a step that was changed (any step, when only
+    the problem's text was) and that did not show it already in the sound problem."""
+    pairs = enumerate(zip(sound.steps, spoiled.steps, strict=True), start=1)
+    changed = {position for position, (one, other) in pairs if one != other}
+    already = {(step.step, verdict) for step in before.steps for verdict in verdicts(step)}
+    return any(
+        verdict in spoil.signs and (step.step, verdict) not in already
+        for step in after.steps
+        if not changed or step.step in changed
+        for verdict in verdicts(step)
+    )
 
 
 def _was_tested(walked: Walk) -> bool:
