@@ -720,8 +720,11 @@ def test_tags_are_chosen_last_from_the_finished_question() -> None:
     # types" on a kinetic energy calculation), or an ability stretched to fit.
     rule = " ".join(prompts.HOUSE_RULES.split("\n12. ")[1].split())
     assert "last, from what the finished question asks" in rule and "not their ids" in rule
-    assert "not for the topic of the whole problem" in rule
-    assert "when none on the list fits, change the question" in rule
+    assert "not the topic of the whole problem" in rule
+    # Saying what a text says is no step at all (rules 3 and 10), so it has no tag.
+    assert "says what a text says" not in rule
+    # The list is a draft: a question is changed only when no ability is true of it.
+    assert "change the question only when no ability" in rule
 
 
 def test_a_note_about_a_tag_alone_changes_the_tag_alone() -> None:
@@ -740,7 +743,11 @@ def test_a_step_on_a_source_asks_more_than_to_find_its_words() -> None:
     # source again (2026-12-22). Pictures had a last check of their own; sources had none.
     last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
     assert "Is it built on a source?" in last_check
-    assert "says the same in other words" in last_check
+    assert "by finding the words that say the same" in last_check
+    assert "ask what follows from those words instead" in last_check
+    # Weighing which line backs a claim is thinking, though the answer is a line.
+    assert "best supports or weakens a claim is fine" in last_check
+    assert "also true to the source" in last_check
     rule = " ".join(prompts.HOUSE_RULES.split("\n10. ")[1].split("\n11. ")[0].split())
     assert "not in an order the problem's text or the source already tells" in rule
 

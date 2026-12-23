@@ -38,7 +38,7 @@ from practice_engine.generation_checks import (
     student_view,
 )
 from practice_engine.models import Problem, fill_problem
-from practice_engine.prompts import REVIEW_SYSTEM, RUBRIC, review_schema, solver_schema
+from practice_engine.prompts import NO_ABILITY, REVIEW_SYSTEM, RUBRIC, review_schema, solver_schema
 
 
 def test_a_sound_problem_has_no_rule_faults() -> None:
@@ -591,7 +591,20 @@ def test_the_reviewer_judges_a_tag_by_its_name_and_asks_only_for_tags_on_the_lis
     told = " ".join(REVIEW_SYSTEM.split())
     assert "not by the words of its id" in told
     assert "give its id in the note" in told
-    assert "When none fits" in told and "only use tags on the lists" in told
+    assert "only use tags on the lists" in told
+
+
+def test_a_tag_that_fits_by_name_does_not_excuse_a_shallow_step() -> None:
+    # Most history steps that failed on their skill said the text again (2026-12-22), and
+    # a broad skill's name fits almost any step on its topic.
+    told = " ".join(REVIEW_SYSTEM.split())
+    assert "A tag that fits by name is not enough" in told
+    assert "the problem's text, the source or an earlier step already says" in told
+    assert "whatever its tag" in told
+
+
+def test_the_reviewer_says_so_when_the_list_has_no_ability_for_a_sound_step() -> None:
+    assert NO_ABILITY in " ".join(REVIEW_SYSTEM.split())
 
 
 def test_the_reviewer_names_every_step_that_needs_a_change_at_once() -> None:
