@@ -511,8 +511,8 @@ def test_several_ideas_are_tried_one_by_one_or_together(monkeypatch):
     [
         "--ideas no_such_idea",
         "--ideas notice_fast_learner --transfer",
-        "--ideas notice_fast_learner --seeds 101",
-        "--ideas notice_fast_learner --seed 103",
+        "--ideas notice_fast_learner --seeds 201",
+        "--ideas notice_fast_learner --seed 203",
         "--ideas notice_fast_learner --processes 0",
         "--together",
         "--lessons",
