@@ -29,7 +29,8 @@ The rules, most important first:
    on the first try, with no hint, in WATCH_CLEAR_RIGHTS (2) different problems after
    the latest miss, at least one of them WATCH_LATER_HOURS (12) or more after the
    miss; a new miss starts that count over (Stanford review, 2026-11-22; later-session
-   rule, 2026-11-26).
+   rule, 2026-11-26). A skill with fewer other problems than that needs only as many as
+   the course has (decided 2026-12-23; before, such a miss came back forever).
    One right answer is weak evidence, as a choice step can be guessed. Two rights in
    the same problem count once, and the problem of the miss itself does not count:
    a later step of it, minutes after the feedback, shows short-term memory. If the
@@ -180,7 +181,7 @@ server or stored data.
 
 from collections.abc import Mapping, Set
 from datetime import UTC, datetime, timedelta
-from typing import Literal, get_args
+from typing import Literal, NamedTuple, get_args
 
 from pydantic import BaseModel
 
@@ -250,7 +251,8 @@ MAX_FOLLOW_UPS = 2
 # A skill missed (or needing a hint) stays on the watch list, and so keeps getting
 # follow-ups, until it is right on the first try, with no hint, in this many different
 # problems after the latest miss. One right answer is weak evidence: a choice step can
-# be guessed 20 to 30 percent of the time.
+# be guessed 20 to 30 percent of the time. A skill with fewer other problems needs only
+# as many as the course has (decided 2026-12-23).
 WATCH_CLEAR_RIGHTS = 2
 # ...and at least one of those right answers must come this many hours or more after
 # the miss, so in a later study session: remembering a skill a day later shows it was
@@ -305,6 +307,17 @@ class _Target(BaseModel):
     # What the rule sorted this target by. Targets with the same rank are tied, so the
     # mixing tiebreak may choose between them. None: never tied with another target.
     rank: tuple | None = None
+    # For a follow-up on the missed skill itself, one problem at a time: the problems where
+    # a right answer still helps to clear the miss. They go before the others (see _fit).
+    clears: frozenset[str] = frozenset()
+
+
+class _Watched(NamedTuple):
+    """A skill on the watch list (see _Selector.watch_list)."""
+
+    miss: StepAnswer  # its latest first try that was missed or needed a hint
+    right_in: frozenset[str]  # the problems it has been right in since
+    clears: frozenset[str]  # the problems where a right answer still helps to clear it
 
 
 def next_problems(
@@ -539,6 +552,7 @@ def next_problem(
         picks = _starting_check(course, state, 1, focus, held)
         return picks[0] if picks else None
     selector = _Selector(course, state, history, now, skill_of_step, focus, held, ideas)
+    selector.one_at_a_time = True
     if taught is not None:
         selector.taught = set(taught) | selector.general
 
@@ -600,7 +614,7 @@ def next_problem(
 
     def review() -> Pick | None:
         """A turn for a review: not a missed skill, which waits for a follow-up."""
-        waiting = {selector.skill_of(miss) for miss, _ in selector.watch_list()}
+        waiting = {selector.skill_of(watched.miss) for watched in selector.watch_list()}
         return outside(waiting)
 
     # A missed step comes first, then the lesson. Nothing fresh on the lesson: done for
@@ -756,6 +770,8 @@ class _Selector:
         self.held = held  # reported problems: never picked (T7i)
         # The skills taught so far, when practicing a lesson (see next_problem), or None.
         self.taught: set[str] | None = None
+        # True when giving one problem at a time (see next_problem), not a batch.
+        self.one_at_a_time = False
         self.state = state
         self.now = now
         self.skill_of_step = skill_of_step
@@ -849,52 +865,79 @@ class _Selector:
         number = self.ready_at if number is None else number
         return all(self.mastery[p] >= number for p in self.prerequisites_of[skill_id])
 
-    def watch_list(self) -> list[tuple[StepAnswer, int]]:
-        """The skills on the watch list, newest miss first: for each, its latest first
-        try that was missed or needed a hint, and in how many different problems it has
-        been right (first try, no hint) since. A skill leaves the list once that number
-        reaches WATCH_CLEAR_RIGHTS and at least one of those rights came
-        WATCH_LATER_HOURS or more after the miss."""
-        watched = []
+    def watch_list(self) -> list[_Watched]:
+        """The skills on the watch list, newest miss first. A skill leaves the list once
+        it has been right (first try, no hint) in WATCH_CLEAR_RIGHTS different problems
+        since the miss, or in as many as the course has if that is fewer, and at least one
+        of those rights came WATCH_LATER_HOURS or more after the miss."""
+        found = []
         for skill in self.course.skills:
             tries = self.tries_of[skill.id]
             # The position of the latest miss (or hint) in this skill's first tries.
             misses = [i for i, answer in enumerate(tries) if not counts_as_right(answer)]
             if not misses:
                 continue
-            latest = misses[-1]
-            # Each problem counts once, however many of its steps were right. The problem
-            # of the miss itself does not count: a later step of it, minutes after the
-            # miss and its feedback, shows short-term memory, not that the skill was kept.
-            right_in = {answer.problem_id for answer in tries[latest + 1 :]}
-            right_in.discard(tries[latest].problem_id)
+            miss, since = tries[misses[-1]], tries[misses[-1] + 1 :]
+            can_count = self.problems_that_count(skill.id, miss, since)
+            # Each problem counts once, however many of its steps were right.
+            right_in = {answer.problem_id for answer in since} & can_count
+            needed = min(WATCH_CLEAR_RIGHTS, len(can_count))
             # At least one right answer must come in a later session, not minutes later.
             # Times are compared in UTC so a clock change does not shift the 12 hours.
-            later = tries[latest].answered_at.astimezone(UTC) + timedelta(hours=WATCH_LATER_HOURS)
+            later = miss.answered_at.astimezone(UTC) + timedelta(hours=WATCH_LATER_HOURS)
             right_later = any(
                 answer.answered_at.astimezone(UTC) >= later
-                for answer in tries[latest + 1 :]
+                for answer in since
                 if answer.problem_id in right_in
             )
-            if len(right_in) < WATCH_CLEAR_RIGHTS or not right_later:
-                watched.append((tries[latest], len(right_in)))
+            if len(right_in) < needed or not right_later:
+                # Short of rights: only a problem not right yet adds one. Otherwise only
+                # the later right is missing, and any problem that counts can give it.
+                clears = can_count - right_in if len(right_in) < needed else can_count
+                found.append(_Watched(miss, frozenset(right_in), frozenset(clears)))
         # Newest miss first. sorted() keeps course order for misses at the same time.
-        return sorted(watched, key=lambda item: item[0].answered_at, reverse=True)
+        return sorted(found, key=lambda watched: watched.miss.answered_at, reverse=True)
+
+    def problems_that_count(
+        self, skill_id: str, miss: StepAnswer, since: list[StepAnswer]
+    ) -> set[str]:
+        """The problems where a right answer counts toward clearing `miss`: every other
+        problem on the skill, but not a reported one, which is never picked, unless it was
+        already answered `since`. The problem of the miss itself does not count: a later
+        step of it, minutes after the feedback, shows short-term memory, not that the
+        skill was kept. Only when the skill has no other problem does it count."""
+        answered = {answer.problem_id for answer in since}
+        others = {
+            problem.id
+            for problem in self.course.problems
+            if problem.id != miss.problem_id
+            and (problem.id not in self.held or problem.id in answered)
+            and any(step.skill == skill_id for step in problem.steps)
+        }
+        return others or {miss.problem_id}
 
     def follow_ups(self) -> list[_Target]:
         """Rule 2: one target per skill on the watch list, newest miss first."""
-        watched = self.watch_list()
         # A general skill goes last, so its follow-up (on another skill) never
         # takes the place of that other skill's own follow-up. sorted() keeps newest first.
-        watched = sorted(watched, key=lambda item: self.skill_of(item[0]) in self.general)
+        waiting = sorted(self.watch_list(), key=lambda w: self.skill_of(w.miss) in self.general)
         targets: list[_Target] = []
-        for answer, rights_since in watched:
-            if self.resting(answer, rights_since):
+        for watched in waiting:
+            if self.resting(watched.miss, len(watched.right_in)):
                 continue
             taken = {target.skill for target in targets}
-            target = self._follow_up_target(answer, self.skill_of(answer), taken, rights_since)
+            missed_skill = self.skill_of(watched.miss)
+            target = self._follow_up_target(
+                watched.miss, missed_skill, taken, len(watched.right_in)
+            )
             # Two misses can lead to the same skill (say, a shared prerequisite): keep one.
             if target is not None and target.skill not in taken:
+                # Only one at a time: there, the problem of the miss could come back
+                # forever. A batch works through several problems, so it gets to the others
+                # anyway, and choosing them first left simulated students knowing a little
+                # less (0.7 points in 100 after 300 steps, 2026-12-23).
+                if self.one_at_a_time and target.skill == missed_skill:
+                    target.clears = watched.clears
                 targets.append(target)
         return targets
 
@@ -1241,19 +1284,19 @@ class _Selector:
                 ),
             )
         # min() keeps the first of equal problems, so course order breaks ties.
-        return min(
-            candidates, key=lambda problem: self._fit(problem, previous, target.skill, challenge)
-        )
+        return min(candidates, key=lambda problem: self._fit(problem, previous, target, challenge))
 
     def _fit(
-        self, problem: Problem, previous: Problem, target_skill: str, challenge: Challenge
+        self, problem: Problem, previous: Problem, target: _Target, challenge: Challenge
     ) -> tuple:
         """How well a problem fits; smaller is better. Compared item by item:
 
         0. when practicing a lesson, a problem with no step on a skill not taught
            yet first (see next_problem): a new version of a template from this
            lesson beats a fresh problem from a topic the student has not met;
-        1. not answered in the last 24 hours first;
+        1. not answered in the last 24 hours first, and then, giving one problem at a time,
+           for a follow-up on the missed skill, one that can still help to clear the miss
+           (T15): not the problem of the miss, which could otherwise come back forever;
         2. never seen (no step of it ever answered) first: practice on a new problem
            makes the student recall the skill, not the answer they remember. This comes
            before the success target, because the predicted share of a seen problem
@@ -1289,16 +1332,18 @@ class _Selector:
         same_family = bool(
             self.families_of_problem[problem.id] & self.families_of_problem[previous.id]
         )
-        left = -self.left_to_learn(problem, target_skill)
+        left = -self.left_to_learn(problem, target.skill)
         # Practicing a lesson: a problem with a step on a skill not taught yet comes
         # after one without (always False otherwise, so it changes nothing).
         untaught = self.taught is not None and any(
             step.skill not in self.taught for step in problem.steps
         )
+        cannot_clear = bool(target.clears) and problem.id not in target.clears
         if challenge == "solid":
             return (
                 untaught,
                 problem.id in self.recent,
+                cannot_clear,
                 problem.id in self.seen,
                 success < SUCCESS_FLOOR,
                 outside,
@@ -1312,6 +1357,7 @@ class _Selector:
         return (
             untaught,
             problem.id in self.recent,
+            cannot_clear,
             problem.id in self.seen,
             success < SUCCESS_FLOOR,
             left,  # the minus sign: more left to learn first

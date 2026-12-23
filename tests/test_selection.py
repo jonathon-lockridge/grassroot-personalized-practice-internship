@@ -1978,6 +1978,115 @@ def test_a_right_answer_in_the_problem_of_the_miss_does_not_count_toward_clearin
     assert "right once since" in picks[0].reason
 
 
+# A miss can always be cleared (step T15, decided 2026-12-23): 2 other problems, or as
+# many others as the course has, and one right at least WATCH_LATER_HOURS after the miss.
+
+
+def watched(problems: list[tuple], history: list[StepAnswer], held: set[str] = frozenset()) -> bool:
+    """True if the next pick is still a follow-up on skill a."""
+    course = tiny_course(WATCH_COURSE, [*problems, OTHER_PROBLEM])
+    student = state({"a": 0.5, "other": 0.1})
+    pick = next_problems(course, student, history, NOW, count=1, held=held)[0]
+    return pick.is_follow_up and pick.target_skill == "a"
+
+
+ONLY_TWO = [("p1", 1, ["a"]), ("p2", 1, ["a"])]
+
+
+def test_with_one_other_problem_one_later_right_clears_the_miss() -> None:
+    history = [answer("p1", 1, False, hours_ago(40)), answer("p2", 1, True, hours_ago(20))]
+
+    assert not watched(ONLY_TWO, history)
+    # With a third problem on the skill, 2 others are still needed.
+    assert watched([*ONLY_TWO, ("p3", 1, ["a"])], history)
+
+
+def test_with_one_other_problem_a_right_minutes_later_does_not_clear_the_miss() -> None:
+    history = [answer("p1", 1, False, hours_ago(40)), answer("p2", 1, True, hours_ago(39))]
+
+    assert watched(ONLY_TWO, history)
+    # Right in the same other problem on a later day: now it was kept.
+    assert not watched(ONLY_TWO, [*history, answer("p2", 1, True, hours_ago(2))])
+
+
+def test_with_one_other_problem_the_problem_of_the_miss_still_does_not_count() -> None:
+    history = [answer("p1", 1, False, hours_ago(40)), answer("p1", 1, True, hours_ago(20))]
+
+    assert watched(ONLY_TWO, history)
+
+
+def test_with_no_other_problem_the_same_problem_clears_the_miss_on_a_later_day() -> None:
+    only_one = [("p1", 1, ["a"])]
+    miss = answer("p1", 1, False, hours_ago(40))
+
+    assert watched(only_one, [miss, answer("p1", 1, True, hours_ago(39))])
+    assert not watched(only_one, [miss, answer("p1", 1, True, hours_ago(20))])
+
+
+def test_a_reported_problem_is_not_waited_for() -> None:
+    # p3 was reported, so it is never picked: p2 is the only other problem left.
+    problems = [*ONLY_TWO, ("p3", 1, ["a"])]
+    history = [answer("p1", 1, False, hours_ago(40)), answer("p2", 1, True, hours_ago(20))]
+
+    assert watched(problems, history)
+    assert not watched(problems, history, held={"p3"})
+
+
+def test_a_follow_up_prefers_a_problem_that_can_still_clear_the_miss() -> None:
+    # All three seen days ago. p1 is the problem of the miss and p2 was already right
+    # since, so only p3 can clear it, although p3 is the harder one.
+    course = tiny_course(
+        WATCH_COURSE, [("p1", 1, ["a"]), ("p2", 1, ["a"]), ("p3", 3, ["a"]), OTHER_PROBLEM]
+    )
+    history = [
+        answer("p3", 1, True, hours_ago(100)),
+        answer("p1", 1, False, hours_ago(80)),
+        answer("p2", 1, True, hours_ago(50)),
+    ]
+
+    pick = next_problem(course, state({"a": 0.5, "other": 0.1}), history, NOW)
+
+    assert pick is not None
+    assert (pick.is_follow_up, pick.problem_id) == (True, "p3")
+
+
+@pytest.mark.parametrize("problems_a_day", [1, 6])
+def test_real_course_a_miss_on_any_skill_can_be_cleared(problems_a_day: int) -> None:
+    # A student who knows the course misses one step, then gets every step right. The
+    # follow-ups on that skill must end, whichever step it was (T15: with only 2 problems
+    # on a skill, or 1 problem a day, they came back forever).
+    course = load_course(COURSE)
+    general = {skill.id for skill in course.skills if skill.general}
+    problem_by_id = {problem.id: problem for problem in course.problems}
+    known = MasteryState(
+        nickname="sam", course_id=course.id, mastery={skill.id: KNOWN for skill in course.skills}
+    )
+    before = [
+        answer(problem.id, position, True, NOW - timedelta(days=60 - day))
+        for day, problem in enumerate(course.problems)
+        for position in range(1, len(problem.steps) + 1)
+    ]
+    forever = []
+    for problem in course.problems:
+        for skill in {step.skill for step in problem.steps} - general:
+            position = next(n for n, s in enumerate(problem.steps, 1) if s.skill == skill)
+            history = [*before, answer(problem.id, position, False, NOW)]
+            for number in range(8 * problems_a_day):
+                day, place = divmod(number, problems_a_day)
+                when = NOW + timedelta(hours=1 + 25 * day, minutes=15 * place)
+                pick = next_problem(course, known, history, when, focus={skill})
+                if pick is None:
+                    continue
+                history += [
+                    answer(pick.problem_id, n, True, when)
+                    for n in range(1, len(problem_by_id[pick.problem_id].steps) + 1)
+                ]
+            last = next_problem(course, known, history, NOW + timedelta(days=12), focus={skill})
+            if last is not None and last.is_follow_up:
+                forever.append((skill, problem.id))
+    assert forever == []
+
+
 # Solid and stretch problems (2026-11-26). A "stretch" problem has the most left to
 # learn, as long as the student should get at least SUCCESS_FLOOR of it right; a
 # "solid" one is predicted 70 to 85 percent right, closest to the middle. In a batch

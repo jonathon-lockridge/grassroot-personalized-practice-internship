@@ -62,7 +62,8 @@ def test_taking_turns_is_off_for_students():
 
 
 def test_with_it_off_a_lesson_gives_exactly_what_it_gave_before():
-    # Written down from a run before the switches were added, on the physics course.
+    # Written down from a run with every switch off, on the physics course: before the
+    # switches were added, and again on 2026-12-23, when T15 changed how a miss clears.
     course = load_course(DEFAULT_COURSE)
     seen = []
     for kind_number, make_student in enumerate(TRIAL_KINDS.values()):
@@ -72,7 +73,7 @@ def test_with_it_off_a_lesson_gives_exactly_what_it_gave_before():
         seen.append((run.batches, run.steps_to_all_known, run.quit_at_step))
     assert (
         hashlib.sha256(repr(seen).encode()).hexdigest()
-        == "fd1e5e1bbc45e87cb2209740aba1dfb92709bce8fc048039e6d6bc9aad892fe6"
+        == "41e0d433a3b931b4b33e92b0ef4b7e2ac4ed13eb4e6d6daebeef5535038fbe39"
     )
 
 
