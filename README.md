@@ -79,6 +79,8 @@ The result that counts uses learning-curve students. They improve a little with 
 
 On both test runs below, the engine got far more students to learn every skill than the teacher's order, and its students knew more at every checkpoint. (The numbers are from the course after my 3.2 Work tryout changes, 2026-11-29; with the longer problems the teacher's order now rarely finishes within 600 steps.) A test run's seed fixes the simulation's random draws, so the same seed always prints the same report. The engine's rules were tuned on seeds 1, 7 and 11; seed 3 was never used for tuning.
 
+These numbers are for batches of three problems. The page gives one problem at a time, and a missed step's follow-up always goes first. Simulated that way, students do clearly worse: they know 76% after 300 steps, against 88% in batches of three (more students and other seeds than the table below). Step T14 looks into why.
+
 | Test run (seed) | Order | Learned every skill (of 50) | Average known after 100 / 200 / 300 steps |
 |---|---|---|---|
 | 1 | Engine | 38 | 46% / 70% / 85% |
@@ -181,9 +183,20 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
   | AP Physics C (lessons 3.2 and 4.1) | 6 of 6 | $0.31 |
   | AP US History (lessons 3.3, 3.4, 3.7, 3.8–3.9, 3.10) | 9 of 33 | $2.31, plus $0.03 for the outline |
 
+  In agent test runs (T7k, 2026-12-22), AI agents write problems and AI students work through them. The same lessons ran before and after a round of fixes, 6 problems each. The cost is for writing them:
+
+  | Subject | Passed before | Passed after | Cost before | Cost after |
+  |---|---|---|---|---|
+  | AP Physics C | 4 of 6 | 5 of 6 | $0.47 | $0.35 |
+  | Algebra 1 | 5 of 6 | 6 of 6 | $0.24 | $0.23 |
+  | AP US History | 1 of 6 | 3 of 6 | $0.49 | $0.45 |
+
+  These are small numbers, and agents never get bored or give up, so they can't replace real students (T8).
+
   Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. That showed every lesson needs sources of its own, so the engine now finds them itself for any subject, from the free Wikisource library (T7h5). On a subject it had never seen (the Industrial Revolution in Britain), it found its own sources and 4 of 4 problems passed, for $0.35. Pictures work the same way (T7h6): for a lesson where a picture helps, the engine finds a real one on Wikimedia Commons with a free licence, the AI looks at it before it is kept, and the page shows it with its credit. First runs found pictures for 9 of 17 lessons on two new subjects (biology and the First World War), and the first problem built on a picture passed, on a 1912 political cartoon.
 - T11, abilities that carry across courses (now): every step names one, a student's abilities count answers from every course, and next the simulation tests whether a small head start from another course helps.
-- T10 is done: with realistic students, the engine gets at least as many students to learn every skill as the other orders for fast, slow, forgetful, guessing and impatient students, and keeps the most impatient ones from quitting. It knows less early on for fast learners and guessers, and T13 tests fixes for those.
+- T10 is done: with realistic students, the engine gets at least as many students to learn every skill as the other orders for fast, slow, forgetful, guessing and impatient students, and keeps the most impatient ones from quitting. It knows less early on for fast learners and guessers. T13 tested four fixes: one helped, by about one step, and is off for now.
+- T14, room for new skills and reviews when practice is one problem at a time, as it is on the page (now).
 - T8, real students: try it with friends and classmates under nicknames, with the same five-question check before and after.
 
 ## Design decisions
