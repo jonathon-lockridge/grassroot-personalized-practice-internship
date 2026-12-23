@@ -238,16 +238,23 @@ def _ordered_skills(course: Course, allowed: set[str]) -> list[str]:
 
 def _lesson_text(course: Course, lesson: Lesson) -> str:
     """The course, the lesson, what it teaches, and the skills a problem may use."""
-    taught = taught_skills(course, lesson)
-    general = general_skills(course)
     lines = [
         f"Course: {course.title}",
         f"Lesson: {lesson.title}",
         "What the lesson teaches:",
         *(f"- {note}" for note in lesson.notes),
         "",
-        "Skills (id: name):",
+        _skills_text(course, lesson),
     ]
+    return "\n".join(lines)
+
+
+def _skills_text(course: Course, lesson: Lesson) -> str:
+    """The skills a problem may use, by id and name, and where each is taught. The
+    writer and the reviewer read the same list."""
+    taught = taught_skills(course, lesson)
+    general = general_skills(course)
+    lines = ["Skills (id: name):"]
     for skill in course.skills:
         if skill.id not in taught:
             continue
@@ -940,6 +947,7 @@ def check_problem(
         source=source,
         picture=picture,
         image=image,
+        skills=_skills_text(course, lesson),
     )
 
 

@@ -20,6 +20,7 @@ from ai_fakes import (
     work_lesson,
 )
 
+from practice_engine.abilities import shared_abilities
 from practice_engine.agent_report import cause_of
 from practice_engine.ai import FakeAI
 from practice_engine.generation_checks import (
@@ -561,6 +562,43 @@ def test_the_reviewer_sees_each_step_ability_and_judges_its_fit() -> None:
     assert '"ability": "work_it_out"' in ai.calls[0][1]
     assert "ability" in RUBRIC["skill_fit"] and RUBRIC["skill_fit"].endswith("?")
     assert "ability" in REVIEW_SYSTEM
+
+
+# The reviewer saw only the ids of a step's skill and ability (agent test runs,
+# 2026-12-22): it asked for tags that are on no list, and said a skill did not cover
+# what its own name says it covers.
+
+
+def test_the_reviewer_sees_what_every_ability_and_skill_means() -> None:
+    ai = review()
+
+    review_faults(
+        ai,
+        real_problem("push_cart"),
+        work_lesson(),
+        [],
+        skills="Skills (id: name):\n- power: Power, P = Fv (this lesson)",
+    )
+
+    user = ai.calls[0][1]
+    tags = user.split("Rubric:")[0]
+    assert "- power: Power, P = Fv (this lesson)" in tags
+    for ability in shared_abilities():
+        assert f"- {ability.id}: {ability.name}. {ability.means}" in tags
+
+
+def test_the_reviewer_judges_a_tag_by_its_name_and_asks_only_for_tags_on_the_lists() -> None:
+    told = " ".join(REVIEW_SYSTEM.split())
+    assert "not by the words of its id" in told
+    assert "give its id in the note" in told
+    assert "When none fits" in told and "only use tags on the lists" in told
+
+
+def test_the_reviewer_names_every_step_that_needs_a_change_at_once() -> None:
+    # Three times a review failed the tags of a step that an earlier review had passed
+    # word for word, which cost the writer a rewrite each time (once its last).
+    told = " ".join(REVIEW_SYSTEM.split())
+    assert "Check every step on every question" in told and "name every step" in told
 
 
 # Hints that point at the right option by its words (agent test run, 2026-12-22).

@@ -670,6 +670,17 @@ def test_make_problem_sends_a_missing_ability_back_as_a_note() -> None:
     assert "step 2: it names no ability" in second_write
 
 
+def test_the_reviewer_is_shown_the_same_skills_as_the_writer() -> None:
+    ai = scripted([cart_reply()], [good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    seen = {role: user for role, user in ai.calls}
+    listed = [line for line in seen["write"].splitlines() if line.startswith("- work_")]
+    assert len(listed) > 1 and any("(this lesson)" in line for line in listed)
+    assert all(line in seen["review"] for line in listed)
+
+
 def test_a_rewrite_is_told_to_change_the_question_not_only_its_words() -> None:
     # A history problem kept the same text for 3 tries, so its step 1 kept restating it
     # (agent test run, 2026-12-22).
