@@ -735,6 +735,23 @@ def test_a_note_about_a_tag_alone_changes_the_tag_alone() -> None:
     assert told in second and told not in first
 
 
+def test_a_step_on_a_source_asks_more_than_to_find_its_words() -> None:
+    # In 5 of 6 history problems of one run a step's right option said a sentence of the
+    # source again (2026-12-22). Pictures had a last check of their own; sources had none.
+    last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
+    assert "Is it built on a source?" in last_check
+    assert "says the same in other words" in last_check
+    rule = " ".join(prompts.HOUSE_RULES.split("\n10. ")[1].split("\n11. ")[0].split())
+    assert "not in an order the problem's text or the source already tells" in rule
+
+
+def test_each_half_of_a_two_part_option_is_a_real_mistake() -> None:
+    # Pairing the parts all four ways lets one plainly false half rule out two options.
+    rule = " ".join(prompts.HOUSE_RULES.split("\n7. ")[1].split("\n8. ")[0].split())
+    assert "each wrong part is a mistake a student could really make" in rule
+    assert "rules out two options at once" in rule
+
+
 def test_the_options_alone_may_not_show_which_is_right() -> None:
     rules = " ".join(prompts.HOUSE_RULES.split())
     rule = rules.split("7. ")[1].split("8. A number")[0]

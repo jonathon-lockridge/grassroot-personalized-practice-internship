@@ -292,8 +292,10 @@ House rules for every problem:
    option or in none, and no cue words (always, never, only, alone, regardless, exactly)
    in the wrong options alone. When options join two parts (a rule and a prediction, a
    change and its cause), pair a right and a wrong version of each part in all four
-   ways, so the student needs both parts; a part that is the same in every option tests
-   nothing. No two steps have the same right option.
+   ways, so the student needs both parts; each wrong part is a mistake a student could
+   really make, since one that the text plainly shows to be false rules out two options
+   at once; a part that is the same in every option tests nothing. No two steps have the
+   same right option.
 8. A number step's question says the unit to answer in, if there is one. A problem
    with number steps is a template, so a student who meets it again gets new numbers.
 9. Use only skills already taught. Practice this lesson's skills most.
@@ -305,7 +307,8 @@ House rules for every problem:
    wrong options are readings a student could really make. Quote the source only word
    for word, in double quotation marks. Each explanation quotes, word for word, the
    words the answer rests on. An order step orders causes and effects or stages of a
-   change, not dates to remember.
+   change, not dates to remember, and not in an order the problem's text or the source
+   already tells.
 11. A problem built around a picture (a map, diagram, chart, painting, cartoon or
    photo): the page shows it above the problem. Most steps can be answered only by
    looking at it (its labels, numbers, places, shapes or message), so a solver who never
@@ -406,6 +409,10 @@ and fix what fails (most of the problems sent back in real runs failed one of th
   topic or by matching words? Then make the wrong ones closer: real mistakes.
 - Read the hint beside the options. Does it say the answer's idea, or point at one
   option by a word? Point the way instead.
+- Is it built on a source? Put each step's right answer beside the words of the source
+  it rests on. If the answer says the same in other words, the step only asks to find
+  it: ask what follows from those words instead, such as what they would mean in a new
+  case, what they reject, or why the author put it that way.
 - Is it built on a picture? Cover the picture and answer each step from the caption and
   what you know. Change every step that asks about the picture and that you can answer
   that way. Most steps must need the picture.
