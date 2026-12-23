@@ -1,12 +1,11 @@
-"""Checks for the trial rules on which problem comes next, one at a time (step T14):
-selection.next_problem with one of the T14 switches in engine_ideas.py on."""
+"""Checks for taking turns, the trial rule on which problem comes next when practicing one
+problem at a time (step T14): selection.next_problem with take_turns on."""
 
 import hashlib
 import random
 from datetime import datetime, timedelta
 
 import numpy as np
-import pytest
 from test_selection import KNOWN, NOW, answer, state, streak, tiny_course
 
 from practice_engine.api import DEFAULT_COURSE
@@ -14,15 +13,11 @@ from practice_engine.engine_ideas import LIVE_IDEAS, EngineIdeas
 from practice_engine.idea_trials import TRIAL_KINDS, lesson_policy
 from practice_engine.mastery import new_mastery_state, update_mastery
 from practice_engine.models import Course, load_course
-from practice_engine.selection import Pick, next_problem, next_problems
+from practice_engine.selection import Pick, _problems_done, next_problem, next_problems
 from practice_engine.simulate import _seeds, run_student
 
 OFF = EngineIdeas()
-CAP = EngineIdeas(two_follow_ups_in_three=True)
-SPREAD = EngineIdeas(no_missed_skill_twice=True)
-WEAKEST = EngineIdeas(weakest_and_reviews=True)
 TURNS = EngineIdeas(take_turns=True)
-RULES = [CAP, SPREAD, WEAKEST, TURNS]
 
 LESSON = {"c", "d"}
 TAUGHT = {"a", "b", "c", "d"}
@@ -62,11 +57,11 @@ LOW = {"a": 0.3, "b": 0.2, "c": 0.4, "d": 0.5, "u": 0.1}
 # Off: nothing changes
 
 
-def test_the_rules_are_off_for_students():
-    assert LIVE_IDEAS == OFF
+def test_taking_turns_is_off_for_students():
+    assert not LIVE_IDEAS.take_turns
 
 
-def test_with_every_rule_off_a_lesson_gives_exactly_what_it_gave_before():
+def test_with_it_off_a_lesson_gives_exactly_what_it_gave_before():
     # Written down from a run before the switches were added, on the physics course.
     course = load_course(DEFAULT_COURSE)
     seen = []
@@ -81,140 +76,174 @@ def test_with_every_rule_off_a_lesson_gives_exactly_what_it_gave_before():
     )
 
 
-@pytest.mark.parametrize("ideas", RULES)
-def test_batches_of_three_stay_as_they_are(ideas):
+def test_batches_of_three_stay_as_they_are():
     history = [answer("pa1", 1, False, minutes_ago(9)), answer("pb1", 1, False, minutes_ago(5))]
-    batches = [
-        next_problems(small_course(), state(LOW), history, NOW, ideas=on) for on in (OFF, ideas)
-    ]
-    assert batches[0] == batches[1]
+    off, on = (
+        next_problems(small_course(), state(LOW), history, NOW, ideas=ideas)
+        for ideas in (OFF, TURNS)
+    )
+    assert off == on
 
 
-# Each rule
+# The turns
+
+BOTH_MISSED = [("pa1", False), ("pb1", False), ("pa2", False), ("pb2", False), ("pa3", False)]
 
 
-def test_after_two_problems_the_third_is_for_the_lesson():
+def test_missed_skills_and_the_lesson_take_turns():
     # a and b were missed, so a follow-up is waiting each time.
-    one, two = [("pa1", False)], [("pa1", False), ("pb1", False)]
-    three = [*two, ("pc1", True)]
-    assert pick_after(one, LOW, CAP).is_follow_up
-    third = pick_after(two, LOW, CAP)
-    assert not third.is_follow_up and third.target_skill in LESSON
-    assert pick_after(two, LOW, OFF).is_follow_up
-    assert pick_after(three, LOW, CAP).is_follow_up
-
-
-def test_the_skill_just_missed_waits_for_one_problem_if_another_missed_skill_is_waiting():
-    done = [("pa1", False), ("pb1", False)]
-    assert pick_after(done, LOW, OFF).target_skill == "b"  # the newest miss
-    assert pick_after(done, LOW, SPREAD).target_skill == "a"
-    # With no other missed skill it comes right back.
-    assert pick_after([("pb1", False)], LOW, SPREAD).target_skill == "b"
+    turns = [pick_after(BOTH_MISSED[:done], LOW, TURNS) for done in (1, 2, 3, 4, 5)]
+    assert [pick.is_follow_up for pick in turns] == [False, True, False, True, False]
+    assert all(pick.target_skill in LESSON for pick in turns if not pick.is_follow_up)
+    today = [pick_after(BOTH_MISSED[:done], LOW, OFF) for done in (1, 2, 3, 4, 5)]
+    assert all(pick.is_follow_up for pick in today)
 
 
 def test_the_weakest_missed_skill_comes_back_first():
     done = [("pb1", False), ("pa1", False)]
-    assert pick_after(done, LOW, OFF).target_skill == "a"
-    found = pick_after(done, LOW, WEAKEST)
+    assert pick_after(done, LOW, OFF).target_skill == "a"  # the newest miss
+    found = pick_after(done, LOW, TURNS)
     assert (found.target_skill, found.rule) == ("b", "follow_up")
     assert "you missed step 1 of Problem pb1" in found.reason
 
 
-@pytest.mark.parametrize("ideas", [WEAKEST, TURNS])
-def test_every_fourth_problem_is_a_review_from_an_earlier_lesson(ideas):
+def test_every_fourth_problem_is_a_review_from_another_lesson():
     before = streak("pa1", NOW - timedelta(days=7))  # one problem, and a is mastered
     known = {**LOW, "a": KNOWN}
     done = [("pb1", False), ("pc1", False)]
-    fourth = pick_after(done, known, ideas, before)
+    fourth = pick_after(done, known, TURNS, before)
     assert (fourth.target_skill, fourth.rule) == ("a", "review")
     assert "you mastered Skill a 7 days ago" in fourth.reason
     assert pick_after(done, known, OFF, before).is_follow_up
     # One problem earlier or later it is not the turn of a review.
-    assert pick_after(done[:1], known, ideas, before).rule != "review"
-    assert pick_after([*done, ("pa2", True)], known, ideas, before).rule != "review"
+    assert pick_after(done[:1], known, TURNS, before).rule != "review"
+    assert pick_after([*done, ("pa2", True)], known, TURNS, before).rule != "review"
 
 
-@pytest.mark.parametrize("ideas", [WEAKEST, TURNS])
-def test_a_missed_skill_is_a_follow_up_not_a_review(ideas):
-    # b is partway and from an earlier lesson, but it waits for a follow-up already.
+def test_a_missed_skill_waits_for_a_follow_up_and_is_no_review():
+    # b is partway and from another lesson, but it waits for a follow-up already.
     done = [("pa1", True), ("pa2", True), ("pb1", False)]
-    found = pick_after(done, {**LOW, "a": 0.9}, ideas)
-    assert (found.target_skill, found.rule) != ("b", "partway")
+    found = pick_after(done, {**LOW, "a": 0.9}, TURNS)
+    assert (found.target_skill, found.rule) == ("a", "partway")
 
 
-def test_taking_turns_every_other_problem_is_not_a_follow_up():
-    done = [("pa1", False), ("pb1", False), ("pa2", False), ("pb2", False), ("pa3", False)]
-    turns = [pick_after(done[:n], LOW, TURNS) for n in (1, 2, 3, 4, 5)]
-    assert [pick.is_follow_up for pick in turns] == [False, True, False, True, False]
-    assert turns[0].target_skill in LESSON
+def test_with_nothing_missed_the_lesson_goes_on_as_before():
+    done = [("pc1", True), ("pc2", True)]
+    assert pick_after(done, LOW, TURNS) == pick_after(done, LOW, OFF)
 
 
-# Promises every rule keeps
+def test_a_turn_for_the_lesson_with_nothing_fresh_left_goes_to_a_missed_skill():
+    # Lesson {d} has one problem, done minutes ago, so the lesson has nothing to give.
+    course = tiny_course(
+        {"a": [], "d": []}, [("pa1", 1, ["a"]), ("pa2", 1, ["a"]), ("pd1", 1, ["d"])]
+    )
+    history = [
+        answer("pa1", 1, False, NOW - timedelta(days=2)),
+        answer("pd1", 1, True, minutes_ago(9)),
+        answer("pa1", 1, False, minutes_ago(5)),
+    ]
+    pick = next_problem(course, state(LOW), history, NOW, {"d"}, {"a", "d"}, ideas=TURNS)
+    assert pick is not None and pick.is_follow_up and pick.problem_id == "pa2"
 
 
-@pytest.mark.parametrize("ideas", RULES)
-def test_a_skill_not_taught_yet_is_never_the_aim(ideas):
-    # u came up inside an earlier problem and was missed, but no lesson has taught it.
-    for done in ([("pu1", False)], [("pa1", True), ("pa2", True), ("pu1", False)]):
-        assert pick_after(done, LOW, OFF).target_skill == "u"
-        assert pick_after(done, LOW, ideas).target_skill in TAUGHT
+# Promises it keeps
 
 
-@pytest.mark.parametrize("ideas", RULES)
-def test_a_second_try_does_not_count_as_another_problem(ideas):
+def test_a_missed_skill_the_student_never_met_waits_until_it_is_taught():
+    # "Which idea?" (g) is a general skill: missing it is followed
+    # up on another skill, which today can be a brand-new one no lesson has taught.
+    course = tiny_course(
+        {"g": [], "c": [], "u": []},
+        [("pc1", 1, ["g", "c"]), ("pc2", 1, ["g", "c"]), ("pu1", 1, ["g", "u"])],
+        general={"g"},
+    )
+    history = [
+        *[answer("pc1", 2, True, NOW - timedelta(days=3, minutes=-n)) for n in range(4)],
+        answer("pc2", 1, False, NOW - timedelta(days=2)),
+    ]
+    asked = (course, state({"g": 0.3, "c": KNOWN, "u": 0.1}), history, NOW, {"c"}, {"c", "g"})
+    assert next_problem(*asked, ideas=OFF).target_skill == "u"
+    assert next_problem(*asked, ideas=TURNS).target_skill == "c"
+
+
+def test_a_missed_skill_still_steps_down_to_one_taught_in_a_later_lesson():
+    # Lesson {c} comes first, but c builds on e, as center of mass builds on momentum.
+    course = tiny_course(
+        {"e": [], "c": ["e"]}, [("pc1", 1, ["c"]), ("pc2", 1, ["c"]), ("pe1", 1, ["e"])]
+    )
+    history = [answer("pc1", 1, False, minutes_ago(9)), answer("pc2", 1, False, minutes_ago(5))]
+    asked = (course, state({"c": 0.3, "e": 0.1}), history, NOW, {"c"}, {"c"})
+    pick = next_problem(*asked, ideas=TURNS)
+    assert pick is not None and pick.target_skill == "e"
+    assert "which builds on Skill e" in pick.reason
+
+
+def test_a_second_try_does_not_count_as_another_problem():
     first = [answer("pa1", 1, False, minutes_ago(9)), answer("pb1", 1, False, minutes_ago(5))]
     again = [
-        first[0],
+        *first,
         answer("pa1", 1, True, minutes_ago(8), attempt=2),
-        first[1],
         answer("pb1", 1, True, minutes_ago(4), attempt=2),
     ]
     random.Random(1).shuffle(again)  # the order they are read in does not matter
-    picks = [
-        next_problem(small_course(), state(LOW), history, NOW, LESSON, TAUGHT, ideas=ideas)
+    once, twice = (
+        next_problem(small_course(), state(LOW), history, NOW, LESSON, TAUGHT, ideas=TURNS)
         for history in (first, again)
-    ]
-    assert picks[0] == picks[1]
+    )
+    assert once == twice
 
 
-@pytest.mark.parametrize("ideas", RULES)
-def test_over_many_days_the_promises_hold(ideas):
+def test_the_same_problem_with_new_numbers_counts_as_another_problem():
+    one = answer("pa1", 1, True, minutes_ago(9)).model_copy(update={"variant": 1})
+    same = answer("pa1", 2, True, minutes_ago(8)).model_copy(update={"variant": 1})
+    new = answer("pa1", 1, True, minutes_ago(7)).model_copy(update={"variant": 2})
+    assert _problems_done([]) == 0
+    assert _problems_done([one, same]) == 1
+    assert _problems_done([one, same, new]) == 2
+
+
+def test_over_many_days_the_promises_hold():
     """Practice on the physics course with answers right 6 times in 10."""
     course = load_course(DEFAULT_COURSE)
     lessons = [lesson for unit in course.units for lesson in unit.lessons]
-    of_skill = {problem.id: {step.skill for step in problem.steps} for problem in course.problems}
-    prng = random.Random(3)
+    skills_of = {problem.id: {step.skill for step in problem.steps} for problem in course.problems}
+    basics = {skill.id: skill.prerequisites for skill in course.skills}
+    draw = random.Random(3)
     student, history, follow_ups = new_mastery_state(course, "sam"), [], []
     now = NOW
     for number in range(150):
         place = min(number // 14, len(lessons) - 1)
         focus = set(lessons[place].skills)
-        taught = {skill for lesson in lessons[: place + 1] for skill in lesson.skills}
+        met = {skill for lesson in lessons[: place + 1] for skill in lesson.skills}
+        asked_with = (focus, set(met))
+        for _ in basics:  # every skill they build on, however far down
+            met |= {below for skill in met for below in basics[skill]}
+        met |= {skill for id in {a.problem_id for a in history} for skill in skills_of[id]}
         if number % 6 == 0:
             now = NOW + timedelta(days=number // 6)
-        asked = (course, student, history, now, focus, taught)
-        pick = next_problem(*asked, ideas=ideas)
-        assert pick == next_problem(*asked, ideas=ideas)  # no luck in it
+        asked = (course, student, history, now, *asked_with)
+        pick = next_problem(*asked, ideas=TURNS)
+        assert pick == next_problem(*asked, ideas=TURNS)  # no luck in it
         today = {a.problem_id for a in history if a.answered_at > now - timedelta(hours=24)}
+        lesson_fresh = any(id not in today for id, skills in skills_of.items() if skills & focus)
         if pick is None:
-            # Done for today: no problem on the lesson is fresh.
-            assert all(id in today for id, skills in of_skill.items() if skills & focus)
-            follow_ups.append(False)
+            assert not lesson_fresh  # done for today
             continue
-        assert pick.target_skill in taught
-        assert pick.target_skill in of_skill[pick.problem_id]
-        follow_ups.append(pick.is_follow_up)
-        if pick.is_follow_up:
-            missed = pick.missed_step
+        assert pick.target_skill in met & skills_of[pick.problem_id]
+        # Never 3 follow-ups in a row while the lesson had a fresh problem all along.
+        follow_ups.append(pick.is_follow_up and lesson_fresh)
+        assert len(follow_ups) < 3 or not all(follow_ups[-3:])
+        if pick.is_follow_up:  # the step it names was truly missed
+            step = pick.missed_step
             assert any(
                 (a.problem_id, a.step_position, a.correct)
-                == (missed.problem_id, missed.step_position, False)
+                == (step.problem_id, step.step_position, False)
                 for a in history
             )
         problem = next(p for p in course.problems if p.id == pick.problem_id)
         for position in range(1, len(problem.steps) + 1):
             now += timedelta(minutes=2)
-            given = answer(pick.problem_id, position, prng.random() < 0.6, now)
+            given = answer(pick.problem_id, position, draw.random() < 0.6, now)
             history = [*history, given]
             student = update_mastery(student, given, course)
-    assert any(follow_ups)
+    assert len(follow_ups) > 100 and any(follow_ups)

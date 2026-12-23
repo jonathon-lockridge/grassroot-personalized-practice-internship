@@ -113,9 +113,6 @@ from practice_engine.simulate import (
 USUAL = "usual"
 OWN_KIND = {
     "notice_fast_learner": "fast-learning",
-    "two_follow_ups_in_three": USUAL,
-    "no_missed_skill_twice": USUAL,
-    "weakest_and_reviews": USUAL,
     "take_turns": USUAL,
 }
 IDEAS = tuple(idea.name for idea in fields(EngineIdeas))
@@ -126,11 +123,8 @@ BATCHES, LESSONS = "batches", "lessons"
 # there: a fast learner should know more early on.
 NAMED = {
     "notice_fast_learner": {BATCHES: "steps", LESSONS: "known_100"},
-    # Step T14: these change only next_problem, so only a trial with --lessons says
-    # anything about them; in batches nothing changes.
-    "two_follow_ups_in_three": {BATCHES: "known_300", LESSONS: "known_300"},
-    "no_missed_skill_twice": {BATCHES: "known_300", LESSONS: "known_300"},
-    "weakest_and_reviews": {BATCHES: "known_300", LESSONS: "known_300"},
+    # Step T14: it changes only next_problem, so only a trial with --lessons says anything
+    # about it; in batches nothing changes.
     "take_turns": {BATCHES: "known_300", LESSONS: "known_300"},
 }
 # The model whose students need the basics first, as real students do.

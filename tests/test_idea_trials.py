@@ -59,9 +59,6 @@ OFF, ON = EngineIdeas(), EngineIdeas(notice_fast_learner=True)
 def test_every_switch_is_off_unless_asked_for_and_cannot_be_changed_in_place():
     assert [field.name for field in fields(EngineIdeas)] == [
         "notice_fast_learner",
-        "two_follow_ups_in_three",
-        "no_missed_skill_twice",
-        "weakest_and_reviews",
         "take_turns",
     ]
     assert not any(getattr(OFF, field.name) for field in fields(EngineIdeas))

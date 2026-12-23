@@ -20,28 +20,38 @@ Where each idea's code is:
   lesson, as on the page, where only about 3 in 100 fast learners get different problems.
   Turning it on changes PRD decision 4, so that waits for me (2026-12-22).
 
-Being tried for step T14 (2026-12-22): which problem comes next, one at a time. On the
-page a follow-up always goes first, newest miss first, and a miss takes days to clear, so
-in the simulation about 98 of 100 problems are follow-ups, reviews almost never come, and
-students know less after 300 steps than with batches of 3 (0.75 against 0.87). Four
-rules, written down here before any of them was run, each with the one line a student
-could be told:
+- take_turns: selection.py, next_problem (step T14). In every 4 problems: a missed skill,
+  the lesson, a missed skill, a review; the weakest missed skill first. For a student:
+  "You take turns: something you missed, your lesson, something you missed, a review."
+  It passed the rule lesson by lesson on seeds 1, 7 and 11, but the new students (201 to
+  206) have not been run. It is off because it changes PRD decisions 11 and 13, so it
+  waits for me (2026-12-22).
 
-1. two_follow_ups_in_three: "After two problems on what you missed, the next one is for
-   your lesson."
-2. no_missed_skill_twice: "If you missed several skills, you never get the same one twice
-   in a row."
-3. weakest_and_reviews: "What you missed comes back, your shakiest skill first, and every
-   fourth problem is a review."
-4. take_turns: "You take turns: something you missed, your lesson, something you missed, a
-   review."
+Tried for T14 and taken out on 2026-12-22. The problem: one at a time, a follow-up always
+goes first, newest miss first, so 99 of 100 problems are follow-ups and usual
+learning-curve students know 0.757 after 300 steps (0.877 with batches of 3). All of this is
+lesson by lesson, seeds 1, 7 and 11, usual learning-curve students, and the measure that
+decides, Known @300, was named before the first run:
 
-All four also leave out a skill that no lesson has taught yet, which today can come back
-as a follow-up. The problems are counted from the saved answers, so nothing else is
-stored. How the pick is made, also written down first: usual learning-curve students,
-lesson by lesson, Known @300, on seeds 1, 7 and 11. The highest wins, if no learning-curve
-kind has a main measure worse with its whole interval past the tolerance
-(idea_trials.py). Within 0.01 is a tie, and then the one with more students finished wins.
+- take_turns (kept): 0.850, and 49 in 100 finish within 600 steps instead of 0.3. Both
+  halves matter: the same turns with the newest miss first reach only 0.753.
+- At most 2 follow-ups in every 3 problems, newest miss first: passes too, 0.819, 56 in 100
+  finish. Simpler, and the next best.
+- Never the same missed skill twice in a row while another is waiting: 0.813, but fast
+  learners know less after 100 steps, and students still almost never finish (0.6 in 100).
+- Weakest missed skill first and every 4th problem a review: the most known, 0.879, but
+  nobody finishes: the last lesson is never reached. Experienced students finish 15 in 100
+  less often. An earlier check found 97 in 100 finishing with this rule. That needed a
+  missed "choose the principle" step to jump the queue and start a brand-new skill that
+  no lesson had taught.
+- Which skills a follow-up may aim at matters more than any of the four. Today 53 in 100
+  problems aim at a skill the open lesson and those before it have not taught (the
+  student met it inside a problem and missed it); with take_turns it is 39. Allowing only
+  taught skills made every rule fail (take_turns 0.685). Allowing also what they build on
+  (lesson 2.1 needs momentum, taught in 4.1) gave take_turns 0.783, but 0.014 less known
+  after 100 steps, just past the tolerance. So a skill already answered may come back too.
+  The simulated students learn a skill no lesson has taught as easily as any other, so
+  they cannot say whether that is good for real ones.
 
 Tried and taken out on 2026-12-22, on seeds 1, 7 and 11, so nobody repeats them without
 a new reason:
@@ -80,14 +90,8 @@ class EngineIdeas:
     # build on them a little sooner.
     notice_fast_learner: bool = False
 
-    # Step T14, one at a time (selection.next_problem only). Try one of these alone.
-    # At most 2 of every 3 problems are follow-ups; the third is for the lesson.
-    two_follow_ups_in_three: bool = False
-    # A missed skill that was in the problem just done waits while another one is waiting.
-    no_missed_skill_twice: bool = False
-    # The weakest missed skill first, and every 4th problem a review from another lesson.
-    weakest_and_reviews: bool = False
-    # Turns, 4 problems round: missed skill, lesson, missed skill, review. Weakest first.
+    # One problem at a time (step T14): take turns between missed skills, the lesson and
+    # reviews, instead of always giving a follow-up first. Changes only next_problem.
     take_turns: bool = False
 
 

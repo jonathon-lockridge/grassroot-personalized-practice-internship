@@ -153,6 +153,13 @@ back as a new version, never the exact same problem). When nothing fresh is left
 the lesson, it is done for today, instead of drifting into other lessons. next_problems with `focus`
 puts the lesson's skills first within each rule, for a batch.
 
+Taking turns (step T14, take_turns in engine_ideas.py, off for now): next_problem takes
+turns instead of always giving a follow-up first. In every 4 problems: a missed skill, the
+lesson, a missed skill, a review from another lesson, with the weakest missed skill first
+instead of the newest miss. So at most 2 of any 3 problems are follow-ups while the lesson
+has a fresh problem. Whose turn it is comes from counting the problems in the saved
+answers (_problems_done). Batches do not change.
+
 When no problem fits a skill, the rules are loosened for that skill in this order:
 any predicted success (first below the 70 to 85 percent target, then below
 SUCCESS_FLOOR), then problems seen before, then problems seen in the last 24 hours
@@ -556,28 +563,18 @@ def next_problem(
                 return _make_pick(target, problem, challenge, selector.success(problem))
         return None
 
-    trying = (
-        ideas.two_follow_ups_in_three
-        or ideas.no_missed_skill_twice
-        or ideas.weakest_and_reviews
-        or ideas.take_turns
-    )
-
     def allowed(targets: list[_Target]) -> list[_Target]:
-        """With a T14 rule on, only skills taught so far."""
-        if not trying or selector.taught is None:
+        """While taking turns, only skills the student has met: taught so far, needed by
+        one taught so far, or already answered in an earlier problem."""
+        if not ideas.take_turns or selector.taught is None:
             return targets
-        return [target for target in targets if target.skill in selector.taught]
+        needed = selector.with_basics(selector.taught)
+        return [t for t in targets if t.skill in needed or selector.tries_of[t.skill]]
 
     def follow_up() -> Pick | None:
         """A follow-up, from any lesson."""
         targets = allowed(selector.follow_ups())
-        if ideas.weakest_and_reviews or ideas.take_turns:
-            targets = selector.weakest_first(targets)
-        if ideas.no_missed_skill_twice:
-            just_done = {step.skill for step in selector.last_problem.steps}
-            targets = sorted(targets, key=lambda target: target.skill in just_done)
-        return first_fresh(targets)
+        return first_fresh(selector.weakest_first(targets) if ideas.take_turns else targets)
 
     def outside(leave_out: Set[str] = frozenset()) -> Pick | None:
         """A review or partway skill from outside the lesson, never a new one: the
@@ -605,15 +602,14 @@ def next_problem(
     # A missed step comes first, then the lesson. Nothing fresh on the lesson: done for
     # today, rather than drifting into other lessons.
     order = [follow_up, after_lesson_run, on_the_lesson]
-    done = _problems_done(history)
-    if ideas.two_follow_ups_in_three and done % 3 == 2:
-        order = [after_lesson_run, on_the_lesson, follow_up]
-    if ideas.weakest_and_reviews and done % 4 == 3:
-        order = [review, *order]
-    if ideas.take_turns and done % 2 == 1:
-        order = [on_the_lesson, follow_up]
-        if done % 4 == 3:
-            order = [review, *order]
+    if ideas.take_turns:
+        # Problem 1 is for a missed skill, 2 for the lesson, 3 for a missed skill, 4 a review,
+        # and round again. A turn with nothing to give goes to the next in its list.
+        turn = _problems_done(history) % 4
+        if turn == 1:
+            order = [on_the_lesson, follow_up]
+        elif turn == 3:
+            order = [review, on_the_lesson, follow_up]
     for find in order:
         pick = find()
         if pick is not None:
@@ -897,6 +893,18 @@ class _Selector:
             if target is not None and target.skill not in taken:
                 targets.append(target)
         return targets
+
+    def with_basics(self, skill_ids: Set[str]) -> set[str]:
+        """These skills and every skill they build on, directly or through others. A
+        course may teach a skill before one it builds on (T14)."""
+        found: set[str] = set()
+        waiting = list(skill_ids)
+        while waiting:
+            skill_id = waiting.pop()
+            if skill_id not in found:
+                found.add(skill_id)
+                waiting.extend(self.prerequisites_of.get(skill_id, []))
+        return found
 
     def weakest_first(self, targets: list[_Target]) -> list[_Target]:
         """These follow-ups, the skill with the lowest number first (T14). One for a
