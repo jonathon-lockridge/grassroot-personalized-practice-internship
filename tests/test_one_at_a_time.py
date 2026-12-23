@@ -120,6 +120,29 @@ def test_every_fourth_problem_is_a_review_from_another_lesson():
     assert pick_after([*done, ("pa2", True)], known, TURNS, before).rule != "review"
 
 
+def test_a_review_is_never_on_a_skill_no_lesson_has_taught_yet():
+    # The student got u right four times inside earlier problems, but no lesson has
+    # taught it. Its turn goes to a taught skill, or to the lesson if there is none.
+    for number, rule in ((KNOWN, "review"), (0.9, "partway")):
+        done = [("pb1", False), ("pc1", False)]
+        before = streak("pu1", NOW - timedelta(days=7))
+        known = {**LOW, "u": number}
+        everything = pick_after(done, known, TURNS, before, taught=TAUGHT | {"u"})
+        assert (everything.target_skill, everything.rule) == ("u", rule)
+        assert pick_after(done, known, TURNS, before).target_skill in LESSON
+        before = [*before, answer("pa1", 1, True, NOW - timedelta(days=2))]
+        done = done[1:]  # one problem fewer, since pa1 is one more
+        assert pick_after(done, known, TURNS, before).target_skill == "a"
+
+
+def test_after_a_run_on_the_lesson_the_change_is_not_to_an_untaught_skill_either():
+    before = streak("pu1", NOW - timedelta(days=7))
+    done = [("pc1", True), ("pd1", True), ("pc2", True)]  # 4 problems with pu1
+    known = {**LOW, "u": 0.9}
+    assert pick_after(done, known, OFF, before).target_skill == "u"  # as today
+    assert pick_after(done, known, TURNS, before).target_skill in LESSON
+
+
 def test_a_missed_skill_waits_for_a_follow_up_and_is_no_review():
     # b is partway and from another lesson, but it waits for a follow-up already.
     done = [("pa1", True), ("pa2", True), ("pb1", False)]
@@ -146,7 +169,49 @@ def test_a_turn_for_the_lesson_with_nothing_fresh_left_goes_to_a_missed_skill():
     assert pick is not None and pick.is_follow_up and pick.problem_id == "pa2"
 
 
+def test_on_the_lessons_own_turn_a_missed_skill_steps_in_when_nothing_is_fresh():
+    # Lesson {d} has one problem, just done, and a was missed in it. After 1 and 5 problems it
+    # is the lesson's turn; without the follow-up the page would say "done for today".
+    course = tiny_course(
+        {"a": [], "d": []},
+        [*((f"pa{n}", 1, ["a"]) for n in range(1, 7)), ("pd1", 1, ["a", "d"])],
+    )
+    last = [answer("pd1", 1, False, minutes_ago(2)), answer("pd1", 2, True, minutes_ago(1))]
+    four = [answer(f"pa{n}", 1, True, minutes_ago(9 - n)) for n in range(1, 5)]
+    for history in (last, [*four, *last]):
+        pick = next_problem(course, state(LOW), history, NOW, {"d"}, {"a", "d"}, ideas=TURNS)
+        assert pick is not None and pick.is_follow_up and pick.target_skill == "a"
+
+
+def test_a_missed_general_skill_waits_until_after_every_other_missed_skill():
+    # g ("which idea?") is in every problem. Its follow-up would land on c, the weakest skill,
+    # but a was missed itself, so a comes first.
+    course = tiny_course(
+        {"g": [], "a": [], "c": []},
+        [(f"p{skill}{n}", 1, ["g", skill]) for skill in "ac" for n in range(1, 5)],
+        general={"g"},
+    )
+    history = [
+        answer("pc1", 2, True, NOW - timedelta(days=3)),
+        answer("pa1", 2, False, NOW - timedelta(days=2)),
+        answer("pc2", 1, False, minutes_ago(9)),
+        answer("pc2", 2, True, minutes_ago(8)),
+        answer("pc3", 2, True, minutes_ago(5)),
+    ]
+    asked = (course, state({"g": 0.3, "a": 0.4, "c": 0.1}), history, NOW, {"c"}, {"a", "c", "g"})
+    pick = next_problem(*asked, ideas=TURNS)
+    assert pick is not None and (pick.target_skill, pick.is_follow_up) == ("a", True)
+
+
 # Promises it keeps
+
+
+def test_a_missed_skill_met_inside_an_earlier_problem_comes_back_before_it_is_taught():
+    # No lesson so far teaches u and nothing taught builds on it, but the student missed
+    # it inside a problem (the clause that decided the trial).
+    done = [("pc1", True), ("pu1", False)]
+    pick = pick_after(done, LOW, TURNS)
+    assert (pick.target_skill, pick.rule) == ("u", "follow_up")
 
 
 def test_a_missed_skill_the_student_never_met_waits_until_it_is_taught():

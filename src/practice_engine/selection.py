@@ -155,10 +155,12 @@ puts the lesson's skills first within each rule, for a batch.
 
 Taking turns (step T14, take_turns in engine_ideas.py, off for now): next_problem takes
 turns instead of always giving a follow-up first. In every 4 problems: a missed skill, the
-lesson, a missed skill, a review from another lesson, with the weakest missed skill first
-instead of the newest miss. So at most 2 of any 3 problems are follow-ups while the lesson
-has a fresh problem. Whose turn it is comes from counting the problems in the saved
-answers (_problems_done). Batches do not change.
+lesson, a missed skill, a review; the weakest missed skill goes first, not the newest
+miss. So at most 2 of any 3 problems are follow-ups while the lesson has a fresh problem.
+The 4th is only an offer: a review, or a partway skill, that an earlier lesson taught. When
+none is due it goes to the lesson, which is more than half the time in the simulation.
+Whose turn it is comes from counting the problems in the saved answers (_problems_done).
+Batches do not change.
 
 When no problem fits a skill, the rules are loosened for that skill in this order:
 any predicted success (first below the 70 to 85 percent target, then below
@@ -563,24 +565,26 @@ def next_problem(
                 return _make_pick(target, problem, challenge, selector.success(problem))
         return None
 
-    def allowed(targets: list[_Target]) -> list[_Target]:
-        """While taking turns, only skills the student has met: taught so far, needed by
-        one taught so far, or already answered in an earlier problem."""
-        if not ideas.take_turns or selector.taught is None:
-            return targets
-        needed = selector.with_basics(selector.taught)
-        return [t for t in targets if t.skill in needed or selector.tries_of[t.skill]]
-
     def follow_up() -> Pick | None:
-        """A follow-up, from any lesson."""
-        targets = allowed(selector.follow_ups())
-        return first_fresh(selector.weakest_first(targets) if ideas.take_turns else targets)
+        """A follow-up, from any lesson. While taking turns, the weakest first, and only
+        on skills the student has met: taught so far, needed by one taught so far, or
+        already answered in an earlier problem."""
+        targets = selector.follow_ups()
+        if ideas.take_turns:
+            targets = selector.weakest_first(targets)
+            if selector.taught is not None:
+                met = selector.with_basics(selector.taught)
+                targets = [t for t in targets if t.skill in met or selector.tries_of[t.skill]]
+        return first_fresh(targets)
 
     def outside(leave_out: Set[str] = frozenset()) -> Pick | None:
         """A review or partway skill from outside the lesson, never a new one: the
-        student has not been taught it yet."""
+        student has not been taught it yet. While taking turns, only one an earlier
+        lesson taught: a skill can be started inside a problem before its lesson."""
         targets = [t for t in selector.reviews() + selector.partway() if not on_lesson(t)]
-        return first_fresh([t for t in allowed(targets) if t.skill not in leave_out])
+        if ideas.take_turns and selector.taught is not None:
+            targets = [t for t in targets if t.skill in selector.taught]
+        return first_fresh([t for t in targets if t.skill not in leave_out])
 
     def after_lesson_run() -> Pick | None:
         """The same, after LESSON_RUN problems in a row only on the lesson."""

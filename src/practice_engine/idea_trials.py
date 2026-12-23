@@ -75,6 +75,11 @@ the held-out seeds were run. A KEEP on the seeds used for building an idea is st
 candidate: it counts once both ways of practicing also say KEEP on seeds nobody has
 looked at (HELD_OUT_SEEDS).
 
+An idea that changes only one way of practicing (take_turns changes only next_problem) can
+never help in the other, so "both ways" would always drop it. Such an idea is judged on the
+way it changes, with the same rule, and the other way must give every student exactly the
+same problems (ONLY_WAY). Written down on 2026-12-22, before seeds 201 to 206 were run.
+
 This file knows the kinds of student; the engine never does.
 """
 
@@ -123,10 +128,11 @@ BATCHES, LESSONS = "batches", "lessons"
 # there: a fast learner should know more early on.
 NAMED = {
     "notice_fast_learner": {BATCHES: "steps", LESSONS: "known_100"},
-    # Step T14: it changes only next_problem, so only a trial with --lessons says anything
-    # about it; in batches nothing changes.
     "take_turns": {BATCHES: "known_300", LESSONS: "known_300"},
 }
+# Ideas that change only one way of practicing, and which. Step T14: take_turns changes only
+# next_problem, so in batches every student must get exactly the same problems as before.
+ONLY_WAY = {"take_turns": LESSONS}
 # The model whose students need the basics first, as real students do.
 REALISTIC = "Learning-curve"
 # The usual realistic students, who must not pay for an idea.

@@ -24,6 +24,7 @@ from practice_engine.idea_trials import (
     MAIN_MEASURES,
     MIN_JUDGED,
     NAMED,
+    ONLY_WAY,
     OWN_KIND,
     PROTECTED,
     TOLERANCES,
@@ -39,7 +40,7 @@ from practice_engine.idea_trials import (
     run_trials,
 )
 from practice_engine.mastery import new_mastery_state, update_mastery
-from practice_engine.models import Course, Lesson, StepAnswer, Unit
+from practice_engine.models import Course, Lesson, StepAnswer, Unit, load_course
 from practice_engine.selection import READY_MASTERY, next_problem, next_problems
 from practice_engine.simulate import (
     ALL_STUDENT_TYPES,
@@ -476,6 +477,15 @@ def test_the_report_shows_every_kind_and_measure():
         assert f"{kind} students (300 of them)" in text
     for words in ("Finished", "Steps to finish", "Known @100", "Over-practice", "Quit", "better"):
         assert words in text
+
+
+def test_an_idea_for_one_way_of_practicing_changes_nothing_in_the_other():
+    course = load_course(COURSE)
+    for idea, own_way in ONLY_WAY.items():
+        for way in (BATCHES, LESSONS):
+            trials = run_trials(course, arms_for([idea]), 1, [1], 100, processes=1, way=way)
+            changed = [pairing[idea].changed for kind in trials.values() for pairing in kind]
+            assert any(changed) == (way == own_way)
 
 
 # The command

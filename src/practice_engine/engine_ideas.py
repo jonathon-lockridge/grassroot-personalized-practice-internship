@@ -6,8 +6,9 @@ one idea for fixing that. An idea is tried in the simulation first:
     python -m practice_engine.simulate --ideas notice_fast_learner --students 200 --seeds 1 7 11
 
 (add --lessons to practice as the page does) and stays off unless it passes the fixed
-rule in idea_trials.py both ways, on seeds nobody looked at while building it. With every
-switch off the engine picks exactly what it picked before the switches existed.
+rule in idea_trials.py both ways, on seeds nobody looked at while building it (an idea that
+changes only one way is judged on that way, and must change nothing in the other). With
+every switch off the engine picks exactly what it picked before the switches existed.
 
 The engine never knows what kind of student it has. An idea may use only what the
 engine already sees: the student's answers and the course.
@@ -21,8 +22,9 @@ Where each idea's code is:
   Turning it on changes PRD decision 4, so that waits for me (2026-12-22).
 
 - take_turns: selection.py, next_problem (step T14). In every 4 problems: a missed skill,
-  the lesson, a missed skill, a review; the weakest missed skill first. For a student:
-  "You take turns: something you missed, your lesson, something you missed, a review."
+  the lesson, a missed skill, then a review from an earlier lesson if one is due (if not,
+  the lesson again); the weakest missed skill first. For a student: "You take turns:
+  something you missed, your lesson, something you missed, then a review or your lesson."
   It passed the rule lesson by lesson on seeds 1, 7 and 11, but the new students (201 to
   206) have not been run. It is off because it changes PRD decisions 11 and 13, so it
   waits for me (2026-12-22).
@@ -33,8 +35,18 @@ learning-curve students know 0.757 after 300 steps (0.877 with batches of 3). Al
 lesson by lesson, seeds 1, 7 and 11, usual learning-curve students, and the measure that
 decides, Known @300, was named before the first run:
 
-- take_turns (kept): 0.850, and 49 in 100 finish within 600 steps instead of 0.3. Both
-  halves matter: the same turns with the newest miss first reach only 0.753.
+- take_turns (kept): 0.849. Both halves matter: the same turns with the newest miss first
+  reach only 0.754.
+- What it gains depends on the pace. After 300 steps the gain holds at 6, 10 and 15 problems a
+  day (0.092, 0.085, 0.075). Finishing everything within 600 steps does not: from 0.3 to 50
+  in 100 at 6 a day, 28 to 33 at 10, but 35 down to 29 at 15. The trial uses 6 a day.
+- What it costs: a student meets a skill they just missed again in the very next problem 21
+  times in 100, not 56, and within 3 problems 60 times, not 71. Practice is still not mostly
+  on the lesson: 47 in 100 problems aim at it (12 today). About 8 in 100 are reviews from an
+  earlier lesson, not the 1 in 4 of PRD decision 13.
+- Its reviews could first be on skills no lesson had taught yet, about 1 in 5 of those turns.
+  A review of the code found it. Now they never are, and the result is the same (0.850
+  before).
 - At most 2 follow-ups in every 3 problems, newest miss first: passes too, 0.819, 56 in 100
   finish. Simpler, and the next best.
 - Never the same missed skill twice in a row while another is waiting: 0.813, but fast
@@ -46,12 +58,15 @@ decides, Known @300, was named before the first run:
   no lesson had taught.
 - Which skills a follow-up may aim at matters more than any of the four. Today 53 in 100
   problems aim at a skill the open lesson and those before it have not taught (the
-  student met it inside a problem and missed it); with take_turns it is 39. Allowing only
-  taught skills made every rule fail (take_turns 0.685). Allowing also what they build on
-  (lesson 2.1 needs momentum, taught in 4.1) gave take_turns 0.783, but 0.014 less known
+  student met it inside a problem and missed it). With take_turns it is 34, but only because
+  there are fewer follow-ups: of the follow-ups alone it is 64 in 100, up from 53. Allowing
+  only taught skills made every rule fail (take_turns 0.685). Allowing also what they build
+  on (lesson 2.1 needs momentum, taught in 4.1) gave take_turns 0.783, but 0.014 less known
   after 100 steps, just past the tolerance. So a skill already answered may come back too.
-  The simulated students learn a skill no lesson has taught as easily as any other, so
-  they cannot say whether that is good for real ones.
+  In between, not put through the full trial: taught skills and what they build on first, the
+  others only after them. That gave 0.788 (300 students), with 12 in 100 problems on untaught
+  skills and 62 in 100 on the lesson. The simulated students learn a skill no lesson has
+  taught as easily as any other, so they cannot say what is best for real ones.
 
 Tried and taken out on 2026-12-22, on seeds 1, 7 and 11, so nobody repeats them without
 a new reason:
