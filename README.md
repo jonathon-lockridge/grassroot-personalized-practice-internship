@@ -174,7 +174,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
 
 - T7, AI-written practice problems (paused for T11, eight of eleven steps done, and most of T7h): for a lesson in any subject, an AI writes problems in the course format, live while a student practices. For a new subject it drafts a minimal outline first; history problems are built around real sources. A problem reaches students only if it passes four automatic checks: the course checker, house rules in code, a second AI that must solve it blind and agree, and an AI reviewer with a written rubric. AI agents test it by building whole courses again and again. Done when it passes on physics and on AP US History.
 
-  Real runs so far (each problem gets up to 3 tries before it is dropped):
+  Real runs so far (each problem got up to 3 tries before it was dropped):
 
   | Course | Passed | Cost |
   |---|---|---|
