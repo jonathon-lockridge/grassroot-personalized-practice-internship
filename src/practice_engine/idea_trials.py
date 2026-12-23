@@ -109,9 +109,14 @@ from practice_engine.simulate import (
 
 # The rule's numbers. Set on 2026-12-22, before any idea was written or tried.
 
-# The kind of student (a name in simulate.PROFILES) each idea is meant to help.
+# The kind of student (a name in simulate.PROFILES, or USUAL) each idea is meant to help.
+USUAL = "usual"
 OWN_KIND = {
     "notice_fast_learner": "fast-learning",
+    "two_follow_ups_in_three": USUAL,
+    "no_missed_skill_twice": USUAL,
+    "weakest_and_reviews": USUAL,
+    "take_turns": USUAL,
 }
 IDEAS = tuple(idea.name for idea in fields(EngineIdeas))
 # The two ways of practicing (see the top of this file).
@@ -121,6 +126,12 @@ BATCHES, LESSONS = "batches", "lessons"
 # there: a fast learner should know more early on.
 NAMED = {
     "notice_fast_learner": {BATCHES: "steps", LESSONS: "known_100"},
+    # Step T14: these change only next_problem, so only a trial with --lessons says
+    # anything about them; in batches nothing changes.
+    "two_follow_ups_in_three": {BATCHES: "known_300", LESSONS: "known_300"},
+    "no_missed_skill_twice": {BATCHES: "known_300", LESSONS: "known_300"},
+    "weakest_and_reviews": {BATCHES: "known_300", LESSONS: "known_300"},
+    "take_turns": {BATCHES: "known_300", LESSONS: "known_300"},
 }
 # The model whose students need the basics first, as real students do.
 REALISTIC = "Learning-curve"
@@ -417,7 +428,12 @@ def _gain(pairings: list[Pairing], arm: str, measure: str) -> Difference:
 
 def _models_of(idea: str) -> list[str]:
     """The idea's own kind of student on both models, by the names in ALL_STUDENT_TYPES."""
-    return [f"{model}, {OWN_KIND[idea]}" for model in STUDENT_TYPES]
+    return [_kind_of(model, idea) for model in STUDENT_TYPES]
+
+
+def _kind_of(model: str, idea: str) -> str:
+    """The idea's own kind of student on one model. The usual kind has the model's name."""
+    return model if OWN_KIND[idea] == USUAL else f"{model}, {OWN_KIND[idea]}"
 
 
 @dataclass(frozen=True)
@@ -455,7 +471,7 @@ def judge(
     keep = True
     lines = []
     for idea in ideas:
-        own, measure = f"{REALISTIC}, {OWN_KIND[idea]}", NAMED[idea][way]
+        own, measure = _kind_of(REALISTIC, idea), NAMED[idea][way]
         helps = _gain(trials[own], arm, measure).low > 0
         hurts = past(_models_of(idea), TOLERANCES)
         keep = keep and helps and not hurts

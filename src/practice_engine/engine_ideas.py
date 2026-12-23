@@ -20,6 +20,29 @@ Where each idea's code is:
   lesson, as on the page, where only about 3 in 100 fast learners get different problems.
   Turning it on changes PRD decision 4, so that waits for me (2026-12-22).
 
+Being tried for step T14 (2026-12-22): which problem comes next, one at a time. On the
+page a follow-up always goes first, newest miss first, and a miss takes days to clear, so
+in the simulation about 98 of 100 problems are follow-ups, reviews almost never come, and
+students know less after 300 steps than with batches of 3 (0.75 against 0.87). Four
+rules, written down here before any of them was run, each with the one line a student
+could be told:
+
+1. two_follow_ups_in_three: "After two problems on what you missed, the next one is for
+   your lesson."
+2. no_missed_skill_twice: "If you missed several skills, you never get the same one twice
+   in a row."
+3. weakest_and_reviews: "What you missed comes back, your shakiest skill first, and every
+   fourth problem is a review."
+4. take_turns: "You take turns: something you missed, your lesson, something you missed, a
+   review."
+
+All four also leave out a skill that no lesson has taught yet, which today can come back
+as a follow-up. The problems are counted from the saved answers, so nothing else is
+stored. How the pick is made, also written down first: usual learning-curve students,
+lesson by lesson, Known @300, on seeds 1, 7 and 11. The highest wins, if no learning-curve
+kind has a main measure worse with its whole interval past the tolerance
+(idea_trials.py). Within 0.01 is a tie, and then the one with more students finished wins.
+
 Tried and taken out on 2026-12-22, on seeds 1, 7 and 11, so nobody repeats them without
 a new reason:
 
@@ -56,6 +79,16 @@ class EngineIdeas:
     # A student who gets new skills right after a try or two: move on to the skills that
     # build on them a little sooner.
     notice_fast_learner: bool = False
+
+    # Step T14, one at a time (selection.next_problem only). Try one of these alone.
+    # At most 2 of every 3 problems are follow-ups; the third is for the lesson.
+    two_follow_ups_in_three: bool = False
+    # A missed skill that was in the problem just done waits while another one is waiting.
+    no_missed_skill_twice: bool = False
+    # The weakest missed skill first, and every 4th problem a review from another lesson.
+    weakest_and_reviews: bool = False
+    # Turns, 4 problems round: missed skill, lesson, missed skill, review. Weakest first.
+    take_turns: bool = False
 
 
 # What the engine uses when nobody says otherwise, so what students get. An idea that

@@ -556,23 +556,77 @@ def next_problem(
                 return _make_pick(target, problem, challenge, selector.success(problem))
         return None
 
-    # 1. A follow-up, from any lesson: a missed step comes first.
-    pick = first_fresh(selector.follow_ups())
-    if pick is not None:
-        return pick
-    # 2. After LESSON_RUN lesson problems in a row, a review or partway skill from
-    #    outside the lesson, never a new one: the student has not been taught it yet.
-    if focus is not None and _lesson_run(course, history, focus) >= LESSON_RUN:
-        outside = [t for t in selector.reviews() + selector.partway() if not on_lesson(t)]
-        pick = first_fresh(outside)
+    trying = (
+        ideas.two_follow_ups_in_three
+        or ideas.no_missed_skill_twice
+        or ideas.weakest_and_reviews
+        or ideas.take_turns
+    )
+
+    def allowed(targets: list[_Target]) -> list[_Target]:
+        """With a T14 rule on, only skills taught so far."""
+        if not trying or selector.taught is None:
+            return targets
+        return [target for target in targets if target.skill in selector.taught]
+
+    def follow_up() -> Pick | None:
+        """A follow-up, from any lesson."""
+        targets = allowed(selector.follow_ups())
+        if ideas.weakest_and_reviews or ideas.take_turns:
+            targets = selector.weakest_first(targets)
+        if ideas.no_missed_skill_twice:
+            just_done = {step.skill for step in selector.last_problem.steps}
+            targets = sorted(targets, key=lambda target: target.skill in just_done)
+        return first_fresh(targets)
+
+    def outside(leave_out: Set[str] = frozenset()) -> Pick | None:
+        """A review or partway skill from outside the lesson, never a new one: the
+        student has not been taught it yet."""
+        targets = [t for t in selector.reviews() + selector.partway() if not on_lesson(t)]
+        return first_fresh([t for t in allowed(targets) if t.skill not in leave_out])
+
+    def after_lesson_run() -> Pick | None:
+        """The same, after LESSON_RUN problems in a row only on the lesson."""
+        if focus is None or _lesson_run(course, history, focus) < LESSON_RUN:
+            return None
+        return outside()
+
+    def on_the_lesson() -> Pick | None:
+        """The lesson: its new skills first, so the whole lesson gets started, then the
+        weakest partway skill, then reviews, then any of its skills at all."""
+        ranked = selector.new() + selector.partway() + selector.reviews() + selector.any_skill()
+        return first_fresh([target for target in ranked if on_lesson(target)])
+
+    def review() -> Pick | None:
+        """A turn for a review: not a missed skill, which waits for a follow-up."""
+        waiting = {selector.skill_of(miss) for miss, _ in selector.watch_list()}
+        return outside(waiting)
+
+    # A missed step comes first, then the lesson. Nothing fresh on the lesson: done for
+    # today, rather than drifting into other lessons.
+    order = [follow_up, after_lesson_run, on_the_lesson]
+    done = _problems_done(history)
+    if ideas.two_follow_ups_in_three and done % 3 == 2:
+        order = [after_lesson_run, on_the_lesson, follow_up]
+    if ideas.weakest_and_reviews and done % 4 == 3:
+        order = [review, *order]
+    if ideas.take_turns and done % 2 == 1:
+        order = [on_the_lesson, follow_up]
+        if done % 4 == 3:
+            order = [review, *order]
+    for find in order:
+        pick = find()
         if pick is not None:
             return pick
-    # 3. The lesson: its new skills first, so the whole lesson gets started, then the
-    #    weakest partway skill, then reviews, then any of its skills at all.
-    lesson = [t for t in selector.new() + selector.partway() + selector.reviews() if on_lesson(t)]
-    lesson += [t for t in selector.any_skill() if on_lesson(t)]
-    # Nothing fresh on the lesson: done for today, rather than drifting into other lessons.
-    return first_fresh(lesson)
+    return None
+
+
+def _problems_done(history: list[StepAnswer]) -> int:
+    """How many problems the student has worked on, counting one that came back later
+    again, from the saved answers alone (`history`, oldest first). Answers in a row to
+    the same problem with the same numbers are one problem."""
+    done = [(answer.problem_id, answer.variant) for answer in history]
+    return sum(1 for n, problem in enumerate(done) if n == 0 or problem != done[n - 1])
 
 
 def _lesson_run(course: Course, history: list[StepAnswer], focus: set[str]) -> int:
@@ -843,6 +897,17 @@ class _Selector:
             if target is not None and target.skill not in taken:
                 targets.append(target)
         return targets
+
+    def weakest_first(self, targets: list[_Target]) -> list[_Target]:
+        """These follow-ups, the skill with the lowest number first (T14). One for a
+        missed general skill stays last, as in follow_ups; ties stay newest first."""
+
+        def rank(target: _Target) -> tuple[bool, float]:
+            missed = target.missed_step
+            skill = self.skill_of_step[(missed.problem_id, missed.step_position)]
+            return skill in self.general, self.mastery[target.skill]
+
+        return sorted(targets, key=rank)
 
     def _follow_up_target(
         self, answer: StepAnswer, missed_skill: str, taken: set[str], rights_since: int = 0

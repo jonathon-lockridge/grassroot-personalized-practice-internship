@@ -28,6 +28,7 @@ from practice_engine.idea_trials import (
     PROTECTED,
     TOLERANCES,
     TRIAL_KINDS,
+    USUAL,
     USUAL_FACTOR,
     USUAL_REALISTIC,
     Outcome,
@@ -58,6 +59,10 @@ OFF, ON = EngineIdeas(), EngineIdeas(notice_fast_learner=True)
 def test_every_switch_is_off_unless_asked_for_and_cannot_be_changed_in_place():
     assert [field.name for field in fields(EngineIdeas)] == [
         "notice_fast_learner",
+        "two_follow_ups_in_three",
+        "no_missed_skill_twice",
+        "weakest_and_reviews",
+        "take_turns",
     ]
     assert not any(getattr(OFF, field.name) for field in fields(EngineIdeas))
     with pytest.raises(FrozenInstanceError):
@@ -359,6 +364,20 @@ def test_only_the_measure_named_beforehand_counts_as_help():
     assert verdict(knows_more, way=LESSONS).keep
 
 
+def test_an_idea_for_the_usual_students_is_judged_on_them():
+    trials = {
+        kind: [
+            {"off": outcome(), "take_turns": outcome(known={100: 0.4, 200: 0.6, 300: high})}
+            for _ in range(300)
+        ]
+        for kind in TRIAL_KINDS
+        for high in [0.9 if kind == USUAL_REALISTIC else 0.8]
+    }
+    assert judge(trials, "take_turns", ["take_turns"], LESSONS).keep
+    trials[USUAL_REALISTIC] = trials[OWN]
+    assert not judge(trials, "take_turns", ["take_turns"], LESSONS).keep
+
+
 def test_help_with_the_simpler_model_alone_is_not_help():
     assert not verdict({"BKT-like, fast-learning": [outcome(steps=300.0)] * 300}).keep
 
@@ -449,7 +468,7 @@ def test_every_idea_has_its_own_kind_and_every_main_measure_a_tolerance():
     assert set(OWN_KIND) == set(NAMED) == set(IDEAS)
     for named in NAMED.values():
         assert set(named) == {BATCHES, LESSONS} and set(named.values()) <= set(MAIN_MEASURES)
-    assert set(OWN_KIND.values()) <= set(PROFILES)
+    assert set(OWN_KIND.values()) <= {*PROFILES, USUAL}
     assert set(TOLERANCES) == set(MAIN_MEASURES)
     assert "over" not in MAIN_MEASURES
 
