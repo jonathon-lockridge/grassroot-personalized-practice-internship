@@ -47,6 +47,12 @@ whose abilities do not carry over at all, and gives a verdict:
 
     python -m practice_engine.simulate --transfer --seeds 1 7
 
+Step T13 adds a fair test of a change to the engine: the same students with one of
+the trial ideas (engine_ideas.py) off and on, and a verdict by a fixed rule. The rule
+and how the students are kept the same are explained in idea_trials.py:
+
+    python -m practice_engine.simulate --ideas notice_fast_learner --students 200 --seeds 1 7 11
+
 The same seed always prints the same report. The numbers below were set once,
 before the first run, and were not changed afterwards to help the engine win.
 
@@ -59,13 +65,14 @@ with named fields. Nothing here knows about physics or math.
 import argparse
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 
 import numpy as np
 
+from practice_engine.engine_ideas import LIVE_IDEAS, EngineIdeas
 from practice_engine.mastery import (
     START_MASTERY,
     ability_lift,
@@ -156,6 +163,12 @@ TRANSFER_SEED_MARK = 2
 # The highest true starting knowledge a raised start can give a learning-curve student.
 CURVE_MOST_KNOWN_AT_START = 0.99
 
+# Added to the student's seed for paired draws (T13, see _PairedDraws), so they never
+# repeat the student's own numbers, the random order's or the transfer test's. The three
+# uses below keep the draws for different purposes apart too.
+PAIRED_SEED_MARK = 3
+ANSWER_DRAW, LEARN_DRAW, FORGET_DRAW = 1, 2, 3
+
 
 @dataclass(frozen=True)
 class StudentProfile:
@@ -216,14 +229,54 @@ IMPATIENT = StudentProfile(patience=6)
 # and knows(skill_id, now).
 
 
+class _PairedDraws:
+    """Random numbers tied to what they are for, not to the order they are asked for.
+
+    Normally a student draws every number from one stream, so after the engine picks one
+    different problem, every later answer has different luck, and two engines are compared
+    through noise. Here each skill has a stream of its own: the 5th answer on a skill
+    uses the same number whatever was practiced in between. What a student forgets by a
+    given time is tied to that time. The chances are the same as before; only the luck is
+    shared between the runs being compared."""
+
+    def __init__(self, seed: int | tuple[int, ...], skills: list[str]):
+        self._parts = [*(seed if isinstance(seed, tuple) else (seed,)), PAIRED_SEED_MARK]
+        self._number = {skill_id: number for number, skill_id in enumerate(skills)}
+        self._streams: dict[tuple[str, int], np.random.Generator] = {}
+
+    def for_skill(self, skill_id: str, use: int) -> float:
+        """The next number from 0 to 1 for this skill and use (ANSWER_DRAW or LEARN_DRAW)."""
+        if (skill_id, use) not in self._streams:
+            parts = [*self._parts, use, self._number[skill_id]]
+            self._streams[(skill_id, use)] = np.random.default_rng(parts)
+        return self._streams[(skill_id, use)].random()
+
+    def for_time(self, now: datetime) -> np.ndarray:
+        """One number per skill, for what is forgotten by `now`."""
+        parts = [*self._parts, FORGET_DRAW, int(now.timestamp())]
+        return np.random.default_rng(parts).random(len(self._number))
+
+
 class _Student:
     """What every simulated student shares."""
+
+    _rng: np.random.Generator  # the student's own random numbers
+    _paired: _PairedDraws | None = None  # set by pair_draws; None: use _rng for everything
 
     def __init__(self, course: Course, patience: int | None = None):
         self.patience = patience  # misses in a row before quitting; None: never quits
         self._skills = [skill.id for skill in course.skills]
         self._prerequisites = {skill.id: skill.prerequisites for skill in course.skills}
         self._clock: datetime | None = None  # the latest time the student answered
+
+    def pair_draws(self, seed: int | tuple[int, ...]) -> None:
+        """From now on, tie the student's luck to each skill and time (see _PairedDraws).
+        The hidden numbers, already drawn, stay as they are."""
+        self._paired = _PairedDraws(seed, self._skills)
+
+    def _draw(self, skill_id: str, use: int) -> float:
+        """A random number from 0 to 1 for a step on this skill."""
+        return self._rng.random() if self._paired is None else self._paired.for_skill(skill_id, use)
 
     def knowledge_at(self, now: datetime | None) -> dict[str, float]:
         raise NotImplementedError  # each kind of student fills this in
@@ -267,9 +320,9 @@ class BktStudent(_Student):
         self._catch_up(now)
         self._clock = now
         knows = self._known[step.skill]
-        right = self._rng.random() < (1 - self._slip if knows else self._guess)
+        right = self._draw(step.skill, ANSWER_DRAW) < (1 - self._slip if knows else self._guess)
         # Doing the step may teach the skill, whether the answer was right or not.
-        if not knows and self._rng.random() < self._learn:
+        if not knows and self._draw(step.skill, LEARN_DRAW) < self._learn:
             self._known[step.skill] = True
         return right
 
@@ -294,7 +347,8 @@ class BktStudent(_Student):
             return
         days = (now - self._forgot_until) / timedelta(days=1)
         chance = 1 - (1 - self._forget) ** days
-        draws = self._rng.random(len(self._skills))  # one number per skill
+        # One number per skill.
+        draws = self._paired.for_time(now) if self._paired else self._rng.random(len(self._skills))
         for skill_id, draw in zip(self._skills, draws, strict=True):
             if self._known[skill_id] and draw < chance:
                 self._known[skill_id] = False
@@ -334,7 +388,8 @@ class CurveStudent(_Student):
         strength = self._strength_at(skill, now)
         know = _logistic(strength - CURVE_PREREQUISITE_PENALTY * len(missing))
         # Right if they know it and do not slip, or by a guess.
-        right = self._rng.random() < self._guess + (1 - self._guess - self._slip) * know
+        chance = self._guess + (1 - self._guess - self._slip) * know
+        right = self._draw(skill, ANSWER_DRAW) < chance
         gain = self._learn * (CURVE_LEARN_WITHOUT_PREREQUISITE if missing else 1)
         self._strength[skill] = strength + gain
         self._last_practiced[skill] = now
@@ -420,10 +475,15 @@ class RuleBreak(Exception):
 
 
 def engine_policy(
-    course: Course, state: MasteryState, history: list[StepAnswer], now: datetime
+    course: Course,
+    state: MasteryState,
+    history: list[StepAnswer],
+    now: datetime,
+    ideas: EngineIdeas = LIVE_IDEAS,
 ) -> list[str]:
-    """The engine's next problems. Stops with a RuleBreak if the batch breaks a rule."""
-    picks = next_problems(course, state, history, now)
+    """The engine's next problems. Stops with a RuleBreak if the batch breaks a rule.
+    `ideas` is the trial ideas that are on (T13)."""
+    picks = next_problems(course, state, history, now, ideas=ideas)
     faults = _batch_faults(course, picks)
     if faults:
         raise RuleBreak("; ".join(faults))
@@ -537,11 +597,15 @@ def run_student(
     start: datetime,
     max_batches: int | None = None,
     starts: Mapping[str, float] | None = None,
+    stop_when_done: bool = False,
 ) -> RunResult:
     """Let `student` practice `course` in the order `policy` gives, until `max_steps`
     steps are answered (a problem already begun is finished) or `max_batches` batches
     are done, or until the student quits. Only first tries, never a hint. `starts` is
-    the engine's head start (skill id -> starting number), if it has one."""
+    the engine's head start (skill id -> starting number), if it has one.
+    `stop_when_done` saves time: it stops once every skill has been known at once and
+    the last checkpoint is past, when only quitting could still change what a trial
+    compares, so a student who can quit goes on to the end."""
     result = RunResult(patience=student.patience)
     state = new_mastery_state(course, "sim", starts)
     history: list[StepAnswer] = []
@@ -563,6 +627,13 @@ def run_student(
         result.steps_to_all_known = 0
     while result.steps_done < max_steps and result.quit_at_step is None:
         if max_batches is not None and len(result.batches) >= max_batches:
+            break
+        if (
+            stop_when_done
+            and student.patience is None
+            and result.steps_to_all_known is not None
+            and result.steps_done >= CHECKPOINTS[-1]
+        ):
             break
         try:
             batch = policy(course, state, history, now)
@@ -1156,15 +1227,73 @@ def main(argv: list[str] | None = None) -> None:
         help="run the transfer test of the head start (step T11f) instead",
     )
     parser.add_argument(
-        "--seeds", type=int, nargs="+", help="with --transfer: one or more seeds, judged together"
+        "--seeds",
+        type=int,
+        nargs="+",
+        help="with --transfer or --ideas: one or more seeds, judged together",
+    )
+    parser.add_argument(
+        "--ideas",
+        nargs="+",
+        choices=[idea.name for idea in fields(EngineIdeas)],
+        metavar="IDEA",
+        help="test trial ideas for the engine (step T13) instead, each one off and on for the "
+        f"same students of every kind: {', '.join(idea.name for idea in fields(EngineIdeas))}",
+    )
+    parser.add_argument(
+        "--together", action="store_true", help="with --ideas: turn them all on at once"
+    )
+    parser.add_argument(
+        "--lessons",
+        action="store_true",
+        help="with --ideas: practice one problem at a time, lesson by lesson, as on the page",
+    )
+    parser.add_argument(
+        "--held-out",
+        action="store_true",
+        help="with --ideas: allow the seeds kept for the final check",
+    )
+    parser.add_argument(
+        "--processes",
+        type=int,
+        help="with --ideas: how many processes to use at once (3 if not given)",
     )
     args = parser.parse_args(argv)
-    if args.seeds and not args.transfer:
-        parser.error("--seeds works only with --transfer; use --seed for the usual report")
+    if args.seeds and not (args.transfer or args.ideas):
+        parser.error("--seeds works only with --transfer or --ideas; use --seed otherwise")
+    if args.ideas and args.transfer:
+        parser.error("--ideas and --transfer are two different tests; run one at a time")
+    only_ideas = args.together or args.lessons or args.held_out or args.processes is not None
+    if only_ideas and not args.ideas:
+        parser.error("--together, --lessons, --held-out and --processes work only with --ideas")
+    if args.processes is not None and args.processes < 1:
+        parser.error("--processes must be at least 1")
     if args.students < 1 or args.max_steps < 1:
         parser.error("--students and --max-steps must be at least 1")
     if args.students > MAX_STUDENTS:
         parser.error(f"--students must be at most {MAX_STUDENTS:,}")
+    if args.ideas:
+        # Imported here because idea_trials imports this file.
+        from practice_engine import idea_trials
+
+        seeds = list(dict.fromkeys(args.seeds or [args.seed]))  # each seed once
+        kept_back = idea_trials.held_out(seeds)
+        if kept_back and not args.held_out:
+            parser.error(
+                f"seeds {kept_back} are kept for the final check of a finished idea; "
+                "add --held-out only for that"
+            )
+        idea_trials.run_command(
+            load_course(args.course),
+            args.ideas,
+            args.together,
+            args.students,
+            seeds,
+            args.max_steps,
+            args.processes or idea_trials.PROCESSES,
+            idea_trials.LESSONS if args.lessons else idea_trials.BATCHES,
+        )
+        return
     course = load_course(args.course)
     if args.transfer:
         _main_transfer(course, args.students, args.seeds or [args.seed], args.max_steps)

@@ -38,6 +38,8 @@ one version of each:
   answer; the method itself, shared by update_mastery and ability_mastery.
 - has_mastery_streak(first_tries): the streak half of is_mastered, for a list of
   one skill's first tries that the caller already has.
+- learns_fast(first_tries, steps): True once the student's answers show that they pick
+  up new skills quickly (T13; used only when notice_fast_learner is switched on).
 - counts_as_right(answer): right with no hint. right_after_hint(answer): right, but
   after a hint.
 - find_step(course, problem_id, step_position): one step, or a plain ValueError.
@@ -106,6 +108,20 @@ MASTERED = 0.95
 # in case the numbers above are off (research report, change 2). A right first try
 # after a hint is left out of the streak: it neither adds to it nor breaks it.
 MASTERY_STREAK = 3
+
+# Noticing a fast learner (T13, notice_fast_learner, see learns_fast). Set
+# before the first trial run and not changed since, but not blindly: FAST_LEARNER_SHARE
+# was picked from the scores each simulated kind was expected to get, so new simulated
+# students cannot show that it is right for real ones. A student of usual speed who
+# arrives knowing some of the course is often noticed too (about 1 in 3 of them got
+# different problems in the trial, at no cost it could find).
+# How fast a student learns shows in a skill's early tries: its 2nd to 6th first tries.
+# The 1st shows what they knew before; after the 6th most students know it anyway.
+EARLY_TRIES = (2, 6)
+# The student's first this many early tries, over all skills, decide it once and for all.
+EARLY_TRIES_NEEDED = 30
+# A fast learner knew at least this share of them, with what luck gives taken off.
+FAST_LEARNER_SHARE = 0.7
 
 # Head start (T11f, PRD decision 19). In a new course, a skill the student has not
 # tried yet may start a little above START_MASTERY when the abilities its steps name
@@ -267,6 +283,34 @@ def is_mastered(
         and _skill_in(steps, answer) == skill_id
     ]
     return has_mastery_streak(first_tries)
+
+
+# For notice_fast_learner (T13); selection.py, ready_number, uses it.
+def learns_fast(first_tries: list[StepAnswer], steps: Mapping[tuple[str, int], Step]) -> bool:
+    """True once the student's answers show that they pick up new skills quickly.
+
+    `first_tries` is their first tries on every skill, oldest first. Only early tries
+    count (EARLY_TRIES), and only the first EARLY_TRIES_NEEDED of them: before that many
+    it is False, and after that the answer never changes, so the page does not flicker.
+    Each right one counts 1 and each other one 0 (a right one after a hint too), on a
+    scale where a student who only guesses scores about 0 and one who knows every step,
+    but slips now and then, about 1. So on steps that are easier to guess, more of them
+    must be right. A step no longer in the course is left out.
+    """
+    tried: Counter = Counter()  # skill id -> first tries on it so far
+    scores = []
+    for answer in first_tries:
+        step = steps.get((answer.problem_id, answer.step_position))
+        if step is None:
+            continue
+        tried[step.skill] += 1
+        if not EARLY_TRIES[0] <= tried[step.skill] <= EARLY_TRIES[1]:
+            continue
+        luck = _guess_chance(step)
+        scores.append((counts_as_right(answer) - luck) / (1 - SLIP_CHANCE - luck))
+        if len(scores) == EARLY_TRIES_NEEDED:
+            return sum(scores) / len(scores) >= FAST_LEARNER_SHARE
+    return False
 
 
 class AbilityNumber(NamedTuple):

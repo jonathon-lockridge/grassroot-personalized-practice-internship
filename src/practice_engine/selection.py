@@ -66,7 +66,9 @@ Throughout:
   2026-11-29; before, the engine counted the skills in every problem).
 - A skill is "ready" only when every skill it builds on is known well enough. A
   skill that is not ready is not picked by rules 3 and 5. A course with no
-  prerequisites at all switches this off.
+  prerequisites at all switches this off. "Well enough" is READY_MASTERY, or less for a
+  student whose answers show that they learn fast, if notice_fast_learner is switched on
+  (T13, off for now; see ready_number).
 - Not too hard: a problem the student is predicted to get less than SUCCESS_FLOOR
   (50 percent) of steps right on never beats one at or above it (review board,
   2026-11-22): mostly-wrong practice is discouraging and teaches little.
@@ -167,12 +169,13 @@ Nothing here knows about algebra or physics, and nothing here touches the web
 server or stored data.
 """
 
-from collections.abc import Set
+from collections.abc import Mapping, Set
 from datetime import UTC, datetime, timedelta
 from typing import Literal, get_args
 
 from pydantic import BaseModel
 
+from practice_engine.engine_ideas import LIVE_IDEAS, EngineIdeas
 from practice_engine.mastery import (
     MASTERED,
     MASTERY_STREAK,
@@ -180,6 +183,7 @@ from practice_engine.mastery import (
     chance_correct,
     counts_as_right,
     has_mastery_streak,
+    learns_fast,
     new_mastery_state,
     right_after_hint,
     step_table,
@@ -189,6 +193,7 @@ from practice_engine.models import (
     Course,
     MasteryState,
     Problem,
+    Step,
     StepAnswer,
     general_skills,
     is_template,
@@ -199,6 +204,20 @@ from practice_engine.models import (
 # A skill is ready when every skill it builds on has at least this mastery: known
 # well enough to build on, though not yet "mastered".
 READY_MASTERY = 0.85
+# The same for a student noticed as a fast learner (T13, notice_fast_learner in
+# engine_ideas.py): from a new student's start, 2 right number steps in a row reach it,
+# instead of 3. What counts as "mastered" is the same for everyone.
+# Measured 2026-12-22 on new students (seeds 101 to 106, run once): learning-curve fast
+# learners finish 1.6 steps sooner in batches (0.0 to 3.1; 3.1 steps on the seeds used for
+# building it). Lesson by lesson, as on the page, they know 0.0004 more after 100 steps and
+# 0.004 more after 300, since few of their problems change. No cost to the usual or the
+# experienced students. BKT-like fast learners gain 7 steps, but those students never need
+# one skill for another, so that is no evidence that starting sooner is safe.
+# Tried on the way, on seeds 1, 7 and 11: 0.6 for everyone could cost usual students (up
+# to 3 fewer in 100 finish) and slow learners knew less, so the noticing matters. Also
+# asking less for "mastered" (0.85 and 2 in a row) added about 1 step; clearing a miss
+# after 1 right answer instead of 2 made learning-curve fast learners 7 steps slower.
+READY_MASTERY_FAST = 0.6
 # The gaps, in days, before a mastered skill comes back for review. A right first try
 # once the gap has passed moves to the next gap; the last gap repeats.
 REVIEW_DAYS = (1, 3, 7, 14, 30)
@@ -287,6 +306,7 @@ def next_problems(
     count: int = 3,
     focus: set[str] | None = None,
     held: Set[str] = frozenset(),
+    ideas: EngineIdeas = LIVE_IDEAS,
 ) -> list[Pick]:
     """Up to `count` next problems for the student, most important first.
 
@@ -297,7 +317,8 @@ def next_problems(
     `history` is the step answers of this student (answers by other students are
     ignored), and `now` is the current date and time (passed in so that tests can
     choose it). A batch never goes past MAX_BATCH_SKILLS skills, so a `count` above
-    that can give fewer picks once those skills run out of problems.
+    that can give fewer picks once those skills run out of problems. `ideas` is the trial
+    ideas that are on (T13, engine_ideas.py).
     Stops with a ValueError if the state is for a different course, or if the times
     mix ones with a time zone and ones without (they cannot be compared).
     """
@@ -306,7 +327,7 @@ def next_problems(
     if not history:
         return _starting_check(course, state, count, focus, held)
 
-    selector = _Selector(course, state, history, now, skill_of_step, focus, held)
+    selector = _Selector(course, state, history, now, skill_of_step, focus, held, ideas)
     return _fill_batch(selector, count)
 
 
@@ -490,6 +511,7 @@ def next_problem(
     focus: set[str] | None = None,
     taught: set[str] | None = None,
     held: Set[str] = frozenset(),
+    ideas: EngineIdeas = LIVE_IDEAS,
 ) -> Pick | None:
     """The one next problem for a student practicing one lesson, whose skills are
     `focus` (None: the whole course), or None when nothing fresh is left today (see
@@ -498,8 +520,8 @@ def next_problem(
     problem just answered. `taught`, if given, is the skills taught so far (this
     lesson's and the earlier lessons', in curriculum order): a problem with a step on
     any other skill comes after one without, so a follow-up never lands in a topic
-    the student has not met. `held` is as in next_problems. Stops with a ValueError
-    as next_problems does."""
+    the student has not met. `held` and `ideas` are as in next_problems. Stops
+    with a ValueError as next_problems does."""
     history, skill_of_step = _own_history(course, state, history, now)
     if focus is not None:
         # A lesson of only general skills keeps them; otherwise they go.
@@ -507,7 +529,7 @@ def next_problem(
     if not history:
         picks = _starting_check(course, state, 1, focus, held)
         return picks[0] if picks else None
-    selector = _Selector(course, state, history, now, skill_of_step, focus, held)
+    selector = _Selector(course, state, history, now, skill_of_step, focus, held, ideas)
     if taught is not None:
         selector.taught = set(taught) | selector.general
 
@@ -638,6 +660,25 @@ def _starting_check(
     return picks
 
 
+def ready_number(
+    first_tries: list[StepAnswer],
+    steps: Mapping[tuple[str, int], Step],
+    ideas: EngineIdeas = LIVE_IDEAS,
+) -> float:
+    """The mastery a skill needs before the skills that build on it are ready for this
+    student: READY_MASTERY, or less for a fast learner while notice_fast_learner (T13) is on.
+
+    `first_tries` is the student's first tries on every skill of the course, oldest
+    first, and `steps` is step_table(course). The server asks here too, so the page and
+    the picks agree on which skills can be started. After a miss on a harder skill, what
+    it builds on is practiced first until it is at READY_MASTERY, as for everyone, so
+    starting a little soon is put right.
+    """
+    if ideas.notice_fast_learner and learns_fast(first_tries, steps):
+        return READY_MASTERY_FAST
+    return READY_MASTERY
+
+
 class _Selector:
     """What the rules need to know about one student, worked out once.
 
@@ -654,6 +695,7 @@ class _Selector:
         skill_of_step: dict[tuple[str, int], str],
         focus: set[str] | None = None,
         held: Set[str] = frozenset(),
+        ideas: EngineIdeas = LIVE_IDEAS,
     ) -> None:
         self.course = course
         self.focus = focus  # the skills of the lesson being practiced, or None
@@ -679,6 +721,8 @@ class _Selector:
         self.tries_of: dict[str, list[StepAnswer]] = {skill.id: [] for skill in course.skills}
         for answer in self.first_tries:
             self.tries_of[self.skill_of(answer)].append(answer)
+        # The mastery a skill needs before the skills that build on it may start.
+        self.ready_at = ready_number(self.first_tries, step_table(course), ideas)
         # The same test as mastery.is_mastered (a high number and a streak), worked out
         # from the lists just built instead of searching the whole history per skill.
         self.mastered = {
@@ -743,11 +787,13 @@ class _Selector:
         A miss still steps down to a weak prerequisite (see _follow_up_target)."""
         return (self.focus is not None and skill_id in self.focus) or self.is_ready(skill_id)
 
-    def is_ready(self, skill_id: str) -> bool:
-        """Every prerequisite is at READY_MASTERY or above (always true if switched off)."""
+    def is_ready(self, skill_id: str, number: float | None = None) -> bool:
+        """Every prerequisite is at `number` or above: self.ready_at if not given (always
+        true if switched off)."""
         if not self.uses_prerequisites:
             return True
-        return all(self.mastery[p] >= READY_MASTERY for p in self.prerequisites_of[skill_id])
+        number = self.ready_at if number is None else number
+        return all(self.mastery[p] >= number for p in self.prerequisites_of[skill_id])
 
     def watch_list(self) -> list[tuple[StepAnswer, int]]:
         """The skills on the watch list, newest miss first: for each, its latest first
@@ -853,7 +899,9 @@ class _Selector:
         # from going round forever.
         target = missed_skill
         seen = {target}
-        while not self.is_ready(target):
+        while not self.is_ready(target, READY_MASTERY):
+            # The usual number for everyone, so a fast learner (T13) who started a skill
+            # early still goes back to a shaky prerequisite after a miss.
             unready = [
                 p
                 for p in self.prerequisites_of[target]
