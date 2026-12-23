@@ -454,6 +454,9 @@ def test_an_example_with_no_abilities_never_shows_an_empty_one() -> None:
 def test_the_example_shown_does_not_break_the_hint_rule_when_another_can_serve() -> None:
     course = real_course()
     leaky = next(p for p in course.problems if p.id == "probe_launch")
+    for step in leaky.steps:  # hints that point at the right option by its words
+        if step.kind == "choice":
+            step.hint = f"Think about this: {step.answer}"
     sound = real_problem("bead_on_wire")
     course.problems = [leaky, sound]
     for problem in course.problems:  # the same kinds of step, so only the hints decide
