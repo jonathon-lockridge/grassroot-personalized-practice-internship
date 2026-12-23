@@ -1,6 +1,7 @@
 """Checks for the course shapes, the loader and the course checker (step T1a)."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,8 @@ import pytest
 # checks below can break an ordinary problem (see plain_course.py).
 from plain_course import COURSE, REAL_COURSE
 
-from practice_engine.generation_checks import rule_faults
+from practice_engine.checking import check_answer
+from practice_engine.generation_checks import hint_pointers, rule_faults
 from practice_engine.models import (
     Course,
     NumberRange,
@@ -415,6 +417,37 @@ def test_a_work_lesson_hint_never_shows_its_own_answer() -> None:
     # The house rules for AI-written problems (T7c) check this, in every variant.
     for problem in work_lesson_templates():
         assert rule_faults(problem) == [], problem.id
+
+
+# The problems whose hints I had rewritten (decided 2026-12-23).
+REWRITTEN_HINTS = [
+    "skaters_rope",
+    "ballistic_pendulum",
+    "probe_launch",
+    "car_power",
+    "pucks_2d",
+    "foam_bumper",
+]
+
+
+@pytest.mark.parametrize("problem_id", REWRITTEN_HINTS)
+def test_a_rewritten_hint_does_not_give_its_answer_away(problem_id: str) -> None:
+    problem = next(p for p in load_course(REAL_COURSE).problems if p.id == problem_id)
+    # No word that only the right option has, and no hint that is its answer.
+    assert hint_pointers(problem) == {}
+    assert [fault for fault in rule_faults(problem) if "hint" in fault] == []
+    # No sum worked out for the student, like "60 × 0.80 = 40 × v" or "72 + 36".
+    for position, step in enumerate(problem.steps, start=1):
+        worked = re.search(r"[\d.)²]\s*[×+/]\s*[\d(]", step.hint)
+        assert worked is None, f"{problem_id} step {position}: {step.hint}"
+
+
+def test_the_explosion_energy_can_be_rounded_to_two_figures() -> None:
+    # 108 J, or 110 J to the two figures the question's numbers have (decided 2026-12-23).
+    problem = next(p for p in load_course(REAL_COURSE).problems if p.id == "explosion")
+    right = {typed: check_answer(problem.steps[4], typed) for typed in (108, 110, 105, 72, 111)}
+
+    assert right == {108: True, 110: True, 105: False, 72: False, 111: False}
 
 
 def test_the_work_lesson_does_not_always_start_from_the_same_principle() -> None:

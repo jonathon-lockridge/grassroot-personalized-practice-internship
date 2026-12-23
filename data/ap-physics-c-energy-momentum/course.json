@@ -1207,7 +1207,7 @@
             "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: the road and the air push on the car from outside.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs a time and a change in momentum, and neither is given."
           },
-          "hint": "You know the car's acceleration (zero at a steady speed, then 0.50 m/s²). The net force equals mass times acceleration.",
+          "hint": "Look at what you are given (forces, and how the speed is changing) and what you want (a force at one moment). Which principle works at a single moment?",
           "skill": "choose_principle",
           "ability": "pick_the_idea"
         },
@@ -1215,7 +1215,7 @@
           "prompt": "At a steady 25 m/s, how big is the driving force from the road on the tires, in newtons?",
           "kind": "number",
           "answer": 800,
-          "hint": "Steady speed means zero acceleration, so the forward force exactly balances the 800 N pushing back.",
+          "hint": "The speed isn't changing. What does that tell you about the forward and backward forces?",
           "skill": "newtons_laws",
           "ability": "work_it_out"
         },
@@ -1223,7 +1223,7 @@
           "prompt": "What power, in kilowatts, must the engine deliver?",
           "kind": "number",
           "answer": 20,
-          "hint": "P = Fv = 800 × 25 watts. Divide by 1000 for kilowatts.",
+          "hint": "Power links a force to how fast the car is moving. Check your units at the end: the question asks for kilowatts.",
           "skill": "power",
           "ability": "work_it_out"
         },
@@ -1231,7 +1231,7 @@
           "prompt": "At the moment the car is at 25 m/s, the driver begins speeding up at 0.50 m/s². What forward force, in newtons, is needed then?",
           "kind": "number",
           "answer": 1400,
-          "hint": "Forward force − 800 = ma = 1200 × 0.50.",
+          "hint": "Now the car is speeding up, so the forces no longer cancel. How big must the leftover force be for this acceleration, and what else does the forward force have to beat?",
           "skill": "newtons_laws",
           "ability": "work_it_out"
         },
@@ -1239,7 +1239,7 @@
           "prompt": "What power, in kilowatts, is the engine delivering at that moment?",
           "kind": "number",
           "answer": 35,
-          "hint": "P = Fv = 1400 × 25 watts.",
+          "hint": "The car is still at 25 m/s at that moment. Which driving force should you use now, the old one or the new one?",
           "skill": "power",
           "ability": "work_it_out"
         }
@@ -1463,6 +1463,7 @@
           "prompt": "How much kinetic energy did the break release, in joules?",
           "kind": "number",
           "answer": 108,
+          "tolerance": 2,
           "hint": "½ × 1.0 × 12² + ½ × 2.0 × 6² = 72 + 36.",
           "skill": "kinetic_energy",
           "ability": "work_it_out"
@@ -1558,7 +1559,7 @@
             "Work-energy theorem (net work equals change in kinetic energy)": "You would need the work done by the force between the pucks, which you don't know, and work has no direction.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force between the pucks and how long it lasts, which you don't know."
           },
-          "hint": "The ice is frictionless and the pucks push only on each other, so the pair's total momentum, a vector, is the same before and after.",
+          "hint": "The answer needs a direction. Which of these principles uses quantities that have one, and doesn't need the force between the pucks?",
           "skill": "choose_principle",
           "ability": "pick_the_idea"
         },
@@ -1575,7 +1576,7 @@
             "Along the first puck's starting direction, but not sideways": "Momentum is a vector, so it is also conserved in the y direction.",
             "As a total of speeds, ignoring which way each puck moves": "Momentum has a direction, so it is added as a vector, one direction at a time."
           },
-          "hint": "Momentum is a vector. Each direction keeps its own total.",
+          "hint": "Think of a push north and a push east. Can one of them cancel any part of the other?",
           "skill": "momentum_conservation",
           "ability": "pick_the_idea"
         },
@@ -1583,7 +1584,7 @@
           "prompt": "What is the second puck's x-velocity after the collision, in m/s?",
           "kind": "number",
           "answer": 3,
-          "hint": "The masses are equal, so velocities add up: 4.0 = 2.0 cos 60° + v₂ₓ.",
+          "hint": "Write the x-part of the momentum before and after the hit. How much of the first puck's final velocity points east?",
           "skill": "momentum_conservation",
           "ability": "work_it_out"
         },
@@ -1592,7 +1593,7 @@
           "kind": "number",
           "answer": -1.73,
           "tolerance": 0.03,
-          "hint": "There was no y-momentum before, so 0 = 2.0 sin 60° + v₂ᵧ.",
+          "hint": "How much momentum was there north or south before the hit? The two pucks' y-parts must still add up to that.",
           "skill": "momentum_conservation",
           "ability": "work_it_out"
         },
@@ -1601,7 +1602,7 @@
           "kind": "number",
           "answer": 3.46,
           "tolerance": 0.05,
-          "hint": "Speed = √(vₓ² + vᵧ²) = √(3.0² + 1.73²).",
+          "hint": "You have the x and y parts of the velocity, and they are at right angles. How do you get the length of the whole arrow?",
           "skill": "momentum_conservation",
           "ability": "work_it_out"
         },
@@ -1618,7 +1619,7 @@
             "No, some kinetic energy was lost to heat and sound in the collision": "Work it out: 4.0 J before, and 1.0 J + 3.0 J after, so none was lost.",
             "There is no way to tell without the collision time": "Compare kinetic energy before and after; the collision time is not needed."
           },
-          "hint": "Before: ½ × 0.50 × 4.0² = 4.0 J. After: ½ × 0.50 × 2.0² + ½ × 0.50 × 3.46² = 1.0 + 3.0 J.",
+          "hint": "What does \"elastic\" mean? Add up that quantity for the pucks at the start, then at the end, and compare.",
           "skill": "collision_types",
           "ability": "check_an_answer"
         }
@@ -1645,7 +1646,7 @@
             "Work-energy theorem (net work equals change in kinetic energy)": "You would need the work done by the force between the bullet and the wood, which you don't know.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "That needs the force of the wood on the bullet and how long the hit lasts, which you don't know."
           },
-          "hint": "The hit is so quick that the strings and gravity barely change the motion during it. The bullet and block push only on each other, so their total momentum is kept.",
+          "hint": "The hit is very short, and the bullet and block push on each other. For the two together, ask what that push can change and what it can't.",
           "skill": "choose_principle",
           "ability": "pick_the_idea"
         },
@@ -1657,7 +1658,7 @@
             "The block and bullet swing upward together (mechanical energy is conserved)",
             "The block and bullet stop for an instant at the top of the swing"
           ],
-          "hint": "Split the event into the quick collision and the slower swing that follows. Each stage keeps a different quantity.",
+          "hint": "For each stage, ask what has to happen before it can start: what is moving, and how?",
           "skill": "multi_stage",
           "ability": "order_events"
         },
@@ -1674,7 +1675,7 @@
             "Gravity does no work during the swing": "Gravity does work as the block rises, and energy conservation allows that; the trouble is the energy lost when the bullet sticks.",
             "The strings do work on the block during the swing": "The strings pull at right angles to the motion, so they do no work."
           },
-          "hint": "A collision where things stick is inelastic: most of the bullet's kinetic energy turns into heat and damage to the wood.",
+          "hint": "Take the hit and the swing one at a time. In which one could energy turn into something other than motion or height?",
           "skill": "collision_types",
           "ability": "check_an_answer"
         },
@@ -1683,7 +1684,7 @@
           "kind": "number",
           "answer": 1.98,
           "tolerance": 0.03,
-          "hint": "During the swing, energy is conserved: ½v² = gh, so v = √(2 × 9.8 × 0.20).",
+          "hint": "Look only at the swing, after the hit. What kind of energy do the block and bullet have at the bottom, and what has it turned into at the top?",
           "skill": "energy_conservation",
           "ability": "work_it_out"
         },
@@ -1692,7 +1693,7 @@
           "kind": "number",
           "answer": 398,
           "tolerance": 1.5,
-          "hint": "During the collision, momentum is conserved: 0.010 × v = (0.010 + 2.0) × 1.98.",
+          "hint": "Compare just before the hit with just after it. What is the same at both moments, and which masses are moving each time?",
           "skill": "momentum_conservation",
           "ability": "work_it_out"
         }
@@ -1719,7 +1720,7 @@
             "Work-energy theorem (net work equals change in kinetic energy)": "You don't know how hard they pull or how far each one moves, and work gives speeds, not a meeting point.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the pulling force and the time, which you don't know, and it gives momentum, not a position."
           },
-          "hint": "The rope's pulls are inside the system. With no outside force, the center of mass keeps its velocity, which is zero here.",
+          "hint": "The question asks for a place, not a speed or a force. Which of these can tell you about positions?",
           "skill": "choose_principle",
           "ability": "pick_the_idea"
         },
@@ -1727,7 +1728,7 @@
           "prompt": "How far from skater A's starting spot do they meet, in meters?",
           "kind": "number",
           "answer": 4,
-          "hint": "They meet at the center of mass: x_cm = (60 × 0 + 40 × 10) / 100, measured from skater A.",
+          "hint": "Put skater A at zero. Which point between them doesn't move as they pull, and is it closer to the heavier or the lighter skater?",
           "skill": "center_of_mass",
           "ability": "work_it_out"
         },
@@ -1735,7 +1736,7 @@
           "prompt": "At one moment skater A moves at 0.80 m/s. How fast is skater B moving then, in m/s?",
           "kind": "number",
           "answer": 1.2,
-          "hint": "Total momentum stays zero: 60 × 0.80 = 40 × v_B.",
+          "hint": "What was the skaters' total momentum before they pulled, and can the rope change it? Write each one's momentum at this moment, with its direction.",
           "skill": "momentum_conservation",
           "ability": "work_it_out"
         }
@@ -1936,7 +1937,7 @@
             "−βd² × d (the biggest force times the distance)": "That uses the biggest force, βd², for the whole squeeze, but the force starts at zero and grows.",
             "−½ × βd² × d (half the biggest force times the distance)": "Half the biggest force works only for a force that grows in a straight line, and βx² curves."
           },
-          "hint": "The force changes as the foam squeezes, so add up F dx. The work is negative because the foam pushes against the motion.",
+          "hint": "Is the foam's push the same size all through the squeeze? Ask how you find work when the force keeps changing, and what shape βx² makes on a graph.",
           "explanation": "The force changes as the foam squeezes, so the work is an integral, ∫βx² dx from 0 to d. It is negative because the foam pushes against the motion.",
           "skill": "work_variable_force",
           "ability": "write_a_relation"
@@ -2061,7 +2062,7 @@
             "Conservation of momentum (total momentum stays constant with no outside force)": "Momentum isn't conserved: Earth's gravity pulls on the probe the whole way up and slows it.",
             "Impulse-momentum theorem (impulse equals change in momentum)": "Impulse needs the force over time, and you don't know how long the climb takes."
           },
-          "hint": "With the engine off and no air, only gravity acts, and gravity has a potential energy. So K + U at launch equals K + U at the top.",
+          "hint": "List what pushes or pulls on the probe after launch. Does any of it turn energy into heat?",
           "skill": "choose_principle",
           "ability": "pick_the_idea"
         },
@@ -2078,7 +2079,7 @@
             "It escapes, because 8.0 km/s is very fast": "Fast isn't enough: escaping needs about 11.2 km/s, the speed that makes K + U zero.",
             "It escapes, because gravity gets weaker farther away": "Gravity gets weaker but never stops; with negative K + U the probe can't get very far away."
           },
-          "hint": "Per kilogram, K = ½(8000)² = 3.2 × 10⁷ J and U = −GM/R ≈ −6.25 × 10⁷ J. Their sum is negative, so the probe is bound to Earth.",
+          "hint": "For one kilogram of the probe, work out K and U at launch, using U = −GM/R. What would their sum have to be for the probe to get away for good?",
           "skill": "gravitational_energy",
           "ability": "work_it_out"
         },
@@ -2087,7 +2088,7 @@
           "kind": "number",
           "answer": 13050,
           "tolerance": 60,
-          "hint": "½v² − GM/R = −GM/r, with v in m/s. Solve for r, then divide by 1000 for km.",
+          "hint": "K + U is the same at launch and at the top. What is K at the highest point? Use U = −GMm/r, and remember that r comes out in meters.",
           "skill": "gravitational_energy",
           "ability": "work_it_out"
         },
@@ -2096,7 +2097,7 @@
           "kind": "number",
           "answer": 6680,
           "tolerance": 60,
-          "hint": "Subtract Earth's radius, 6370 km, from the distance to the center.",
+          "hint": "Your last answer is measured from Earth's center. Where does the height start from?",
           "skill": "gravitational_energy",
           "ability": "work_it_out"
         },
@@ -2113,7 +2114,7 @@
             "mgh leaves out the probe's mass, which matters for a heavy probe": "The mass cancels in both methods (½mv² = mgh), so it isn't the reason.",
             "mgh measures the height from Earth's center instead of the surface": "In mgh, h is measured from the surface; the trouble is that g isn't 9.8 m/s² far up."
           },
-          "hint": "mgh assumes g stays 9.8 m/s² all the way up. Far from Earth gravity is weaker, so each meter of climb costs less energy.",
+          "hint": "The formula mgh uses one value of g for the whole climb. Is that fair for a climb this long?",
           "skill": "gravitational_energy",
           "ability": "check_an_answer"
         }
