@@ -15,7 +15,8 @@ How it works, after each pick while practicing a lesson:
 2. If the student has fewer than `fresh_enough` problems on that skill they have not
    seen, a job is started (one at a time per lesson and skill): brainstorm a few ideas
    on that skill, take the one closest to the level, and make_problem (write, check,
-   rewrite up to 2 times, or drop; see generate.py).
+   rewrite up to 2 times, plus up to 2 more for small faults the code finds, or drop;
+   see generate.py).
 3. A problem that passed is added to the course, saved to a file (so it is there
    after a restart), and every try is written to a report next to it.
 

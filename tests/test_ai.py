@@ -180,6 +180,32 @@ def test_an_account_with_no_credit_stops_at_once_and_says_so(code: str) -> None:
     assert ai_waits == []
 
 
+def test_a_key_at_its_own_spending_limit_stops_at_once_and_says_so() -> None:
+    # Real run, 2026-12-22: the key's own limit came back as "could not be reached or was
+    # overloaded", after 4 tries, while the service was fine.
+    response = httpx.Response(429, request=REQUEST)
+    body = {"code": "api_key_spend_limit_exceeded", "type": "insufficient_quota"}
+    full = openai.RateLimitError("Limit reached.", response=response, body=body)
+    ai, stand_in = stood_in([full, full, full, full])
+
+    with pytest.raises(AIUnavailable, match="spending limit"):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+
+    assert len(stand_in.calls) == 1 and ai_waits == []
+
+
+def test_any_other_out_of_money_error_stops_at_once_too() -> None:
+    response = httpx.Response(429, request=REQUEST)
+    body = {"code": "a_new_name", "type": "insufficient_quota"}
+    empty = openai.RateLimitError("Out.", response=response, body=body)
+    ai, stand_in = stood_in([empty, empty])
+
+    with pytest.raises(AIUnavailable, match="no credit left"):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+
+    assert len(stand_in.calls) == 1
+
+
 def test_a_service_error_that_clears_up_is_not_noticed() -> None:
     down = openai.APIConnectionError(request=REQUEST)
     ai, _ = stood_in([down, '{"ok": true}'])

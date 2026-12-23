@@ -14,6 +14,7 @@ from practice_engine.ai import BudgetExceeded, FakeAI
 from practice_engine.checking import check_answer
 from practice_engine.generate import (
     MAX_REWRITES,
+    MAX_SMALL_FIXES,
     GenerationFault,
     Idea,
     _example,
@@ -628,13 +629,42 @@ def test_a_problem_that_keeps_failing_is_dropped_after_two_rewrites() -> None:
     assert report.status == "dropped" and len(report.tries) == MAX_REWRITES + 1 == 3
 
 
-def test_a_reply_in_the_wrong_shape_counts_as_a_failed_try() -> None:
+def test_a_reply_in_the_wrong_shape_is_sent_back_and_kept_in_the_report() -> None:
     ai = scripted([{"title": "broken"}, cart_reply()], [good_review()])
 
     problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
 
     assert problem is not None and report.status == "passed"
     assert len(report.tries) == 2 and report.tries[0]
+
+
+def no_ability_reply() -> dict:
+    """A problem with one small fault, which the code finds without asking the AI."""
+    reply = cart_reply()
+    reply["steps"][1]["ability"] = ""
+    return reply
+
+
+def test_a_small_fault_does_not_use_up_a_rewrite() -> None:
+    # Test runs of 2026-12-22: "the right option is the longest by far" was the only
+    # fault of a last version twice, and the problem was dropped for it.
+    writes = [cart_reply(), no_ability_reply(), cart_reply(), no_ability_reply(), cart_reply()]
+    ai = scripted(writes, [bad_review(), bad_review(), good_review()])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is not None and report.status == "passed"
+    assert len(report.tries) == 5
+
+
+def test_small_faults_that_keep_coming_still_end() -> None:
+    most = MAX_SMALL_FIXES + MAX_REWRITES + 1
+    ai = scripted([no_ability_reply()] * (most + 3), [])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is None and report.status == "dropped" and len(report.tries) == most
+    assert [role for role, _ in ai.calls] == ["write"] * most
 
 
 def test_a_shape_fault_after_a_failed_check_keeps_both_sets_of_notes() -> None:
