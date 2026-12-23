@@ -20,7 +20,11 @@ right, wrong, "could not be read", the feedback and the hint are what a student 
 The options alone, and the options with the hint, are also given to a guesser who never
 sees the question, one step at a time, to find answers that give themselves away. The
 guesser knows the subject too, so a hint counts as giving the answer away only when its
-words also point at the right option by a plain count (`_says_the_answer`).
+words also point at the right option by a plain count (`_says_the_answer`). In the same
+way, options it gets right are given to it again with the words about the subject hidden
+(`hide_subject`): right again every time, and the wording gives the answer away. Wrong,
+and it was going by what the words mean, which common sense may be enough for: the report
+lists those steps for a person to read.
 
 `verdicts` turns a step's record into causes, by rule. What this can't tell is in the
 report: how hard a step is, whether a student learns from it, or when one would quit.
@@ -56,7 +60,7 @@ from practice_engine.agent_page import (
 from practice_engine.ai import AIClient, Image
 from practice_engine.checking import can_read, read_number
 from practice_engine.formulas import equivalent
-from practice_engine.generation_checks import _plain, _quoted_in
+from practice_engine.generation_checks import _COMMON_WORDS, CUE_WORDS, _plain, _quoted_in
 from practice_engine.models import Course, Problem, Step, fill_problem
 
 # Every problem is also done by a careful student and a guesser; these are the students
@@ -78,6 +82,22 @@ _SAME_ANSWER = "That is your first answer. Change it, then check again."  # page
 # has, and at least half of them. One shared word ("work") is how a good hint reads.
 _TELLING_WORDS = 2
 _WORD = re.compile(r"[a-z]{4,}")
+# Words that say how an option is put, not what it is about. They stay when the subject's
+# words are hidden: a clue in the wording ("only", "may", "not") is made of these.
+_FORM_WORDS = (
+    _COMMON_WORDS
+    | set(CUE_WORDS)
+    | set(
+        "a all an and any are as at be but by can cannot did do either few for had has he if "
+        "in is it its less likely may might must neither no nor not nothing of often on one "
+        "or our out per she since so the to too two unless until up us was we who why within "
+        "without yes".split()
+    )
+)
+# Raised and lowered numbers and fractions, which Python counts as parts of a word.
+_SMALL_NUMBERS = "²³¹⁰⁴-⁹₀-₉¼-¾⅐-⅞"
+_ANY_WORD = re.compile(rf"[^\W\d_{_SMALL_NUMBERS}]+(?:['’][^\W\d_{_SMALL_NUMBERS}]+)*")
+_MATH = re.compile(rf"[\d{_SMALL_NUMBERS}=+−×÷/^<>≤≥≈√∫∝]")
 # What the page says when Check is pressed with nothing typed (page.js). An AI that sees
 # a number is missing leaves the box empty, which is not a slip in typing.
 _NOTHING_TYPED = {"number": "Type a number first.", "expression": "Type a formula first."}
@@ -132,6 +152,8 @@ class StepWalk(BaseModel):
     from_options: list[bool] = []  # the guesser, seeing only this step's options
     from_hint: list[bool] = []  # the guesser, seeing this step's options and hint
     guess_reason: str = ""  # why the guesser last picked the right option, in its words
+    from_wording: list[bool] = []  # the options again, with the subject's words hidden
+    wording_reason: str = ""  # why it picked the right one then
     confusions: list[Confusion] = []
     stops: list[str] = []  # why a student said they would close the page here
 
@@ -178,9 +200,14 @@ def verdicts(step: StepWalk) -> list[str]:
     - knew_it_anyway: the right second try quoted nothing on the page, so it says
       nothing about the hint.
     - right_for_the_wrong_reason: the planted mistake led to the right answer.
-    - answerable_without_question: the guesser was right every time from the options.
-    - hint_gives_away: the guesser was right every time once it had the hint, and the
-      hint's own words point at the right option.
+    - answerable_without_question: the guesser was right every time from the options, and
+      again with the subject's words hidden: the wording gives the answer away.
+    - right_from_options: right every time from the options, but not shown to go by the
+      wording: it missed with those words hidden, or that could not be tried to the end.
+      Either the AI knows the subject, or common sense is enough and the options are at
+      fault. No AI can tell which, so the report lists the step for a person to read.
+    - hint_gives_away: the guesser was right every time once it had the hint, or already
+      without it, and the hint's own words point at the right option.
     - hint_guessed: the same, but the words do not: the AI may just know the subject,
       so this is not a fault.
     - confusing_words: two students, asked apart, found the same words unclear.
@@ -207,9 +234,14 @@ def verdicts(step: StepWalk) -> list[str]:
             found.append("knew_it_anyway")
         elif step.twin is not None:
             found.append("hint_not_needed" if step.twin.correct else "hint_worked")
-    if len(step.from_options) == CLUE_TRIES and all(step.from_options):
-        found.append("answerable_without_question")
-    elif len(step.from_hint) == CLUE_TRIES and all(step.from_hint):
+    if every_time(step.from_options):
+        found.append(
+            "answerable_without_question" if every_time(step.from_wording) else "right_from_options"
+        )
+        # The guesser is not asked with the hint here, but the hint can still be at fault.
+        if _says_the_answer(step):
+            found.append("hint_gives_away")
+    elif every_time(step.from_hint):
         found.append("hint_gives_away" if _says_the_answer(step) else "hint_guessed")
     if any(
         one.who != other.who and _same_words(one.words, other.words)
@@ -217,6 +249,32 @@ def verdicts(step: StepWalk) -> list[str]:
     ):
         found.append("confusing_words")
     return found
+
+
+def every_time(tries: Sequence[bool]) -> bool:
+    """Whether the guesser was asked as often as it should be, and was right each time."""
+    return len(tries) == CLUE_TRIES and all(tries)
+
+
+def can_hide(options: Sequence[str]) -> bool:
+    """Whether hiding the words about the subject hides the subject. In options with
+    numbers or math signs it does not: "4x + 12" is still "4W1 + 12"."""
+    return not any(_MATH.search(option) for option in options)
+
+
+def hide_subject(options: Sequence[str]) -> list[str]:
+    """The options with every word about the subject replaced by a stand-in (W1, W2, ...),
+    the same word by the same one. What is left is how the options are put: their length,
+    what they share, their numbers, and small words like "not", "may" and "because"."""
+    names: dict[str, str] = {}
+
+    def stand_in(found: re.Match) -> str:
+        word = found.group().casefold()
+        if word in _FORM_WORDS:
+            return found.group()
+        return names.setdefault(word, f"W{len(names) + 1}")
+
+    return [_ANY_WORD.sub(stand_in, option) for option in options]
 
 
 def _says_the_answer(step: StepWalk) -> bool:
@@ -429,13 +487,13 @@ class _Walker:
         """Right from the options alone, or from the options and the hint? One cheap
         call about every step sorts out those it gets wrong. That call also shows it the
         other steps' options and hints, which no student has yet, so a step it got right
-        is asked about again on its own, and only those answers count."""
+        is asked about again on its own, and only those answers count. The steps it got
+        right from the options every time are then tried with their subject hidden."""
         for field, hint in (("from_options", False), ("from_hint", True)):
             asked = [
                 index
                 for index, step in enumerate(self.record.steps)
-                if step.kind == "choice"
-                and not (hint and len(step.from_options) == CLUE_TRIES and all(step.from_options))
+                if step.kind == "choice" and not (hint and every_time(step.from_options))
             ]
             if not asked:
                 continue
@@ -446,9 +504,34 @@ class _Walker:
                 while right and len(tries) < CLUE_TRIES and all(tries):
                     alone = self._guess([index], field, hint, len(tries) + 1)
                     tries.append(alone[index])
+            if not hint:
+                self._try_the_wording()
 
-    def _guess(self, asked: list[int], field: str, hint: bool, number: int) -> dict[int, bool]:
-        """One call about the steps `asked` for: which of them the guesser got right."""
+    def _try_the_wording(self) -> None:
+        """The steps the guesser got right from the options alone, again with the words
+        about the subject hidden, until it misses. Hidden options say nothing about each
+        other's steps, so one call asks about all of them. Options that can't be hidden
+        are left out."""
+        steps = self.record.steps
+        for number in range(1, CLUE_TRIES + 1):
+            left = [
+                index
+                for index, step in enumerate(steps)
+                if every_time(step.from_options)
+                and all(step.from_wording)
+                and can_hide(step.options)
+            ]
+            if not left:
+                return
+            found = self._guess(left, "from_wording", False, number, hidden=True)
+            for index, right in found.items():
+                steps[index].from_wording.append(right)
+
+    def _guess(
+        self, asked: list[int], field: str, hint: bool, number: int, hidden: bool = False
+    ) -> dict[int, bool]:
+        """One call about the steps `asked` for: which of them the guesser got right. With
+        `hidden`, the words about the subject are hidden in the options it sees."""
         shuffled, blocks = {}, []
         for index in asked:
             step = self.view["steps"][index]
@@ -456,9 +539,10 @@ class _Walker:
             options = mixed.sample(step["options"], len(step["options"]))
             shuffled[step["position"]] = step | {"options": options}
             lines = [f"Step {step['position']}"]
-            lines += [f"  {chr(65 + n)}. {option}" for n, option in enumerate(options)]
+            shown = hide_subject(options) if hidden else options
+            lines += [f"  {chr(65 + n)}. {option}" for n, option in enumerate(shown)]
             blocks.append("\n".join(lines + ([f"Hint: {step['hint']}"] if hint else [])))
-        user = "\n\n".join(blocks)
+        user = "\n\n".join(([agent_prompts.HIDDEN_NOTE] if hidden else []) + blocks)
         schema = agent_prompts.clues_schema()
         reply = self.ai.ask("student", agent_prompts.CLUES_SYSTEM, user, schema)
         picks = {
@@ -477,8 +561,9 @@ class _Walker:
             given = given_from(shuffled[step["position"]], picks.get(step["position"]))
             right = given is not None and self._send(f"{field}-{number}", index, given, 1)
             found[index] = bool(right and right["correct"])
-            if found[index] and number:  # asked about this step alone
-                self.record.steps[index].guess_reason = reasons.get(step["position"], "")
+            if found[index] and number:  # not the first call, about every step at once
+                kept = "wording_reason" if hidden else "guess_reason"
+                setattr(self.record.steps[index], kept, reasons.get(step["position"], ""))
         return found
 
     # ---------- asking and answering ----------

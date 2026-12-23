@@ -22,6 +22,8 @@ from practice_engine.agent_student import (
     Walk,
     _alike,
     _on_page,
+    can_hide,
+    hide_subject,
     verdicts,
     walk,
 )
@@ -126,7 +128,7 @@ def test_a_mistake_that_still_gives_the_right_answer_is_kept() -> None:
 def test_options_that_give_the_answer_away_are_told_from_hints_that_do() -> None:
     record, student = cart_walk(clue=lambda step, hint: True)
     choices = [s for s in record.steps if s.kind == "choice"]
-    assert choices and all("answerable_without_question" in verdicts(s) for s in choices)
+    assert "answerable_without_question" in verdicts(choices[0])
     assert all("hint_gives_away" not in verdicts(s) for s in choices)
     # One call about all of them, then each on its own.
     assert sum(part == "clues" for part, _ in student.pages) == 1 + CLUE_TRIES * len(choices)
@@ -145,6 +147,115 @@ def test_a_guess_from_options_never_sees_the_question() -> None:
     clues = [page for part, page in student.pages if part == "clues"]
     problem = fill_problem(real_problem("push_cart"), 1)
     assert clues and all(step.prompt not in page for page in clues for step in problem.steps)
+
+
+# Right from the options alone: the wording, or an AI that knows the subject? (2026-12-22)
+
+
+def test_hidden_options_keep_their_form_and_lose_their_subject() -> None:
+    options = [
+        "Early support settles it if the king agrees.",
+        "Early support does not settle it, because the king never asked.",
+        "P = 2mv/3 only",
+        "K = ½mv² or 5² or v₀",
+    ]
+    assert hide_subject(options) == [
+        "W1 W2 W3 it if the W4 W5.",
+        "W1 W2 does not W6 it, because the W4 never W7.",
+        "W8 = 2W9/3 only",
+        "W10 = ½W9² or 5² or W11₀",
+    ]
+
+
+def test_options_made_of_numbers_or_symbols_cannot_be_tried_hidden() -> None:
+    # Hidden, "4x + 12" is still "4W1 + 12": who knows the algebra still picks it.
+    assert can_hide(["The kinetic-energy loss is zero.", "It is elastic."])
+    for option in ("4x + 12", "mg/k", "½mv", "x ≤ y", "The factor 4 was added."):
+        assert not can_hide([option, "Some words."]), option
+    record, student = cart_walk(clue=lambda step, hint: True, wording=lambda step: True)
+    last = record.steps[4]
+    assert not can_hide(last.options) and last.from_wording == []
+    assert "right_from_options" in verdicts(last)
+    assert all("Step 5" not in page for part, page in student.pages if part == "wording")
+
+
+def test_an_ai_that_needs_the_subjects_words_did_not_go_by_the_wording() -> None:
+    crate = real_problem("drag_crate")
+    record, student = cart_walk(
+        problem=crate, clue=lambda step, hint: True, wording=lambda step: False
+    )
+    choices = [s for s in record.steps if s.kind == "choice"]
+    assert choices and all(s.from_wording == [False] for s in choices)
+    assert all("right_from_options" in verdicts(s) for s in choices)
+    assert all("answerable_without_question" not in verdicts(s) for s in choices)
+    # One call about all of them, and no more once each has missed.
+    assert sum(part == "wording" for part, _ in student.pages) == 1
+
+
+def test_a_step_still_right_with_its_subject_hidden_gives_itself_away() -> None:
+    crate = real_problem("drag_crate")
+    record, student = cart_walk(
+        problem=crate, clue=lambda step, hint: True, wording=lambda step: step == 1
+    )
+    first, last = record.steps[0], record.steps[3]
+    assert first.from_wording == [True] * CLUE_TRIES
+    assert "answerable_without_question" in verdicts(first)
+    assert last.from_wording == [False] and "right_from_options" in verdicts(last)
+    pages = [page for part, page in student.pages if part == "wording"]
+    assert len(pages) == CLUE_TRIES and "Step 4" in pages[0] and "Step 4" not in pages[1]
+    # Never the question, and never the options' own words.
+    filled = fill_problem(crate, record.variant)
+    for step in filled.steps:
+        assert all(step.prompt not in page for page in pages)
+        assert all(option not in page for page in pages for option in step.options or [])
+
+
+def test_a_step_the_guesser_missed_costs_no_call_about_its_wording() -> None:
+    record, student = cart_walk()
+    assert all(step.from_wording == [] for step in record.steps)
+    assert not any(part == "wording" for part, _ in student.pages)
+
+
+def test_the_wording_is_blamed_only_after_every_try() -> None:
+    # A run can stop for money between the tries, and older records have none of them.
+    step = {"step": 1, "kind": "choice", "skill_name": "s", "prompt": "p", "stored": "x"}
+    for tries in ([], [True], [True] * (CLUE_TRIES - 1), [True, False]):
+        record = StepWalk(**step, from_options=[True] * CLUE_TRIES, from_wording=tries)
+        assert verdicts(record) == ["right_from_options"], tries
+    record.from_wording = [True] * CLUE_TRIES
+    assert verdicts(record) == ["answerable_without_question"]
+
+
+def test_a_budget_stop_between_the_hidden_tries_blames_nothing() -> None:
+    problem = real_problem("push_cart")
+    student = ScriptedStudent(problem, clue=lambda step, hint: True)
+    real_ask, hidden = student.ask, []
+
+    def ask(role, system, user, schema, **kwargs):
+        if agent_prompts.HIDDEN_NOTE in user:
+            hidden.append(1)
+            if len(hidden) > 1:
+                raise BudgetExceeded("The budget is used up.")
+        return real_ask(role, system, user, schema, **kwargs)
+
+    student.ask = ask
+    record = Walk.empty("physics", problem, "shaky")
+    with pytest.raises(BudgetExceeded):
+        walk(student, real_course(), problem, "shaky", subject="physics", seed="s", into=record)
+    first = record.steps[0]
+    assert first.from_wording == [True]
+    assert "right_from_options" in verdicts(first)
+    assert "answerable_without_question" not in verdicts(first)
+
+
+def test_a_hint_that_says_the_answer_is_seen_even_when_the_options_were_enough() -> None:
+    # The guesser is not asked with the hint there, so the hint's words are counted.
+    problem = real_problem("push_cart")
+    problem.steps[0].hint = f"The right one is: {problem.steps[0].answer}"
+    record, _ = cart_walk(problem=problem, clue=lambda step, hint: True, wording=lambda step: False)
+    assert record.steps[0].from_hint == []
+    assert {"right_from_options", "hint_gives_away"} <= set(verdicts(record.steps[0]))
+    assert "hint_gives_away" not in verdicts(record.steps[4])
 
 
 def test_confusing_words_must_be_on_the_page_and_two_students_must_say_so() -> None:

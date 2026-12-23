@@ -102,6 +102,13 @@ one entry per step. After the letter, say why in one short sentence ("why"): nam
 words that gave it away, or say that you knew it from the subject, or that you guessed.
 """
 
+# Goes above the options when their subject words are hidden (agent_student.hide_subject).
+# The guesser is asked the same thing in the same words, so the two can be compared.
+HIDDEN_NOTE = (
+    "The words about the subject are hidden: each is replaced by a stand-in (W1, W2, ...), "
+    "and within a step the same word always has the same stand-in."
+)
+
 
 def _strict(fields: dict) -> dict:
     return {

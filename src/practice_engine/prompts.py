@@ -145,6 +145,14 @@ PICTURE_RUBRIC = {
     ),
 }
 
+# How a reviewer's note starts when the list of abilities has a gap (REVIEW_SYSTEM);
+# agent_report.py collects these notes.
+NO_ABILITY = "No ability on the list fits"
+# The tags are explained since the agent test runs of 2026-12-22: seeing only ids, the
+# reviewer said "force_from_potential" did not cover finding an equilibrium, which its
+# name says it does, and asked for tags that are on no list ("source interpretation").
+# In history its skill_fit notes were mostly right: the steps said the text again. So a
+# fitting name must not excuse a shallow step, now that it can see the names.
 REVIEW_SYSTEM = """You are a strict, experienced teacher reviewing one practice problem before any
 student sees it. The problem is made of steps; for each you see the question, its
 skill and ability, the stored answer, the hint shown after a wrong try, the
@@ -155,6 +163,17 @@ one shown. In such a problem, every text (questions, hints, explanations) is fil
 in from the same numbers, so its numbers change with the version too.
 A number answer is accepted within 2% of the exact value. That is on purpose, so a
 rounding difference never marks a right answer wrong: do not ask for a tighter one.
+A step's skill and ability are ids. You are given the lists they come from: judge a tag
+by the full name and meaning there, not by the words of its id. When another tag on the
+lists fits a step better, give its id in the note: the writer can only use tags on the
+lists. When a step is sound but no ability on the list is true of it, start the note with
+"No ability on the list fits step N:", say what the student does in that step, then what
+to change in it.
+A tag that fits by name is not enough: a step whose answer the problem's text, the source
+or an earlier step already says, in the same or other words, is no evidence of its skill,
+whatever its tag. Score skill_fit under 4 for it. Judging which part of a source best
+supports or weakens a claim is not such a step when the other options are also true to
+the source.
 
 Score the problem on each rubric question from 1 to 5:
 5 = excellent, 4 = good enough to give to students as it is, 3 = needs a fix,
@@ -162,6 +181,8 @@ Score the problem on each rubric question from 1 to 5:
 Be strict: a wrong answer, a second defensible answer, or a hint that gives the answer
 away is a 1 or 2. For every score under 4, write a note that says exactly what to
 change, naming the step. Leave a note empty when the score is 4 or 5.
+Check every step on every question before you score, and name every step that needs a
+change: the writer has few rewrites, so a fault kept for next time can cost the problem.
 A problem built on a picture comes with the picture itself: look at it, and judge the
 problem against what it really shows.
 """
@@ -283,8 +304,10 @@ House rules for every problem:
    option or in none, and no cue words (always, never, only, alone, regardless, exactly)
    in the wrong options alone. When options join two parts (a rule and a prediction, a
    change and its cause), pair a right and a wrong version of each part in all four
-   ways, so the student needs both parts; a part that is the same in every option tests
-   nothing. No two steps have the same right option.
+   ways, so the student needs both parts; each wrong part is a mistake a student could
+   really make, since one that the text plainly shows to be false rules out two options
+   at once; a part that is the same in every option tests nothing. No two steps have the
+   same right option.
 8. A number step's question says the unit to answer in, if there is one. A problem
    with number steps is a template, so a student who meets it again gets new numbers.
 9. Use only skills already taught. Practice this lesson's skills most.
@@ -296,7 +319,8 @@ House rules for every problem:
    wrong options are readings a student could really make. Quote the source only word
    for word, in double quotation marks. Each explanation quotes, word for word, the
    words the answer rests on. An order step orders causes and effects or stages of a
-   change, not dates to remember.
+   change, not dates to remember, and not in an order the problem's text or the source
+   already tells.
 11. A problem built around a picture (a map, diagram, chart, painting, cartoon or
    photo): the page shows it above the problem. Most steps can be answered only by
    looking at it (its labels, numbers, places, shapes or message), so a solver who never
@@ -320,11 +344,17 @@ House rules for every problem:
 12. Every step also names one ability, by its id, from the list of abilities given:
    what the student is DOING in that step (picking the idea, reading a graph, working
    a calculation through, making an inference from a text), next to its skill, what
-   they need to know. Pick the one that fits best.
+   they need to know. Choose both tags last, from what the finished question asks, by
+   their full names, not their ids: tag what the student works out or decides in that
+   step, not the topic of the whole problem or who wrote the text. Pick the ability
+   whose meaning is true of the step; change the question only when no ability on the
+   list is true of it.
 """
 # Rule 12 (decided 2026-12-21): abilities carry across courses (PRD decision 19). The
 # list itself goes in the writer's message (abilities_text), read when a problem is
-# written, so a broken abilities file never stops the page from starting.
+# written, so a broken abilities file never stops the page from starting. How to choose
+# a tag was added after the agent test runs of 2026-12-22: most steps with a wrong tag
+# had a right one on the writer's list.
 
 
 @functools.cache
@@ -391,6 +421,11 @@ and fix what fails (most of the problems sent back in real runs failed one of th
   topic or by matching words? Then make the wrong ones closer: real mistakes.
 - Read the hint beside the options. Does it say the answer's idea, or point at one
   option by a word? Point the way instead.
+- Is it built on a source? Could a student answer the step just by finding the words
+  that say the same as the right option? Then ask what follows from those words instead,
+  such as what they would mean in a new case, what they reject, or why the author put it
+  that way. Choosing which part of the source best supports or weakens a claim is fine,
+  when the other options are also true to the source, so the student must judge.
 - Is it built on a picture? Cover the picture and answer each step from the caption and
   what you know. Change every step that asks about the picture and that you can answer
   that way. Most steps must need the picture.

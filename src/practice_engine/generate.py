@@ -238,16 +238,23 @@ def _ordered_skills(course: Course, allowed: set[str]) -> list[str]:
 
 def _lesson_text(course: Course, lesson: Lesson) -> str:
     """The course, the lesson, what it teaches, and the skills a problem may use."""
-    taught = taught_skills(course, lesson)
-    general = general_skills(course)
     lines = [
         f"Course: {course.title}",
         f"Lesson: {lesson.title}",
         "What the lesson teaches:",
         *(f"- {note}" for note in lesson.notes),
         "",
-        "Skills (id: name):",
+        _skills_text(course, lesson),
     ]
+    return "\n".join(lines)
+
+
+def _skills_text(course: Course, lesson: Lesson) -> str:
+    """The skills a problem may use, by id and name, and where each is taught. The
+    writer and the reviewer read the same list."""
+    taught = taught_skills(course, lesson)
+    general = general_skills(course)
+    lines = ["Skills (id: name):"]
     for skill in course.skills:
         if skill.id not in taught:
             continue
@@ -658,7 +665,9 @@ def write_problem(
         parts += [
             "When a note says a step is recall, plugging in, a repeat, or already said, ask "
             "a different question or take the answer out of the problem's text: new wording "
-            "is not enough. Then make your last check again on every step you changed."
+            "is not enough. When a note only says that a step needs another tag, and names "
+            "one on the lists, change the tag and leave that step's words as they are. Then "
+            "make your last check again on every step you changed."
         ]
     if earlier:
         # Found in the US History run of 2026-12-14: a giveaway fixed on the second
@@ -940,6 +949,7 @@ def check_problem(
         source=source,
         picture=picture,
         image=image,
+        skills=_skills_text(course, lesson),
     )
 
 

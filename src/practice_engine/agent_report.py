@@ -25,8 +25,16 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from practice_engine.agent_student import CLUE_TRIES, FRESH_TRIES, StepWalk, Walk, verdicts
-from practice_engine.prompts import PICTURE_RUBRIC, RUBRIC
+from practice_engine.agent_student import (
+    CLUE_TRIES,
+    FRESH_TRIES,
+    StepWalk,
+    Walk,
+    can_hide,
+    every_time,
+    verdicts,
+)
+from practice_engine.prompts import NO_ABILITY, PICTURE_RUBRIC, RUBRIC
 
 # A cause is a pattern once it shows in this many different problems, or in this many
 # subjects. Below that it is one story, and one story is not a reason to change a prompt.
@@ -165,7 +173,7 @@ CAUSES: dict[str, Cause] = {
         f"{_RULES}, rule 5; _hint_faults in generation_checks.py",
     ),
     "answerable_without_question": Cause(
-        "the options alone give the answer (or the AI just knows it)",
+        "the wording of the options gives the answer, without the question",
         f"{_RULES}, rule 7; giveaway_faults in generation_checks.py",
     ),
     "right_for_the_wrong_reason": Cause(
@@ -199,7 +207,7 @@ CAUSES: dict[str, Cause] = {
     "unsorted": Cause("no known cause", "add it to CAUSES in agent_report.py"),
 }
 # Verdicts on a step that are not a fault.
-FINE = {"hint_worked", "hint_not_needed", "knew_it_anyway", "hint_guessed"}
+FINE = {"hint_worked", "hint_not_needed", "knew_it_anyway", "hint_guessed", "right_from_options"}
 # Faults that only a choice step can have, so they can't say which kind of step is better.
 _CHOICE_ONLY = {
     "few_options",
@@ -434,11 +442,25 @@ def _evidence(step: StepWalk, verdict: str) -> str:
         return f"{where}: {said}"
     picked = f"'{step.stored}' was picked {CLUE_TRIES} times out of {CLUE_TRIES}"
     why = f' It said: "{_cut(step.guess_reason, _HINT_SHOWN)}"' if step.guess_reason else ""
+    if verdict == "hint_gives_away" and every_time(step.from_options):
+        return (
+            f"{where}: the hint's own words point at '{step.stored}'. An AI picked it from the "
+            f"options alone, so it was not asked again with the hint. {hint}"
+        )
     if verdict == "hint_gives_away":
         return (
             f"{where}: seeing the options and the hint, never the question, {picked}. {hint}{why}"
         )
-    return f"{where}: seeing only the options, never the question, {picked}.{why}"
+    if every_time(step.from_wording):
+        again = "It was picked every time again with the subject's words hidden."
+        why = f' It said: "{_cut(step.wording_reason, _HINT_SHOWN)}"' if step.wording_reason else ""
+    elif not all(step.from_wording):
+        again = "With the subject's words hidden, it was missed."
+    elif not can_hide(step.options):
+        again = "The options have numbers or symbols, so the subject can't be hidden."
+    else:
+        again = "Hiding the subject's words was not tried to the end."
+    return f"{where}: seeing only the options, never the question, {picked}. {again}{why}"
 
 
 def cause_rows(found: Sequence[Finding]) -> list[CauseRow]:
@@ -498,6 +520,8 @@ def markdown(results: Results) -> str:
         _fix_next(rows, [s.name for s in results.subjects]),
         _passed_but_troubled(walks, found),
         _hints(results.subjects),
+        _options_alone(results.subjects),
+        _missing_abilities(results.subjects),
         _step_kinds(results.subjects, found),
         _free_checks(results.subjects),
         _changed_minds(results.subjects),
@@ -565,8 +589,7 @@ def _calibration(rows: Sequence[Calibration]) -> str:
         lines += [
             "",
             "What the sound problems were blamed for. Read each one: either the problem has "
-            "that fault after all, or the test is too strict. Picking the right option without "
-            "the question can also mean only that the AI knows the subject.",
+            "that fault after all, or the test is too strict.",
             "",
             *blamed,
         ]
@@ -705,6 +728,82 @@ def _hints(subjects: Sequence[SubjectResult]) -> str:
             "fault.",
         ]
     return "\n".join(lines)
+
+
+def _options_alone(subjects: Sequence[SubjectResult]) -> str:
+    """How often the guesser was right without the question, and how much of that was the
+    wording: the same steps again with the subject's words hidden, beside plain luck. Each
+    step where it was not shown to be the wording is written out, to be read by hand."""
+    lines, by_hand = [], []
+    for subject in subjects:
+        steps = [s for walked in subject.walks for s in walked.steps if s.from_options]
+        right = [s for s in steps if every_time(s.from_options)]
+        tried = [s for s in right if every_time(s.from_wording) or not all(s.from_wording)]
+        still = sum(every_time(s.from_wording) for s in tried)
+        luck = sum(1 / len(s.options) for s in tried if s.options)
+        if right:
+            counts = (len(steps), len(right), len(tried), still, f"{luck:.1f}")
+            lines.append(_row(subject.name, *counts))
+        for walked in subject.walks:
+            by_hand += [
+                f"- {walked.title} ({subject.name}), "
+                f"{_line(_evidence(step, 'right_from_options'))} {_shown_options(step)}"
+                for step in walked.steps
+                if "right_from_options" in verdicts(step)
+            ]
+    if not lines:
+        return ""
+    head = [
+        "## Do the options give the answer away?",
+        "",
+        "An AI picked an option without seeing the question. Where it was right every time, "
+        "it tried again with the words about the subject hidden, so only the way the options "
+        "are put was left. Still right every time counts as a fault of the wording. The last "
+        "column is how many a guesser with one fixed habit would get by luck: near that "
+        "number, the wording gives nothing away as a rule. Options with numbers or symbols "
+        "are not tried again, since hiding the words does not hide the subject there.",
+        "",
+        "| Subject | Choice steps tried | Right without the question | Tried again with the "
+        "subject hidden | Still right | By luck |",
+        "|---|---|---|---|---|---|",
+    ]
+    if by_hand:
+        by_hand = [
+            "",
+            "Read the options of these steps by hand. Either the AI knows the subject, or "
+            "common sense is enough to rule the wrong options out, which breaks house rule 7. "
+            "This test can't tell which, so there may be real faults here that are not counted "
+            "above.",
+            "",
+            *by_hand,
+        ]
+    return "\n".join(head + lines + by_hand)
+
+
+def _shown_options(step: StepWalk) -> str:
+    """A choice step's options, the right one first."""
+    wrong = ", ".join(f"'{option}'" for option in step.options if option != step.stored)
+    return _line(f"Options: right: '{step.stored}'; wrong: {wrong}.")
+
+
+def _missing_abilities(subjects: Sequence[SubjectResult]) -> str:
+    """The reviewer's notes that no ability on the list fits a step. Such a step is still
+    sent back, but the gap may be in the list and not in the step."""
+    lines = [
+        f"- {build.title} ({subject.name}): {_line(fault.split('): ', 1)[-1])}"
+        for subject in subjects
+        for build in subject.builds
+        for fault in dict.fromkeys(f for each in build.tries for f in each)
+        if NO_ABILITY.casefold() in fault.casefold()
+    ]
+    if not lines:
+        return ""
+    head = (
+        "The reviewer found no ability for these steps. They were sent back like any other "
+        "fault, but a sound step here is a question about the list (data/abilities.json): "
+        "should it have an ability for this?"
+    )
+    return "\n".join(["## Is an ability missing from the list?", "", head, "", *lines])
 
 
 def _step_kinds(subjects: Sequence[SubjectResult], found: Sequence[Finding]) -> str:

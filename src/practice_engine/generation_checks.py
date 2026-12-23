@@ -954,13 +954,16 @@ def review_faults(
     source: Source | None = None,
     picture: Picture | None = None,
     image: Image | None = None,
+    skills: str = "",
 ) -> list[str]:
     """Check d: one AI call grades the whole problem (answers, hints and explanations
     included) against the rubric in prompts.py, knowing the course, the lesson, and
     the lesson's other problems (`siblings`), so it can judge the level and whether
-    this problem is a new idea. A problem built on a picture is sent with the picture's
-    `image` and record, and is also scored on prompts.PICTURE_RUBRIC. A fault for every
-    item under PASS_SCORE, with the reviewer's note; an item it did not score counts as 1."""
+    this problem is a new idea. It sees the abilities and `skills` (the text the writer
+    got) a step may be tagged with, by name, so it can judge the tags. A problem built on
+    a picture is sent with the picture's `image` and record, and is also scored on
+    prompts.PICTURE_RUBRIC. A fault for every item under PASS_SCORE, with the reviewer's
+    note; an item it did not score counts as 1."""
     filled = fill_problem(problem, 1)
     shown: dict = {"problem": filled.model_dump(exclude_none=True, exclude={"id", "generated"})}
     if source is not None:
@@ -1008,6 +1011,9 @@ def review_faults(
         f"Lesson: {lesson.title}\n"
         "What the lesson teaches:\n"
         + "\n".join(f"- {note}" for note in lesson.notes)
+        + "\n\nWhat a step may be tagged with.\n"
+        + (f"{skills}\n" if skills else "")
+        + prompts.abilities_text()
         + f"\n\nRubric:\n{rubric}\n\n"
         "The lesson's other problems:\n"
         + (json.dumps(others, ensure_ascii=False, indent=1) if others else "none yet")

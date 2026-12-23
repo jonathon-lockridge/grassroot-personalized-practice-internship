@@ -670,6 +670,17 @@ def test_make_problem_sends_a_missing_ability_back_as_a_note() -> None:
     assert "step 2: it names no ability" in second_write
 
 
+def test_the_reviewer_is_shown_the_same_skills_as_the_writer() -> None:
+    ai = scripted([cart_reply()], [good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    seen = {role: user for role, user in ai.calls}
+    listed = [line for line in seen["write"].splitlines() if line.startswith("- work_")]
+    assert len(listed) > 1 and any("(this lesson)" in line for line in listed)
+    assert all(line in seen["review"] for line in listed)
+
+
 def test_a_rewrite_is_told_to_change_the_question_not_only_its_words() -> None:
     # A history problem kept the same text for 3 tries, so its step 1 kept restating it
     # (agent test run, 2026-12-22).
@@ -702,6 +713,50 @@ def test_no_step_may_be_recall_or_plugging_in_at_any_difficulty() -> None:
     assert "explanation" in rules.split("3. ")[1].split("4. ")[0]  # said there counts too
     for text in (prompts.IDEAS_SYSTEM, prompts.CHOOSE_SYSTEM):
         assert "one formula" in " ".join(text.split())
+
+
+def test_tags_are_chosen_last_from_the_finished_question() -> None:
+    # After runs, 2026-12-22: steps carried the tag of the whole problem ("collision
+    # types" on a kinetic energy calculation), or an ability stretched to fit.
+    rule = " ".join(prompts.HOUSE_RULES.split("\n12. ")[1].split())
+    assert "last, from what the finished question asks" in rule and "not their ids" in rule
+    assert "not the topic of the whole problem" in rule
+    # Saying what a text says is no step at all (rules 3 and 10), so it has no tag.
+    assert "says what a text says" not in rule
+    # The list is a draft: a question is changed only when no ability is true of it.
+    assert "change the question only when no ability" in rule
+
+
+def test_a_note_about_a_tag_alone_changes_the_tag_alone() -> None:
+    # A problem told to retag one step was rebuilt instead, and lost a sound answer.
+    ai = scripted([cart_reply(), cart_reply()], [bad_review(), good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    first, second = [user for role, user in ai.calls if role == "write"]
+    told = "change the tag and leave that step's words as they are"
+    assert told in second and told not in first
+
+
+def test_a_step_on_a_source_asks_more_than_to_find_its_words() -> None:
+    # In 5 of 6 history problems of one run a step's right option said a sentence of the
+    # source again (2026-12-22). Pictures had a last check of their own; sources had none.
+    last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
+    assert "Is it built on a source?" in last_check
+    assert "by finding the words that say the same" in last_check
+    assert "ask what follows from those words instead" in last_check
+    # Weighing which line backs a claim is thinking, though the answer is a line.
+    assert "best supports or weakens a claim is fine" in last_check
+    assert "also true to the source" in last_check
+    rule = " ".join(prompts.HOUSE_RULES.split("\n10. ")[1].split("\n11. ")[0].split())
+    assert "not in an order the problem's text or the source already tells" in rule
+
+
+def test_each_half_of_a_two_part_option_is_a_real_mistake() -> None:
+    # Pairing the parts all four ways lets one plainly false half rule out two options.
+    rule = " ".join(prompts.HOUSE_RULES.split("\n7. ")[1].split("\n8. ")[0].split())
+    assert "each wrong part is a mistake a student could really make" in rule
+    assert "rules out two options at once" in rule
 
 
 def test_the_options_alone_may_not_show_which_is_right() -> None:
