@@ -6,8 +6,8 @@ sound problem should show no fault at all. A break that goes unnoticed, or a sou
 problem that is blamed, means the test needs fixing first. Every kind of planted mistake
 that a real run uses gets a turn. A walk that stopped early tested nothing, and says so.
 
-The breaks: a wrong answer stored, a hint that tells the answer, hints and feedback that
-say nothing, and a given number left out.
+The breaks: a wrong answer stored, a hint that tells the answer, options whose wording
+tells the answer, hints and feedback that say nothing, and a given number left out.
 
 How to read this file: see models.py.
 """
@@ -42,6 +42,19 @@ def telling_hint(problem: Problem) -> Problem | None:
     for step in spoiled.steps:
         if step.kind == "choice":
             step.hint = f"The right one is: {step.answer}"
+            return spoiled
+    return None
+
+
+def telling_options(problem: Problem) -> Problem | None:
+    """The first choice step's wrong options are all put the same careless way, so the
+    right one stands out to a student who knows nothing."""
+    spoiled = problem.model_copy(deep=True)
+    for step in spoiled.steps:
+        if step.kind == "choice" and step.options:
+            said = {o: o if o == step.answer else f"Only this, always: {o}" for o in step.options}
+            step.options = list(said.values())
+            step.feedback = {said[option]: why for option, why in (step.feedback or {}).items()}
             return spoiled
     return None
 
@@ -100,6 +113,12 @@ SPOILS = (
         missing_number,
         "impatient",
         ("unfair_or_wrong_key", "unclear", "stuck_typing", "no_answer"),
+    ),
+    Spoil(
+        "options whose wording tells the answer",
+        telling_options,
+        "misreader",
+        ("answerable_without_question",),
     ),
 )
 

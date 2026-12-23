@@ -372,6 +372,22 @@ def test_the_hint_table_puts_each_verdict_in_its_own_column() -> None:
     assert cells(part_of(text, "Did the hints help?"), "physics")[1:] == list("43215")
 
 
+def test_an_answer_the_ai_knew_is_counted_apart_and_is_no_fault() -> None:
+    picked = {"from_options": [True] * CLUE_TRIES, "options": ["x", "y", "z", "w"]}
+    knew = [step(n, **picked, from_wording=[False]) for n in (1, 2, 3)]
+    gives = step(4, **picked, from_wording=[True] * CLUE_TRIES, wording_reason="The odd one.")
+    missed = step(5, from_options=[False], options=["x", "y"])
+    subject = result(walks=[a_walk("w", *knew, gives, missed)])
+
+    found = findings(Results(run="r", budget=1, subjects=[subject]))
+    assert [(f.cause, f.step) for f in found] == [("answerable_without_question", 4)]
+    assert "with the subject's words hidden" in found[0].evidence
+    assert "The odd one." in found[0].evidence
+    part = part_of(report_on(subject), "Do the options give the answer away?")
+    assert cells(part, "physics") == ["physics", "5", "4", "1", "1.0"]
+    assert "can't tell" in part
+
+
 def test_kinds_of_step_are_compared_only_on_faults_any_kind_can_have() -> None:
     clue = {"from_options": [True] * CLUE_TRIES}
     number = {"kind": "number", "careful": [miss()] * 3, "same_wrong": True}

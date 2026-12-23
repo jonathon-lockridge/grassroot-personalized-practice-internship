@@ -22,6 +22,7 @@ from practice_engine.agent_student import (
     Walk,
     _alike,
     _on_page,
+    hide_subject,
     verdicts,
     walk,
 )
@@ -145,6 +146,60 @@ def test_a_guess_from_options_never_sees_the_question() -> None:
     clues = [page for part, page in student.pages if part == "clues"]
     problem = fill_problem(real_problem("push_cart"), 1)
     assert clues and all(step.prompt not in page for page in clues for step in problem.steps)
+
+
+# Right from the options alone: the wording, or an AI that knows the subject? (2026-12-22)
+
+
+def test_hidden_options_keep_their_form_and_lose_their_subject() -> None:
+    options = [
+        "Early support settles it if the king agrees.",
+        "Early support does not settle it, because the king never asked.",
+        "P = 2mv/3 only",
+    ]
+    assert hide_subject(options) == [
+        "W1 W2 W3 it if the W4 W5.",
+        "W1 W2 does not W6 it, because the W4 never W7.",
+        "W8 = 2W9/3 only",
+    ]
+
+
+def test_an_ai_that_needs_the_subjects_words_knew_the_answer() -> None:
+    record, student = cart_walk(clue=lambda step, hint: True, wording=lambda step: False)
+    choices = [s for s in record.steps if s.kind == "choice"]
+    assert choices and all(s.from_wording == [False] for s in choices)
+    assert all("knew_from_options" in verdicts(s) for s in choices)
+    assert all("answerable_without_question" not in verdicts(s) for s in choices)
+    # One call about all of them, and no more once each has missed.
+    assert sum(part == "wording" for part, _ in student.pages) == 1
+
+
+def test_a_step_still_right_with_its_subject_hidden_gives_itself_away() -> None:
+    record, student = cart_walk(clue=lambda step, hint: True, wording=lambda step: step == 1)
+    first, last = [s for s in record.steps if s.kind == "choice"]
+    assert first.from_wording == [True] * CLUE_TRIES
+    assert "answerable_without_question" in verdicts(first)
+    assert last.from_wording == [False] and "knew_from_options" in verdicts(last)
+    pages = [page for part, page in student.pages if part == "wording"]
+    assert len(pages) == CLUE_TRIES and "Step 5" not in pages[1]
+    # Never the question, and never the options' own words.
+    filled = fill_problem(real_problem("push_cart"), record.variant)
+    for step in filled.steps:
+        assert all(step.prompt not in page for page in pages)
+        assert all(option not in page for page in pages for option in step.options or [])
+
+
+def test_a_step_the_guesser_missed_costs_no_call_about_its_wording() -> None:
+    record, student = cart_walk()
+    assert all(step.from_wording == [] for step in record.steps)
+    assert not any(part == "wording" for part, _ in student.pages)
+
+
+def test_a_record_made_before_the_wording_was_tried_reads_as_before() -> None:
+    old = {"step": 1, "kind": "choice", "skill_name": "s", "prompt": "p", "stored": "x"}
+    assert verdicts(StepWalk(**old, from_options=[True] * CLUE_TRIES)) == [
+        "answerable_without_question"
+    ]
 
 
 def test_confusing_words_must_be_on_the_page_and_two_students_must_say_so() -> None:

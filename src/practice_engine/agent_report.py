@@ -165,7 +165,7 @@ CAUSES: dict[str, Cause] = {
         f"{_RULES}, rule 5; _hint_faults in generation_checks.py",
     ),
     "answerable_without_question": Cause(
-        "the options alone give the answer (or the AI just knows it)",
+        "the wording of the options gives the answer, without the question",
         f"{_RULES}, rule 7; giveaway_faults in generation_checks.py",
     ),
     "right_for_the_wrong_reason": Cause(
@@ -199,7 +199,7 @@ CAUSES: dict[str, Cause] = {
     "unsorted": Cause("no known cause", "add it to CAUSES in agent_report.py"),
 }
 # Verdicts on a step that are not a fault.
-FINE = {"hint_worked", "hint_not_needed", "knew_it_anyway", "hint_guessed"}
+FINE = {"hint_worked", "hint_not_needed", "knew_it_anyway", "hint_guessed", "knew_from_options"}
 # Faults that only a choice step can have, so they can't say which kind of step is better.
 _CHOICE_ONLY = {
     "few_options",
@@ -438,7 +438,12 @@ def _evidence(step: StepWalk, verdict: str) -> str:
         return (
             f"{where}: seeing the options and the hint, never the question, {picked}. {hint}{why}"
         )
-    return f"{where}: seeing only the options, never the question, {picked}.{why}"
+    if not step.from_wording:  # a run made before the wording was tried
+        again = " Whether the AI just knew it was not tried."
+    else:
+        again = " It was picked every time again with the subject's words hidden."
+        why = f' It said: "{_cut(step.wording_reason, _HINT_SHOWN)}"' if step.wording_reason else ""
+    return f"{where}: seeing only the options, never the question, {picked}.{again}{why}"
 
 
 def cause_rows(found: Sequence[Finding]) -> list[CauseRow]:
@@ -498,6 +503,7 @@ def markdown(results: Results) -> str:
         _fix_next(rows, [s.name for s in results.subjects]),
         _passed_but_troubled(walks, found),
         _hints(results.subjects),
+        _options_alone(results.subjects),
         _step_kinds(results.subjects, found),
         _free_checks(results.subjects),
         _changed_minds(results.subjects),
@@ -565,8 +571,7 @@ def _calibration(rows: Sequence[Calibration]) -> str:
         lines += [
             "",
             "What the sound problems were blamed for. Read each one: either the problem has "
-            "that fault after all, or the test is too strict. Picking the right option without "
-            "the question can also mean only that the AI knows the subject.",
+            "that fault after all, or the test is too strict.",
             "",
             *blamed,
         ]
@@ -705,6 +710,38 @@ def _hints(subjects: Sequence[SubjectResult]) -> str:
             "fault.",
         ]
     return "\n".join(lines)
+
+
+def _options_alone(subjects: Sequence[SubjectResult]) -> str:
+    """How often the guesser was right without the question, and how much of that was the
+    wording: the same steps again with the subject's words hidden, beside plain luck."""
+    lines = []
+    for subject in subjects:
+        steps = [s for walked in subject.walks for s in walked.steps if s.from_options]
+        right = [s for s in steps if len(s.from_options) == CLUE_TRIES and all(s.from_options)]
+        tried = [s for s in right if s.from_wording]
+        if tried:
+            still = sum(len(s.from_wording) == CLUE_TRIES and all(s.from_wording) for s in tried)
+            luck = sum(1 / len(s.options) for s in tried if s.options)
+            lines.append(_row(subject.name, len(steps), len(right), still, f"{luck:.1f}"))
+    if not lines:
+        return ""
+    head = [
+        "## Do the options give the answer away?",
+        "",
+        "An AI picked an option without seeing the question. Where it was right every time, "
+        "it tried again with the words about the subject hidden, so only the way the options "
+        "are put was left. Still right every time counts as a fault of the wording. The last "
+        "column is how many a guesser with one fixed habit would get by luck: near that "
+        "number, the wording gives nothing away as a rule. In the other steps the AI knows "
+        "the subject or common sense is enough, and this test can't tell which: read those "
+        "options yourself.",
+        "",
+        "| Subject | Choice steps tried | Right without the question | Still right with the "
+        "subject hidden | By luck |",
+        "|---|---|---|---|---|",
+    ]
+    return "\n".join(head + lines)
 
 
 def _step_kinds(subjects: Sequence[SubjectResult], found: Sequence[Finding]) -> str:

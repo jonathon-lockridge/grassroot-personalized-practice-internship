@@ -7,11 +7,13 @@ problem, which a real one never sees. No test reaches the real service.
 
 import functools
 import re
+from itertools import permutations
 
 from ai_fakes import view_in
 
 from practice_engine import agent_prompts
 from practice_engine.agent_page import _skimmed_sentences
+from practice_engine.agent_student import hide_subject
 from practice_engine.generate import problem_to_reply
 from practice_engine.models import TEMPLATE_VARIANTS, Problem, Source, fill_problem, is_template
 
@@ -38,10 +40,28 @@ def _skimmed(prompt: str) -> str:
     return " ".join(_skimmed_sentences(prompt))
 
 
+@functools.cache
+def _outline_of(options: tuple[str, ...]) -> list[str]:
+    """Options with every stand-in written the same, whatever order they are in."""
+    return sorted(re.sub(r"W\d+", "W", option) for option in hide_subject(options))
+
+
+def _as_shown(options, block: str) -> str | None:
+    """A block of options whose subject words are hidden, with the words put back, or None
+    when it shows other options."""
+    shown = re.findall(r"^  [A-Z]\. (.*)$", block, re.MULTILINE)
+    if sorted(re.sub(r"W\d+", "W", line) for line in shown) != _outline_of(tuple(options)):
+        return None
+    order = next((o for o in permutations(options) if hide_subject(o) == shown), None)
+    return order and "\n".join(f"  {chr(65 + n)}. {option}" for n, option in enumerate(order))
+
+
 class ScriptedStudent:
     """`careful(step, try_number)`, `second(step, hint_shown)` and `clue(step, hint_shown)`
-    say whether to be right there; `skimming(step)` is for the impatient student, who is
-    sent less of the problem. `pages` keeps every page sent, by the part played."""
+    say whether to be right there; `wording(step)` is for the options with the subject's
+    words hidden (the same as `clue` without a hint, if not given); `skimming(step)` is
+    for the impatient student, who is sent less of the problem. `pages` keeps every page
+    sent, by the part played."""
 
     def __init__(
         self,
@@ -52,12 +72,13 @@ class ScriptedStudent:
         planted=lambda step: False,
         says=lambda part, step: {},
         skimming=lambda step: True,
+        wording=None,
         cost: float = 0.0,
     ) -> None:
         self.versions = _versions(problem.model_dump_json())
         self.careful, self.second, self.clue = careful, second, clue
         self.planted, self.says, self.cost = planted, says, cost
-        self.skimming = skimming
+        self.skimming, self.wording = skimming, wording
         self.spent_usd = 0.0
         self.pages: list[tuple[str, str]] = []
         self._tried: dict[str, int] = {}
@@ -69,6 +90,11 @@ class ScriptedStudent:
             or any(step.prompt in user for step in version.steps)
             or any(
                 step.options and all(f". {option}" in user for option in step.options)
+                for step in version.steps
+            )
+            or any(
+                step.options and _as_shown(step.options, block)
+                for block in (user.split("\n\n") if agent_prompts.HIDDEN_NOTE in user else ())
                 for step in version.steps
             )
             for version in self.versions
@@ -83,9 +109,10 @@ class ScriptedStudent:
             agent_prompts.SECOND_TRY_SYSTEM: "second",
             agent_prompts.CLUES_SYSTEM: "clues",
         }[system]
-        self.pages.append((part, user))
+        hidden = agent_prompts.HIDDEN_NOTE in user
+        self.pages.append(("wording" if hidden else part, user))
         if part == "clues":
-            return self._clues(user)
+            return self._wording(user) if hidden else self._clues(user)
         whole = [v for v in self.versions if v.prompt in user]
         seen = whole or [v for v in self.versions if _skimmed(v.prompt) in user]
         problem = (seen or self.versions)[0]
@@ -145,6 +172,20 @@ class ScriptedStudent:
             )
             right = self.clue(number, "Hint: " in block)
             answers.append({"step": number, "answer": self._answer(step, block, right)})
+        return {"answers": answers}
+
+    def _wording(self, user: str) -> dict:
+        """The guesses from options whose subject words are hidden."""
+        answers = []
+        for block in user.split("\n\n"):
+            found = re.search(r"^Step (\d+)$", block, re.MULTILINE)
+            if not found:
+                continue
+            number = int(found.group(1))
+            pairs = ((v.steps[number - 1], block) for v in self.versions)
+            step, page = next((s, p) for s, b in pairs if (p := _as_shown(s.options, b)))
+            right = self.wording(number) if self.wording else self.clue(number, False)
+            answers.append({"step": number, "answer": self._answer(step, page, right)})
         return {"answers": answers}
 
 

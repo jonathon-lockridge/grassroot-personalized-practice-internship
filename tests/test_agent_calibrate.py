@@ -15,6 +15,7 @@ from practice_engine.agent_calibrate import (
     empty_hints,
     missing_number,
     telling_hint,
+    telling_options,
     wrong_key,
 )
 from practice_engine.agent_student import PROFILES, Walk, walk
@@ -40,6 +41,9 @@ def test_each_way_of_breaking_a_problem_does_what_it_says() -> None:
     cart = real_problem("push_cart")
     assert wrong_key(cart).steps[0].answer != cart.steps[0].answer
     assert cart.steps[0].answer in telling_hint(cart).steps[0].hint
+    first = telling_options(cart).steps[0]
+    assert first.answer == cart.steps[0].answer
+    assert sum(option.startswith("Only this, always") for option in first.options) == 3
     assert len({step.hint for step in empty_hints(cart).steps}) == 1
     left_out = missing_number(real_problem("timed_push"))
     assert "some" in fill_problem(left_out, 1).prompt
@@ -57,7 +61,10 @@ def honest(problem, sound):
         not (changed[step - 1] or (left_out and problem.steps[step - 1].kind == "number"))
     )
     student.second = lambda step, hint: hint and not empty
-    student.clue = lambda step, hint: hint and "The right one is" in problem.steps[step - 1].hint
+    student.clue = lambda step, hint: (
+        (hint and "The right one is" in problem.steps[step - 1].hint)
+        or any(o.startswith("Only this") for o in problem.steps[step - 1].options or [])
+    )
     return student
 
 
@@ -115,8 +122,8 @@ def test_leaving_the_box_empty_notices_the_missing_number() -> None:
             )
         return student
 
-    row = rows(leaves_it_empty)[-1]
-    assert row.spoiled == "a given number left out" and row.found is True
+    row = next(r for r in rows(leaves_it_empty) if r.spoiled == "a given number left out")
+    assert row.found is True
     assert "no_answer" in row.said[0]
 
 
@@ -129,7 +136,7 @@ def test_a_walk_that_broke_tests_nothing_and_never_passes() -> None:
         return Walk.empty("physics", problem, profile).model_copy(update={"stopped": "It broke."})
 
     found = list(calibrate(real_course().problems, broken))
-    assert [row.found for row in found] == [None] * 8
+    assert [row.found for row in found] == [None] * 2 * len(SPOILS)
     assert all(row.said == ["It broke."] for row in found)
 
 
@@ -151,10 +158,11 @@ def test_the_command_puts_it_first_and_keeps_it_out_of_the_failures(tmp_path, mo
     assert all(row["found"] for row in report["results"]["calibration"])
     assert not [f for f in report["findings"] if f["source"] == "student"]
     text = (out / "c" / "report-calibration.md").read_text()
+    every = f"{len(SPOILS)} of {len(SPOILS)}"
     assert (
         "Can the test itself be trusted?" in text
-        and "noticed 4 of 4" in text
-        and "left 4 of 4" in text
+        and f"noticed {every}" in text
+        and f"left {every}" in text
     )
 
 
