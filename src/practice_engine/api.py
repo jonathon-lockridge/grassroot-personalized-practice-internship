@@ -48,7 +48,9 @@ The requests:
   each with its id, name, what it means, its number from 0 to 1, how many first
   tries practiced it, and the titles of the courses it was practiced in. Only
   abilities with at least one first try are listed. The other courses (courses.py)
-  are loaded once, when the server starts.
+  are loaded when the server starts, and what is written for them later counts too.
+  The list is read once, at the start; if it can't be read, this request is refused
+  (503) and no problems are written live until a restart, and practice goes on.
 - POST /api/report {nickname, problem_id, reason, note}: a student reports a problem
   (T7i). From then on it is not picked for anyone, and live writing does not count it
   as a fresh problem, until someone checks it and clears the report
@@ -80,10 +82,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from practice_engine import __version__
-from practice_engine.abilities import load_abilities
+from practice_engine.abilities import shared_abilities
 from practice_engine.ai import AIClient, AIConfigError, client_from_env, read_env_file
 from practice_engine.checking import can_read, check_answer, why_unreadable
-from practice_engine.courses import DATA, generated_file, load_every_course
+from practice_engine.courses import DATA, load_every_course
 from practice_engine.formulas import pretty, show_number, to_latex
 from practice_engine.generate import picture_saved
 from practice_engine.live import LiveWriter, load_generated
@@ -103,6 +105,7 @@ from practice_engine.models import (
     Step,
     StepAnswer,
     fill_problem,
+    generated_file,
     is_template,
     load_course,
     picture_path,
@@ -195,11 +198,18 @@ def create_app(
     head start from those abilities (T11f); off, mastery is exactly as without it.
     Stops with a ValueError if the course file has faults.
     """
+    # The shared list of abilities, read once. If it can't be read, practice goes on,
+    # but without the page's abilities and without live writing until a restart.
+    try:
+        listed = shared_abilities()
+    except ValueError as error:
+        listed = None
+        print(f"The list of abilities could not be read, so none are shown: {error}")
     course = load_course(course_path)
     # The course's folder: its saved pictures are in folder/pictures (decided 2026-12-16).
     folder = Path(course_path).parent
     # Problems may still be on their way: written lesson by lesson, or live.
-    faults = validate_course(course, growing=True)
+    faults = validate_course(course, growing=True, check_abilities=listed is not None)
     if faults:
         raise ValueError("The course file has faults:\n" + "\n".join(faults))
     # A course problem on a picture whose saved copy is missing cannot be answered, so
@@ -236,10 +246,12 @@ def create_app(
         )
     # Every other course in the data folder, loaded once here, so a student's answers
     # there count toward their abilities (T11d). A broken one is left out with a line.
-    every_other, left_out = load_every_course(data_folder)
+    # What is written for them later is picked up as it comes (other_courses).
+    others, left_out = load_every_course(
+        data_folder, course, course_path, check_abilities=listed is not None
+    )
     for line in left_out:
         print(line)
-    others = [other for other in every_other if other.id != course.id]
     lessons = {lesson.id: lesson for unit in course.units for lesson in unit.lessons}
     # Lesson id -> the skills taught up to and including it, in curriculum order.
     taught_by: dict[str, set[str]] = {}
@@ -287,7 +299,7 @@ def create_app(
         history = load_history(db, fixed, nickname)
         if not head_start:
             return load_mastery(db, fixed, nickname), history
-        answered = load_every_answer(db, others, nickname)
+        answered = load_every_answer(db, other_courses(), nickname)
         starts = head_start_for(fixed, nickname, answered, history)
         return load_mastery(db, fixed, nickname, starts), history
 
@@ -360,9 +372,14 @@ def create_app(
         list, so one request works on one unchanging list from start to end."""
         return course.model_copy(update={"problems": list(course.problems)})
 
-    def every_course() -> list[Course]:
-        """This course as it is now, then every other course in the data folder."""
-        return [snapshot(), *others]
+    def other_courses() -> list[Course]:
+        """Every other course in the data folder, with the problems written for it so
+        far, by another server or the writing command too. A file is read again only
+        when it has changed, and then only the new problems are checked."""
+        for known in others:
+            for line in known.refresh():
+                print(line)
+        return [known.course for known in others]
 
     def next_batch(db, nickname: str) -> list[dict]:
         moment = now()
@@ -515,11 +532,9 @@ def create_app(
 
     @app.post("/api/abilities")
     def abilities_view(request: StartRequest) -> dict:
-        try:
-            listed = load_abilities()
-        except (OSError, ValueError):  # missing, unreadable or not a sound list
-            raise HTTPException(503, "The list of abilities can't be read right now.") from None
-        courses = every_course()
+        if listed is None:  # it could not be read when the server started
+            raise HTTPException(503, "The list of abilities can't be read right now.")
+        courses = [snapshot(), *other_courses()]
         titles = {known.id: known.title for known in courses}
         with closing(open_storage(db_path)) as db:
             answered = load_every_answer(db, courses, request.nickname)
@@ -737,11 +752,11 @@ def head_start_on(settings: Mapping[str, str]) -> bool:
 
 
 def _app_from_settings() -> FastAPI:
-    """The app `uvicorn practice_engine.api:app` serves. Problems written earlier are
-    kept in data/generated/<course folder>/problems.json. Live writing is on when the
-    .env file has an OpenAI key (see .env.example) and LIVE_WRITING is not "off"; a
-    wrong setting is said in one sentence, and practice runs without it. The head
-    start is on only with HEAD_START=on."""
+    """The app `uvicorn practice_engine.api:app` serves (see __getattr__ below). Problems
+    written earlier are kept in data/generated/<course folder>/problems.json. Live
+    writing is on when the .env file has an OpenAI key (see .env.example) and
+    LIVE_WRITING is not "off"; a wrong setting is said in one sentence, and practice
+    runs without it. The head start is on only with HEAD_START=on."""
     # The .env file's settings, with the shell's winning; os.environ is left as it is.
     settings = {**read_env_file(REPO / ".env"), **os.environ}
     course_path = Path(settings.get("PRACTICE_COURSE") or DEFAULT_COURSE)
@@ -764,4 +779,11 @@ def _app_from_settings() -> FastAPI:
     )
 
 
-app = _app_from_settings()
+def __getattr__(name: str) -> object:
+    """Python calls this when this file is asked for a name it does not have. The `app`
+    uvicorn serves is built here, the first time it is asked for, so a test or a command
+    that only imports this file never loads the real courses or reads the .env file."""
+    if name != "app":
+        raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
+    app = globals()["app"] = _app_from_settings()
+    return app

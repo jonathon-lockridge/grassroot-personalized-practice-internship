@@ -4,6 +4,7 @@ No test here reaches the real service: the fake AI replays scripted replies, and
 OpenAI client is given a stand-in for the library's own client.
 """
 
+import json
 import os
 from types import SimpleNamespace
 
@@ -109,7 +110,7 @@ class StandIn:
     def create(self, **arguments):
         self.calls.append(arguments)
         outcome = self.outcomes.pop(0)
-        if isinstance(outcome, Exception):
+        if isinstance(outcome, BaseException):
             raise outcome
         usage = SimpleNamespace(input_tokens=1000, output_tokens=500)
         return SimpleNamespace(output_text=outcome, usage=usage)
@@ -296,3 +297,156 @@ def test_a_refused_request_is_its_own_kind_of_unavailable() -> None:
     with pytest.raises(AIRefused, match="400"):
         ai.ask("ideas", "sys", "user", {"type": "object"})
     assert issubclass(AIRefused, AIUnavailable) and len(stand_in.calls) == 1
+
+
+# Real run (2026-12-21): one request got no reply, and with the library's 10-minute wait
+# and 3 retries the run hung for 40 minutes before it stopped.
+
+
+def test_each_request_waits_a_limited_time_for_its_reply() -> None:
+    from practice_engine.ai import REPLY_TIMEOUT
+
+    ai, stand_in = stood_in(["{}"])
+    ai.ask("ideas", "sys", "user", {"type": "object"})
+    waits = stand_in.calls[0]["timeout"]
+    assert waits.read == REPLY_TIMEOUT <= 300
+    # A plain 300 would also wait 300 seconds to connect (review, 2026-12-22).
+    assert waits.connect <= 10
+
+
+def test_a_reply_that_never_comes_stops_the_run_after_two_waits() -> None:
+    slow = openai.APITimeoutError(request=REQUEST)
+    ai, stand_in = stood_in([slow, slow, "{}"])
+
+    with pytest.raises(AIUnavailable, match="too long"):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+
+    assert len(stand_in.calls) == 2
+
+
+def test_one_slow_reply_is_tried_again() -> None:
+    slow = openai.APITimeoutError(request=REQUEST)
+    ai, stand_in = stood_in([slow, '{"a": 1}'])
+
+    assert ai.ask("ideas", "sys", "user", {"type": "object"}) == {"a": 1}
+
+
+# Money and stops (review, 2026-12-22).
+
+
+def no_connection() -> openai.APITimeoutError:
+    """The library's error when it never even connected, as it raises it."""
+    error = openai.APITimeoutError(request=REQUEST)
+    error.__cause__ = httpx.ConnectTimeout("timed out")
+    return error
+
+
+def test_a_connection_never_made_is_tried_again_like_an_outage() -> None:
+    ai, stand_in = stood_in([no_connection()] * 4)
+
+    with pytest.raises(AIUnavailable, match="could not be reached"):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+
+    assert len(stand_in.calls) == 4 and ai_waits == [5, 20, 60]
+    assert ai.unanswered == 0  # nothing was sent, so nothing can cost money
+
+
+def test_mixed_failures_are_reported_as_they_were() -> None:
+    down = openai.APIConnectionError(request=REQUEST)
+    slow = openai.APITimeoutError(request=REQUEST)
+    for outcomes in ([slow, down, slow], [down, down, down, slow]):
+        ai, _ = stood_in(outcomes)
+        with pytest.raises(AIUnavailable, match="too long") as stopped:
+            ai.ask("ideas", "sys", "user", {"type": "object"})
+        assert "in a row" not in str(stopped.value)
+
+
+def test_a_request_with_no_reply_is_counted_and_said_beside_the_cost() -> None:
+    from practice_engine.ai import spent_text
+
+    ai, _ = stood_in([openai.APITimeoutError(request=REQUEST), "{}", "{}"])
+    ai.ask("ideas", "sys", "user", {"type": "object"})
+
+    assert ai.spent_usd == pytest.approx(0.002) and ai.unanswered == 1
+    assert spent_text(ai) == "$0.00, plus 1 request with no reply (cost unknown)"
+    assert spent_text(FakeAI({})) == "$0.00"
+
+
+def test_every_paid_call_is_written_down_at_once(tmp_path) -> None:
+    # A run cut off on 2026-12-21 lost its exact cost: a killed program cleans up nothing.
+    ai, _ = stood_in(["{}", openai.APITimeoutError(request=REQUEST), "{}"])
+    ai.spend_log = tmp_path / "generated" / "spending.jsonl"
+
+    ai.ask("ideas", "sys", "user", {"type": "object"})
+    ai.ask("solve", "sys", "user", {"type": "object"})
+
+    lines = [json.loads(line) for line in ai.spend_log.read_text().splitlines()]
+    assert [(line["role"], line["model"], line["replied"]) for line in lines] == [
+        ("ideas", "main", True),
+        ("solve", "checker", False),
+        ("solve", "checker", True),
+    ]
+    assert [line["run_usd"] for line in lines] == pytest.approx([0.002, 0.002, 0.004])
+    assert lines[0]["tokens_in"] == 1000 and lines[0]["tokens_out"] == 500
+    assert lines[0]["seconds"] >= 0 and lines[0]["at"]
+    assert "user" not in ai.spend_log.read_text()  # never what was asked
+
+
+def test_a_reply_that_goes_over_the_budget_is_written_down_too(tmp_path) -> None:
+    ai, _ = stood_in(["{}"], budget_usd=0.001)
+    ai.spend_log = tmp_path / "spending.jsonl"
+    with pytest.raises(BudgetExceeded):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+    (line,) = [json.loads(line) for line in ai.spend_log.read_text().splitlines()]
+    assert line["replied"] and line["run_usd"] == pytest.approx(0.002)
+
+
+def test_a_run_stopped_while_waiting_for_a_reply_says_its_cost_is_unknown(tmp_path) -> None:
+    from practice_engine.ai import spent_text
+
+    ai, _ = stood_in([KeyboardInterrupt()])
+    ai.spend_log = tmp_path / "spending.jsonl"
+    with pytest.raises(KeyboardInterrupt):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+    assert "1 request with no reply" in spent_text(ai)
+    assert json.loads(ai.spend_log.read_text())["replied"] is False
+
+
+def test_a_spending_log_that_cannot_be_written_never_stops_a_run(tmp_path) -> None:
+    (tmp_path / "file").write_text("")
+    ai, _ = stood_in(["{}"])
+    ai.spend_log = tmp_path / "file" / "spending.jsonl"
+    assert ai.ask("ideas", "sys", "user", {"type": "object"}) == {}
+
+
+def test_the_real_client_keeps_its_spending_log_out_of_the_repo() -> None:
+    log = client_from_env(SETTINGS).spend_log
+    assert log.parts[-3:] == ("data", "generated", "spending.jsonl")  # ignored by Git
+
+
+def test_the_budget_sentence_names_the_option_a_command_takes() -> None:
+    ai, _ = stood_in([], budget_usd=0)
+    with pytest.raises(BudgetExceeded, match="--budget"):
+        ai.ask("ideas", "sys", "user", {"type": "object"})
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-1", "two"])
+def test_a_command_refuses_a_budget_that_is_not_an_amount(value: str) -> None:
+    import argparse
+
+    from practice_engine.ai import dollars
+
+    assert dollars("0") == 0 and dollars("0.25") == 0.25
+    with pytest.raises(argparse.ArgumentTypeError, match="dollars"):
+        dollars(value)
+
+
+@pytest.mark.parametrize("command", ["generate", "find_pictures", "find_sources", "outline"])
+def test_every_paid_command_refuses_a_budget_below_zero(command: str, capsys) -> None:
+    import importlib
+
+    main = importlib.import_module(f"practice_engine.{command}").main
+    lesson = ["--lesson", "1_1_x"] if command == "generate" else []
+    with pytest.raises(SystemExit):
+        main(["no-such-course", *lesson, "--budget=-1"], ai=FakeAI({}))
+    assert "it must be a number of dollars" in capsys.readouterr().err

@@ -400,9 +400,13 @@ def test_the_command_stops_when_the_money_runs_out_and_says_so(tmp_path, capsys)
     def stop(user: str) -> dict:
         raise BudgetExceeded("The budget of $0.01 is used up.")
 
-    code = main(["test-biology"], FakeAI({"picture_plan": stop}), FakeCommons(), tmp_path)
+    ai = FakeAI({"picture_plan": stop})
+    ai.unanswered = 2
+    code = main(["test-biology"], ai, FakeCommons(), tmp_path)
 
-    assert code == 0 and "budget" in capsys.readouterr().out
+    shown = capsys.readouterr().out
+    assert code == 0 and "budget" in shown
+    assert "Spent $0.00, plus 2 requests with no reply (cost unknown)." in shown
 
 
 def test_the_command_says_when_there_is_no_course_or_lesson(tmp_path, capsys) -> None:
@@ -449,3 +453,8 @@ def test_a_fitting_picture_with_long_alt_text_is_kept_with_it_cut_at_a_sentence(
 
     saved = found[0][0].alt
     assert saved.startswith(first) and saved.endswith(".") and len(saved) <= MAX_ALT
+
+
+def test_a_picture_whose_words_a_student_cannot_read_does_not_fit() -> None:
+    # Real run (2026-12-21): a diagram labelled in Kurdish was kept for a lesson in English.
+    assert "the language the lesson is written in" in prompts.PICTURE_LOOK_SYSTEM

@@ -595,7 +595,7 @@ def test_a_faulty_course_is_refused_when_the_server_starts(tmp_path: Path) -> No
     path.write_text(json.dumps(faulty))
 
     with pytest.raises(ValueError, match="no_such_skill"):
-        create_app(path, tmp_path / "practice.db")
+        create_app(path, tmp_path / "practice.db", data_folder=no_others(tmp_path))
 
 
 @pytest.mark.parametrize(

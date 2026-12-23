@@ -21,12 +21,14 @@ How to read this file: see models.py. `Protocol` describes what a thing must be 
 to do, without saying how; anything with a matching `ask` and `spent_usd` will do.
 """
 
+import argparse
 import base64
 import json
 import math
 import os
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -43,12 +45,26 @@ ROLES = (
     "excerpt",
     "picture_plan",  # does a picture help this lesson, and what to search for
     "picture_look",  # sees one picture: does it fit, and what does it show
+    "student",  # plays a student in the agent test runs (T7k)
 )
-CHECK_ROLES = ("solve", "review")
+CHECK_ROLES = ("solve", "review", "student")
 # Seconds to wait before each retry when the service is down or overloaded.
 # Real runs on 2026-12-16 lost three runs to outages of a few seconds, so the waits
 # are longer than they were (2, 4, 8).
 RETRY_WAITS = (5, 20, 60)
+# The most seconds to wait for one reply, and how many replies that never come, to one
+# question, stop a run. Real run (2026-12-21): a request got no reply, and with the
+# library's own 10-minute wait and 3 retries the run hung for 40 minutes (decided
+# 2026-12-21). Connecting at all is quick or not coming, and is retried as an outage.
+REPLY_TIMEOUT = 300
+CONNECT_TIMEOUT = 10
+MAX_TIMEOUTS = 2
+# The network library's names for a request that never reached the service, so it
+# cannot have cost anything.
+NEVER_SENT = ("ConnectTimeout", "ConnectError", "PoolTimeout")
+# Every call's cost, one line each, written the moment it is known (review, 2026-12-22:
+# a run cut off on 2026-12-21 lost its cost). In a folder Git ignores.
+SPEND_LOG = Path(__file__).resolve().parents[2] / "data" / "generated" / "spending.jsonl"
 # What OpenAI calls an account with no credit left.
 NO_CREDIT_CODES = ("credit_balance_exhausted", "insufficient_quota")
 # The spending limit when GENERATE_BUDGET_USD is not set, in US dollars.
@@ -136,6 +152,8 @@ class OpenAIClient:
         self.price_in_per_m = price_in_per_m
         self.price_out_per_m = price_out_per_m
         self.spent_usd = 0.0
+        self.unanswered = 0  # requests sent that got no reply, so their cost is unknown
+        self.spend_log: Path | None = None  # where each call's cost is written, if anywhere
         self._client: Any = None  # the library's own client, made on the first call
         self._sleep: Callable[[float], None] = time.sleep  # tests replace this
 
@@ -154,9 +172,13 @@ class OpenAIClient:
             self._client = openai.OpenAI(api_key=self.api_key, max_retries=0)
         model = self.check_model if role in CHECK_ROLES else self.model
         problem = ""
+        timeouts = 0
         for wait in (*RETRY_WAITS, None):  # None: the last try, with no retry after it
+            started = time.monotonic()
+            call = {"role": role, "model": model}
             try:
                 response = self._client.responses.create(
+                    timeout=openai.Timeout(REPLY_TIMEOUT, connect=CONNECT_TIMEOUT),
                     model=model,
                     instructions=system,
                     input=request,
@@ -189,7 +211,23 @@ class OpenAIClient:
                         "billing page, then run again."
                     ) from error
                 problem = "OpenAI could not be reached or was overloaded"
-            except (openai.APIConnectionError, openai.InternalServerError):
+            except openai.APIConnectionError as error:  # a timeout is one kind of these
+                problem = "OpenAI could not be reached or was overloaded"
+                if type(error.__cause__).__name__ not in NEVER_SENT:
+                    self.unanswered += 1
+                    self._write_down(call, started, replied=False)
+                    if isinstance(error, openai.APITimeoutError):
+                        timeouts += 1
+                        problem = "OpenAI took too long to reply"
+                        if timeouts >= MAX_TIMEOUTS:
+                            raise AIUnavailable(
+                                f"{problem}, {timeouts} times. Try again later."
+                            ) from error
+            except KeyboardInterrupt:  # stopped while waiting: it may still be charged
+                self.unanswered += 1
+                self._write_down(call, started, replied=False)
+                raise
+            except openai.InternalServerError:
                 problem = "OpenAI could not be reached or was overloaded"
             except openai.APIStatusError as error:
                 refused = AIRefused if error.status_code == 400 else AIUnavailable
@@ -197,7 +235,12 @@ class OpenAIClient:
                     f"OpenAI refused the request ({error.status_code}): {error.message}"
                 ) from error
             else:
-                self._charge(response.usage.input_tokens, response.usage.output_tokens)
+                tokens = (response.usage.input_tokens, response.usage.output_tokens)
+                try:
+                    self._charge(*tokens)
+                finally:
+                    call |= {"tokens_in": tokens[0], "tokens_out": tokens[1]}
+                    self._write_down(call, started, replied=True)
                 try:
                     reply = json.loads(response.output_text)
                 except (json.JSONDecodeError, TypeError):
@@ -208,7 +251,25 @@ class OpenAIClient:
                     problem = "OpenAI's reply was not in the asked-for shape"
             if wait is not None:
                 self._sleep(wait)
-        raise AIUnavailable(f"{problem}, {len(RETRY_WAITS) + 1} times in a row. Try again later.")
+        raise AIUnavailable(
+            f"{problem}; gave up after {len(RETRY_WAITS) + 1} tries. Try again later."
+        )
+
+    def _write_down(self, call: dict, started: float, replied: bool) -> None:
+        """Add one call to the spending log: when, what for, how long, and the run's
+        spending so far. Never what was asked. A log that cannot be written is let go:
+        it must not stop a run."""
+        if self.spend_log is None:
+            return
+        line = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), **call}
+        line |= {"replied": replied, "seconds": round(time.monotonic() - started, 1)}
+        line["run_usd"] = round(self.spent_usd, 6)
+        try:
+            self.spend_log.parent.mkdir(parents=True, exist_ok=True)
+            with self.spend_log.open("a", encoding="utf-8") as file:
+                file.write(json.dumps(line) + "\n")
+        except OSError:
+            pass
 
     def _charge(self, tokens_in: int, tokens_out: int) -> None:
         """Add one call's cost to `spent_usd`; past the budget, stop the run."""
@@ -221,8 +282,31 @@ class OpenAIClient:
     def _budget_sentence(self) -> str:
         return (
             f"The spending budget of ${self.budget_usd:.2f} is used up "
-            f"(${self.spent_usd:.2f} spent); raise GENERATE_BUDGET_USD to go on."
+            f"(${self.spent_usd:.2f} spent). To go on, raise --budget, or GENERATE_BUDGET_USD "
+            "for the practice page."
         )
+
+
+def spent_text(ai: AIClient) -> str:
+    """What an AI has cost so far, for a command's last line, with a plain word when
+    some requests got no reply: OpenAI may still charge for those."""
+    text = f"${ai.spent_usd:.2f}"
+    unanswered = getattr(ai, "unanswered", 0)
+    if unanswered:
+        plural = "" if unanswered == 1 else "s"
+        text += f", plus {unanswered} request{plural} with no reply (cost unknown)"
+    return text
+
+
+def dollars(text: str) -> float:
+    """A command's --budget: 0 or more dollars, or argparse says what is wrong with it."""
+    try:
+        amount = float(text)
+    except ValueError:
+        amount = -1.0
+    if not math.isfinite(amount) or amount < 0:
+        raise argparse.ArgumentTypeError(f"it must be a number of dollars, like 0.5, not '{text}'")
+    return amount
 
 
 def _with_images(user: str, images: Sequence[Image]) -> str | list[dict]:
@@ -272,7 +356,9 @@ def client_from_env(env: Mapping[str, str] = os.environ) -> OpenAIClient:
     check_model = env.get("OPENAI_CHECK_MODEL", "").strip() or model
     budget_text = env.get("GENERATE_BUDGET_USD", "").strip() or str(DEFAULT_BUDGET_USD)
     budget = amount("GENERATE_BUDGET_USD", budget_text)
-    return OpenAIClient(api_key, model, check_model, budget, price_in, price_out)
+    client = OpenAIClient(api_key, model, check_model, budget, price_in, price_out)
+    client.spend_log = SPEND_LOG
+    return client
 
 
 def read_env_file(path: str | Path = ".env") -> dict[str, str]:

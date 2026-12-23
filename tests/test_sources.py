@@ -7,6 +7,7 @@ import json
 import pytest
 from ai_fakes import assert_strict
 from fastapi.testclient import TestClient
+from test_api import no_others
 
 from practice_engine.ai import FakeAI
 from practice_engine.api import create_app
@@ -138,7 +139,7 @@ def test_a_template_keeps_its_source_in_every_version() -> None:
 def test_the_page_gets_the_source_with_its_credit(tmp_path) -> None:
     path = tmp_path / "course.json"
     path.write_text(history_course().model_dump_json(), encoding="utf-8")
-    client = TestClient(create_app(path, tmp_path / "practice.db"))
+    client = TestClient(create_app(path, tmp_path / "practice.db", data_folder=no_others(tmp_path)))
     sent = client.get("/api/problems/the_boycott").json()
     assert sent["source"]["text"] == SOURCE["text"]
     assert sent["source"]["credit"] == "A test archive"
@@ -149,7 +150,7 @@ def test_a_problem_without_a_source_sends_none(tmp_path) -> None:
     course = history_course(source_based=False, problems=[letter_problem(source=None)])
     path = tmp_path / "course.json"
     path.write_text(course.model_dump_json(), encoding="utf-8")
-    client = TestClient(create_app(path, tmp_path / "practice.db"))
+    client = TestClient(create_app(path, tmp_path / "practice.db", data_folder=no_others(tmp_path)))
     assert client.get("/api/problems/the_boycott").json()["source"] is None
 
 

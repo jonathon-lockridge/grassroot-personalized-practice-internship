@@ -40,7 +40,9 @@ from practice_engine.ai import (
     AIUnavailable,
     BudgetExceeded,
     client_from_env,
+    dollars,
     read_env_file,
+    spent_text,
 )
 from practice_engine.commons import CREDIT, Commons, CommonsFile, CommonsUnavailable
 from practice_engine.find_sources import _free_id
@@ -282,7 +284,9 @@ def main(
     parser.add_argument("course", help="the course's folder in data/, or its full path")
     parser.add_argument("--lesson", help="only this lesson (asked again, even if it said no)")
     parser.add_argument("--per-lesson", type=int, default=1, help="pictures to find per lesson")
-    parser.add_argument("--budget", type=float, default=0.25, help="the most to spend, in dollars")
+    parser.add_argument(
+        "--budget", type=dollars, default=0.25, help="the most to spend, in dollars"
+    )
     args = parser.parse_args(argv)
     folder = (data or REPO / "data") / args.course  # a full path stays as it is
     try:
@@ -323,9 +327,7 @@ def main(
         _report(lesson, plan, found, notes)
         if any(note.startswith("Stopped:") for note in notes):
             break
-    spent = getattr(ai, "spent_usd", None)
-    if spent is not None:
-        print(f"Spent ${spent:.2f}.")
+    print(f"Spent {spent_text(ai)}.")
     return 0
 
 
