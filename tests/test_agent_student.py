@@ -2,6 +2,8 @@
 server code: right and wrong are the real answer checker's, and what a step's record
 means is decided by code, never by the AI."""
 
+from pathlib import Path
+
 import pytest
 from agent_fakes import HISTORY_SOURCE, ScriptedStudent
 from ai_fakes import assert_strict, real_course, real_problem
@@ -11,7 +13,9 @@ from test_sources import history_course, letter_problem
 
 from practice_engine import agent_prompts
 from practice_engine.agent_student import (
+    _NOTHING_TYPED,
     _QUOTE_WORDS,
+    _READ_AGAIN,
     CLUE_TRIES,
     StepWalk,
     Try,
@@ -179,6 +183,106 @@ def test_a_student_stuck_on_typing_ends_the_walk_and_says_so() -> None:
     record, _ = cart_walk(says=says)
     assert not record.complete and "could not be read" in record.stopped
     assert verdicts(record.steps[3]) == ["stuck_typing"]
+
+
+def test_a_student_who_leaves_the_box_empty_is_not_a_typing_slip() -> None:
+    # A real run (2026-12-22): a needed number was missing, the student typed nothing
+    # twice, and the report said "what the student typed could not be read, twice (, )".
+    def says(part, step):
+        empty = {"answer": " ", "confusing_words": "a level track", "confusion": "No speed given."}
+        return empty if part == "careful" and step == 4 else {}
+
+    record, student = cart_walk(says=says)
+    fourth = record.steps[3]
+    assert not record.complete and fourth.blank and not fourth.stuck
+    assert "left the answer empty, twice" in record.stopped
+    assert "No speed given." in record.stopped and "could not be read" not in record.stopped
+    assert verdicts(fourth) == ["no_answer"] and fourth.unreadable == []
+    # The page's own words for an empty box, not the ones for a typing slip.
+    assert student.pages[-1][1].endswith("Type a number first.")
+
+
+def test_one_empty_answer_is_asked_again_and_forgotten() -> None:
+    sent = []
+
+    def says(part, step):
+        if part == "careful" and step == 4 and not sent:
+            sent.append(1)
+            return {"answer": ""}
+        return {}
+
+    record, _ = cart_walk(says=says)
+    assert record.complete and record.steps[3].careful[0].correct
+    assert "no_answer" not in verdicts(record.steps[3])
+
+
+def one_by_one(*answers: str):
+    """`says` for careful students who type these at step 4, in turn, then answer."""
+    left = list(answers)
+
+    def says(part, step):
+        return {"answer": left.pop(0)} if part == "careful" and step == 4 and left else {}
+
+    return says
+
+
+def test_fresh_students_who_leave_the_box_empty_show_that_something_is_missing() -> None:
+    # Found in review (2026-12-22): the first careful student guessed at a missing number,
+    # both fresh ones typed nothing, and the only thing said was that the hint worked.
+    record, _ = cart_walk(says=one_by_one("99", "", "", "", ""))
+    fourth = record.steps[3]
+    assert record.complete and fourth.empty == 2 and fourth.slipped == 2 and not fourth.blank
+    assert verdicts(fourth) == ["no_answer"]  # nothing about the hint of such a step
+
+    record, _ = cart_walk(says=one_by_one("99", "", ""))  # wrong, empty, right
+    assert record.steps[3].empty == 1 and verdicts(record.steps[3]) == ["no_answer"]
+
+
+def test_fresh_students_whose_typing_cannot_be_read_are_not_forgotten() -> None:
+    record, _ = cart_walk(says=one_by_one("99", "30 J", "30 J", "30 J", "30 J"))
+    assert record.steps[3].empty == 0 and verdicts(record.steps[3]) == ["stuck_typing"]
+
+    record, _ = cart_walk(says=one_by_one("99", "30 J", "30 J"))  # one slip, one right
+    assert verdicts(record.steps[3]) == ["hint_worked"]
+
+
+def test_nothing_typed_and_then_a_unit_is_still_a_typing_slip() -> None:
+    given = iter(["", "30 J"])
+
+    def says(part, step):
+        return {"answer": next(given)} if part == "careful" and step == 4 else {}
+
+    record, _ = cart_walk(says=says)
+    assert verdicts(record.steps[3]) == ["stuck_typing"]
+    assert "(30 J, nothing typed)" in record.stopped
+
+
+def test_the_page_and_the_ai_student_get_the_same_words_about_a_typed_number() -> None:
+    page = (Path(agent_prompts.__file__).parent / "page" / "page.js").read_text(encoding="utf-8")
+    assert _READ_AGAIN["number"] in page
+    assert all(words in page for words in _NOTHING_TYPED.values())
+
+
+def test_the_guesser_says_why_and_the_reason_changes_no_verdict() -> None:
+    record, student = cart_walk()
+    asked = agent_prompts.clues_schema()["properties"]["answers"]["items"]["properties"]
+    assert list(asked) == ["step", "answer", "why"]  # the pick comes before the reason
+    assert all(step.guess_reason == "" for step in record.steps)
+
+    student = ScriptedStudent(real_problem("push_cart"), clue=lambda step, hint: True)
+    real_ask = student.ask
+
+    def ask(role, system, user, schema, *, images=()):
+        reply = real_ask(role, system, user, schema, images=images)
+        for entry in reply.get("answers", []):
+            entry["why"] = "I knew it."
+        return reply
+
+    student.ask = ask
+    record = walk(student, real_course(), real_problem("push_cart"), "shaky", seed="s")
+    first = record.steps[0]
+    assert first.guess_reason == "I knew it."
+    assert "answerable_without_question" in verdicts(first)
 
 
 def test_the_impatient_student_is_sent_less_not_told_to_be_worse() -> None:
@@ -431,7 +535,14 @@ def test_the_record_keeps_the_hint_options_and_feedback_as_shown() -> None:
 
 @pytest.mark.parametrize(
     ("one", "other", "same"),
-    [("100", "100.9", True), ("100", "102", False), ("-5", "5", False), ("1,000", "1005", True)],
+    [
+        ("100", "100.9", True),
+        ("100", "102", False),
+        ("-5", "5", False),
+        ("1,000", "1005", True),
+        ("15/2", "7.5", True),
+        ("1.2 x 10^3", "1200", True),
+    ],
 )
 def test_number_answers_within_one_percent_are_the_same(one, other, same) -> None:
     step = real_problem("push_cart").steps[3]

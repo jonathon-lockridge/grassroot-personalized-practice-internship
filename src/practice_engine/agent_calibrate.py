@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 from practice_engine.agent_page import leaves_something_out
-from practice_engine.agent_report import FINE, Calibration
+from practice_engine.agent_report import FINE, Calibration, _evidence
 from practice_engine.agent_student import Walk, verdicts
 from practice_engine.models import Problem, fill_problem, is_template
 
@@ -99,7 +99,7 @@ SPOILS = (
         "a given number left out",
         missing_number,
         "impatient",
-        ("unfair_or_wrong_key", "unclear", "stuck_typing"),
+        ("unfair_or_wrong_key", "unclear", "stuck_typing", "no_answer"),
     ),
 )
 
@@ -139,7 +139,13 @@ def calibrate(
             spoiled="nothing",
             looked_for="no fault" + (f", and at least one {spoil.gone}" if spoil.gone else ""),
             found=sound_ok if tested[0] else None,
-            said=before or [walks[0].stopped],
+            said=_said_where(walks[0]) or [walks[0].stopped],
+            evidence=[
+                _evidence(step, verdict)
+                for step in walks[0].steps
+                for verdict in verdicts(step)
+                if verdict not in FINE
+            ],
         )
         yield Calibration(
             problem=sound.id,
@@ -147,14 +153,14 @@ def calibrate(
             spoiled=spoil.name,
             looked_for=f"no {spoil.gone}" if spoil.gone else " or ".join(spoil.signs),
             found=noticed if tested[1] else None,
-            said=after or [walks[1].stopped],
+            said=_said_where(walks[1]) or [walks[1].stopped],
         )
 
 
 def _was_tested(walked: Walk) -> bool:
     """Whether the walk says anything: it went to the end, or stopped because the
-    careful student could type no answer, which is a finding."""
-    return walked.complete or any(step.stuck for step in walked.steps)
+    careful student could give no answer, which is a finding."""
+    return walked.complete or any(step.stuck or step.blank for step in walked.steps)
 
 
 def _can_be_skimmed(problem: Problem) -> bool:
@@ -165,3 +171,12 @@ def _can_be_skimmed(problem: Problem) -> bool:
 def _said(walked: Walk) -> list[str]:
     """Each verdict once, in the order the steps gave them."""
     return list(dict.fromkeys(v for step in walked.steps for v in verdicts(step)))
+
+
+def _said_where(walked: Walk) -> list[str]:
+    """Each verdict once, with the steps that gave it, like "hint_worked (step 1, 3)"."""
+    at: dict[str, list[str]] = {}
+    for step in walked.steps:
+        for verdict in verdicts(step):
+            at.setdefault(verdict, []).append(str(step.step))
+    return [f"{verdict} (step {', '.join(steps)})" for verdict, steps in at.items()]

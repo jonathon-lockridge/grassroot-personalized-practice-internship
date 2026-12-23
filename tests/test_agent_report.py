@@ -463,6 +463,26 @@ def test_an_answer_no_student_could_type_is_read_by_hand_first() -> None:
     assert "typed 30 J, 30 J" in part_of(text, "Check these by hand first")
 
 
+def test_an_empty_answer_is_read_by_hand_with_what_was_unclear() -> None:
+    said = [{"who": "careful", "words": "some m/s", "why": "No speed is given."}]
+    left = step(careful=[], blank=True, confusions=said)
+    text = part_of(report_on(result(walks=[a_walk("cart", left)])), "Check these by hand first")
+    assert "left the answer empty, twice" in text and "No speed is given." in text
+
+
+def test_an_empty_answer_of_a_fresh_student_says_what_the_first_one_gave() -> None:
+    left = step(careful=[{"given": "99", "correct": False}], slipped=2, empty=2)
+    text = part_of(report_on(result(walks=[a_walk("cart", left)])), "Check these by hand first")
+    assert "answered '99'" in text and "2 of 2 fresh ones left the answer empty, twice" in text
+
+
+def test_a_sound_problem_that_was_blamed_shows_what_for() -> None:
+    row = {"problem": "p", "spoiled": "nothing", "looked_for": "no fault", "found": False}
+    row |= {"said": ["hint_gives_away (step 1)"], "evidence": ["step 1 (Which?): the hint"]}
+    text = markdown(Results.model_validate({"run": "r", "budget": 1, "calibration": [row]}))
+    assert "- p, step 1 (Which?): the hint" in text and "hint_gives_away (step 1)" in text
+
+
 def test_money_spent_on_a_subject_that_is_not_in_the_report_is_said() -> None:
     results = Results(run="r", budget=1, spent=0.43, subjects=[result(build_cost=0.18)])
     assert "$0.25 of it went to subjects that are not in this report" in markdown(results)

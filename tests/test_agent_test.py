@@ -15,6 +15,7 @@ from test_sources import history_course, letter_problem
 
 from practice_engine import agent_test
 from practice_engine.agent_log import FIRST_GUESS_USD, only_one
+from practice_engine.agent_probes import Trouble
 from practice_engine.agent_test import CLIENT_ROOM_USD, main, spread
 from practice_engine.ai import AIUnavailable, OpenAIClient
 from practice_engine.generate import _free_id
@@ -49,6 +50,14 @@ def data(tmp_path):
     course = history_course(sources=[HISTORY_SOURCE], problems=[])
     (folder / "test-history" / "course.json").write_text(course.model_dump_json())
     return folder
+
+
+@pytest.fixture
+def unfair_marks(monkeypatch):
+    """Every problem has a right answer that is marked wrong. The real course has almost
+    none left, now that the page says how to round (agent test run, 2026-12-22)."""
+    trouble = Trouble(step=1, form="2 figures", result="wrong", example="110", versions=1, of=1)
+    monkeypatch.setattr(agent_test, "typing_trouble", lambda problem: [trouble])
 
 
 def run(data, ai, *args, budget="5", name="one", file="report.json"):
@@ -199,7 +208,7 @@ def test_build_only_asks_no_student(data) -> None:
     assert "student" not in ai.calls and "write" in ai.calls
 
 
-def test_the_free_checks_need_no_ai_and_no_settings(data, monkeypatch) -> None:
+def test_the_free_checks_need_no_ai_and_no_settings(data, monkeypatch, unfair_marks) -> None:
     def never(*args, **kwargs):
         raise AssertionError("the settings must not be read")
 
@@ -464,7 +473,7 @@ def test_a_saved_file_that_cannot_be_read_is_noted_and_passed_over(data) -> None
         file="report-free.json",
     )  # fmt: skip
     assert code == 0 and "could not be read" in subject(report, PHYSICS)["notes"][0]
-    assert subject(report, PHYSICS)["typing"] and subject(report, "test-history")
+    assert subject(report, PHYSICS)["clues"] and subject(report, "test-history")
 
 
 def test_another_subject_under_the_same_name_keeps_the_first_report(data, capsys) -> None:
@@ -545,7 +554,7 @@ def test_the_second_of_three_subjects_gets_its_third_and_no_more(data) -> None:
 # What feeds the report.
 
 
-def test_faults_of_old_problems_stay_out_of_a_report_on_new_ones(data) -> None:
+def test_faults_of_old_problems_stay_out_of_a_report_on_new_ones(data, unfair_marks) -> None:
     args = ("--course", PHYSICS, *WORK, "--count", "1")
     _, _, report = run(data, ScriptedRun([cart()]), *args)
     assert {row["problem"] for row in subject(report, PHYSICS)["typing"]} == {

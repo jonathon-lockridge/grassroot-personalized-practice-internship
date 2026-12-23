@@ -45,30 +45,38 @@ def test_a_number_is_rounded_the_way_a_student_writes_it(value, figures, text) -
 
 
 def test_a_right_answer_is_typed_in_the_ways_students_type_it() -> None:
-    forms = dict(typed_forms(number_step(-1234.5), "A 2.0 kg cart"))
-    assert forms["3 figures"] == "-1230" and forms["2 figures"] == "-1200"
+    forms = dict(typed_forms(number_step(-1234.5, tolerance=25), "A 2.0 kg cart"))
+    assert forms["3 figures"] == "-1230"
     assert forms["with commas"] == "-1,234.5"
     assert forms["with the long minus sign"] == "\u22121234.5"
     assert "x 10^3" in forms["as a power of ten"]
 
 
-def test_two_figures_count_as_sensible_only_when_the_question_leaves_it_open() -> None:
-    # Given 2.0 kg, science class teaches 2 figures; told "to 3 significant figures", no.
-    assert "2 figures" in dict(typed_forms(number_step(5.48), "A 2.0 kg cart"))
-    told = number_step(5.48, prompt="How fast? Give 3 significant figures.")
+def test_two_figures_count_as_sensible_only_when_nothing_says_how_to_round() -> None:
+    # Given 2.0 kg, science class teaches 2 figures, and 108 has no note on the page.
+    assert "2 figures" in dict(typed_forms(number_step(108), "A 2.0 kg cart"))
+    told = number_step(108, prompt="How fast? Give 3 significant figures.")
     assert "2 figures" not in dict(typed_forms(told, "A 2.0 kg cart"))
-    assert "2 figures" not in dict(typed_forms(number_step(5.48), "A 2.05 kg cart"))
+    assert "2 figures" not in dict(typed_forms(number_step(108), "A 2.05 kg cart"))
+    # Here the page says to keep 3 figures, so 2 is not what a student was asked for.
+    assert "2 figures" not in dict(typed_forms(number_step(5.48), "A 2.0 kg cart"))
 
 
 def test_a_right_answer_marked_wrong_is_found() -> None:
-    found = typing_trouble(problem(number_step(1.049, tolerance=0.02)))
+    found = typing_trouble(problem(number_step(108)))
     wrong = [t for t in found if t.result == "wrong"]
-    assert [(t.step, t.form, t.example) for t in wrong] == [(1, "2 figures", "1.0")]
+    assert [(t.step, t.form, t.example) for t in wrong] == [(1, "2 figures", "110")]
 
 
-def test_a_fraction_is_asked_again_not_marked_wrong() -> None:
-    found = typing_trouble(problem(number_step(0.5)))
-    assert [(t.form, t.result) for t in found] == [("as a fraction", "asked again")]
+def test_an_answer_is_tried_with_as_many_figures_as_the_page_asks_for() -> None:
+    step = number_step(1234.5, tolerance=1)
+    assert ("4 figures", rounded(1234.5, 4)) in typed_forms(step, "")
+    assert typing_trouble(problem(step)) == []
+
+
+def test_fractions_and_powers_of_ten_are_no_trouble_in_the_real_course() -> None:
+    forms = {trouble.form for each in real_course().problems for trouble in typing_trouble(each)}
+    assert not forms & {"as a fraction", "as a power of ten", "with commas"}
 
 
 def test_a_formula_is_tried_as_the_page_and_the_math_box_write_it() -> None:
@@ -87,8 +95,12 @@ def test_a_formula_is_tried_as_the_page_and_the_math_box_write_it() -> None:
 
 
 def test_every_version_of_a_template_is_tried() -> None:
-    found = typing_trouble(real_problem("push_cart"))
-    assert {t.of for t in found} == {200}
+    cart = real_problem("push_cart")
+    last = next(step for step in reversed(cart.steps) if step.kind == "number")
+    last.tolerance = 0.001  # too strict for some versions: "3 figures" is then not enough
+    last.prompt += " Give 3 significant figures."
+    found = typing_trouble(cart)
+    assert found and {t.of for t in found} == {200}
     assert all(1 <= t.versions <= 200 for t in found)
 
 

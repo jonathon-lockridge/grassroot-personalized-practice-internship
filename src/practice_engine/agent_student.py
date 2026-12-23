@@ -54,7 +54,7 @@ from practice_engine.agent_page import (
     words_before_answering,
 )
 from practice_engine.ai import AIClient, Image
-from practice_engine.checking import can_read
+from practice_engine.checking import can_read, read_number
 from practice_engine.formulas import equivalent
 from practice_engine.generation_checks import _plain, _quoted_in
 from practice_engine.models import Course, Problem, Step, fill_problem
@@ -78,8 +78,11 @@ _SAME_ANSWER = "That is your first answer. Change it, then check again."  # page
 # has, and at least half of them. One shared word ("work") is how a good hint reads.
 _TELLING_WORDS = 2
 _WORD = re.compile(r"[a-z]{4,}")
+# What the page says when Check is pressed with nothing typed (page.js). An AI that sees
+# a number is missing leaves the box empty, which is not a slip in typing.
+_NOTHING_TYPED = {"number": "Type a number first.", "expression": "Type a formula first."}
 _READ_AGAIN = {
-    "number": "That could not be read as a number. Type just the number, like 5.48 or -240.",
+    "number": "That could not be read as a number. Type just the number, like 5.48, -240 or 15/2.",
     "expression": "That formula could not be read. {why}",
 }
 
@@ -112,11 +115,13 @@ class StepWalk(BaseModel):
     hint: str = ""
     feedback: str = ""  # what the page said about the planted mistake
     careful: list[Try] = []  # the first tries of up to three careful students
-    slipped: int = 0  # fresh careful students who typed nothing the page could read
+    slipped: int = 0  # fresh careful students who gave nothing the page could take
+    empty: int = 0  # ...of whom this many typed nothing at all, twice
     same_wrong: bool = False  # all three gave the same wrong answer
     careful_second: Try | None = None
     unreadable: list[str] = []  # answers the page asked for again
     stuck: bool = False  # nothing the first careful student typed could be read
+    blank: bool = False  # the first careful student typed nothing at all, twice
     kept: list[str] = []  # who gave their first answer again, which the page refuses
     belief: str = ""  # the planted mistake
     planted: Try | None = None
@@ -126,6 +131,7 @@ class StepWalk(BaseModel):
     twin: Try | None = None  # the same moment without the hint
     from_options: list[bool] = []  # the guesser, seeing only this step's options
     from_hint: list[bool] = []  # the guesser, seeing this step's options and hint
+    guess_reason: str = ""  # why the guesser last picked the right option, in its words
     confusions: list[Confusion] = []
     stops: list[str] = []  # why a student said they would close the page here
 
@@ -163,8 +169,12 @@ def verdicts(step: StepWalk) -> list[str]:
 
     - unfair_or_wrong_key: three careful students gave the same "wrong" answer.
     - unclear: careful students missed it at least twice, with different answers.
-    - stuck_typing: nothing a careful student typed could be read.
-    - hint_worked, hint_not_needed, hint_no_help: the planted mistake after the hint.
+    - stuck_typing: nothing the first careful student typed could be read, or nothing
+      that either fresh one typed after it.
+    - no_answer: the first careful student left the box empty, twice, or a fresh one did
+      and at least two of the three had no right answer: the page may not say enough.
+    - hint_worked, hint_not_needed, hint_no_help: the planted mistake after the hint. Not
+      said of a step that at least two of three careful students did not get.
     - knew_it_anyway: the right second try quoted nothing on the page, so it says
       nothing about the hint.
     - right_for_the_wrong_reason: the planted mistake led to the right answer.
@@ -177,17 +187,22 @@ def verdicts(step: StepWalk) -> list[str]:
     """
     found = []
     missed = sum(not t.correct for t in step.careful)
-    suspect = len(step.careful) + step.slipped > FRESH_TRIES and missed >= 2
-    if step.stuck:
+    mistyped = step.stuck or step.slipped - step.empty >= FRESH_TRIES
+    # At least two of three had no right answer. One typing slip says nothing, and a hint
+    # can't be judged on a step that may itself be wrong.
+    tried = len(step.careful) + step.slipped > FRESH_TRIES
+    suspect = tried and (missed + step.empty >= 2 or mistyped)
+    if mistyped:
         found.append("stuck_typing")
-    if suspect:
+    if step.blank or (suspect and step.empty):
+        found.append("no_answer")
+    if suspect and missed >= 2:
         found.append("unfair_or_wrong_key" if step.same_wrong else "unclear")
     if step.planted is not None and step.planted.correct:
         found.append("right_for_the_wrong_reason")
-    if step.second is not None:
+    if step.second is not None and not suspect:
         if not step.second.correct:
-            if not suspect:  # a hint can't be judged on a step that may itself be wrong
-                found.append("hint_no_help")
+            found.append("hint_no_help")
         elif not step.quote_ok:
             found.append("knew_it_anyway")
         elif step.twin is not None:
@@ -276,7 +291,12 @@ def _server(course: Course, problem: Problem, folder: Path | None) -> Iterator[A
 
 
 class _Stuck(Exception):
-    """A typed answer the page could not read, twice."""
+    """No answer the page could take, twice: it could not be read, or nothing was typed
+    (`empty`)."""
+
+    def __init__(self, message: str, empty: bool = False) -> None:
+        super().__init__(message)
+        self.empty = empty
 
 
 class _Walker:
@@ -348,8 +368,9 @@ class _Walker:
             for number in range(2, 2 + FRESH_TRIES):
                 try:
                     again, marked = self._answer(f"careful-{number}", index, page)
-                except _Stuck:
+                except _Stuck as stuck:
                     step.slipped += 1  # one fresh student's slip does not end the walk
+                    step.empty += stuck.empty
                     continue
                 self._note(step.careful, again, marked)
             answers = [t.given for t in step.careful if not t.correct]
@@ -445,12 +466,19 @@ class _Walker:
             for entry in reply.get("answers") or []
             if isinstance(entry, dict)
         }
+        reasons = {
+            entry.get("step"): str(entry.get("why") or "").strip()
+            for entry in reply.get("answers") or []
+            if isinstance(entry, dict)
+        }
         found = {}
         for index in asked:
             step = self.view["steps"][index]
             given = given_from(shuffled[step["position"]], picks.get(step["position"]))
             right = given is not None and self._send(f"{field}-{number}", index, given, 1)
             found[index] = bool(right and right["correct"])
+            if found[index] and number:  # asked about this step alone
+                self.record.steps[index].guess_reason = reasons.get(step["position"], "")
         return found
 
     # ---------- asking and answering ----------
@@ -500,7 +528,7 @@ class _Walker:
         system = agent_prompts.SECOND_TRY_SYSTEM if belief else agent_prompts.CAREFUL_SYSTEM
         schema = reply_schema(shown, miss.given if miss else None, second=miss is not None)
         # Two steps of work, one try: the page asks again without counting it.
-        reminder = ""
+        reminder, blanks = "", 0
         for _ in range(2):
             user = page + reminder
             if belief:
@@ -525,16 +553,28 @@ class _Walker:
                         step.changed_by = str(reply.get("changed_by") or "").strip()
                         step.quote_ok = _on_page(step.changed_by, page, _QUOTE_WORDS)
                     return given, marked
+            if given is None and step.kind in _NOTHING_TYPED:
+                blanks += 1
+                reminder = f"\n\n{_NOTHING_TYPED[step.kind]}"
+                continue
             step.unreadable.append(_text(given) if given is not None else "")
             why = (marked or {}).get("why") or "Check the brackets and symbols."
             again = _READ_AGAIN.get(step.kind, "That answer did not match this step.")
             typed = f"Your answer box still holds: {given}\n" if isinstance(given, str) else ""
             reminder = f"\n\n{typed}{again.format(why=why)}"
-        if who == "careful" and miss is None:
-            step.stuck = True
+        first = who == "careful" and miss is None
+        if blanks == 2:
+            step.blank = step.blank or first
+            said = str(reply.get("confusion") or "").strip()
+            raise _Stuck(
+                f"step {step.step}: the student left the answer empty, twice"
+                + (f', and said: "{said}"' if said else "."),
+                empty=True,
+            )
+        step.stuck = step.stuck or first
         raise _Stuck(
             f"step {step.step}: what the student typed could not be read, twice "
-            f"({', '.join(step.unreadable[-2:])})."
+            f"({', '.join([*step.unreadable[blanks - 2 :], *['nothing typed'] * blanks])})."
         )
 
     def _send(self, who: str, index: int, given: str | list[str], attempt: int) -> dict:
@@ -592,9 +632,9 @@ def _alike(step: Step, first: str | list[str], second: str | list[str]) -> bool:
     if step.kind == "expression":
         return equivalent(str(first), str(second), step.symbols or [])
     if step.kind == "number":
-        one, two = (
-            float(_text(g).replace(",", "").replace("\u2212", "-")) for g in (first, second)
-        )
+        one, two = read_number(first), read_number(second)
+        if one is None or two is None:
+            return False
         return abs(one - two) <= _SAME_NUMBER * max(abs(one), abs(two))
     return _text(first).strip().casefold() == _text(second).strip().casefold()
 

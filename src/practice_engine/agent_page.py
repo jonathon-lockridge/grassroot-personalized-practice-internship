@@ -194,7 +194,8 @@ def _answer_lines(step: dict, miss: Miss | None) -> list[str]:
         return lines + ([f"Your first order: {_plain(miss.given)}"] if miss else [])
     if kind == "expression":
         return [f"  [type a formula using {', '.join(step['symbols'])}]"]
-    return ["  [type a number] Just the number, no units."]
+    rounding = step.get("rounding")
+    return ["  [type a number] Just the number, no units." + (f" {rounding}" if rounding else "")]
 
 
 def _lettered(texts: Sequence[str]) -> list[tuple[str, str]]:
