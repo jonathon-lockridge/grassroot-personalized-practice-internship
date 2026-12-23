@@ -174,9 +174,9 @@ USUAL_FACTOR = 4
 # How many standard errors on each side make a 95% interval.
 INTERVAL_WIDTH = 1.96
 # Seeds nobody may look at while building an idea. Only the final check runs them, once.
-# Seeds 101 to 106 were used up on 2026-12-22 (notice_fast_learner), so the next idea has
-# new ones. Move them again after the next final check.
-HELD_OUT_SEEDS = range(201, 207)
+# Seeds 101 to 106 (notice_fast_learner) and 201 to 206 (take_turns) were used up on
+# 2026-12-22, so the next idea has new ones. Move them again after the next final check.
+HELD_OUT_SEEDS = range(301, 307)
 # Processes at once if the command does not say.
 PROCESSES = 3
 

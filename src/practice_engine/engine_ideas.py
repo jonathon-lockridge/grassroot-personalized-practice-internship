@@ -25,8 +25,9 @@ Where each idea's code is:
   the lesson, a missed skill, then a review from an earlier lesson if one is due (if not,
   the lesson again); the weakest missed skill first. For a student: "You take turns:
   something you missed, your lesson, something you missed, then a review or your lesson."
-  It passed the rule lesson by lesson on seeds 1, 7 and 11, but the new students (201 to
-  206) have not been run. It is off because it changes PRD decisions 11 and 13, so it
+  It passed the rule lesson by lesson, on seeds 1, 7 and 11 and then once on new students
+  (201 to 206): usual learning-curve students know 0.849 after 300 steps instead of 0.758
+  (better by 0.086 to 0.096). It is off because it changes PRD decisions 11 and 13, so it
   waits for me (2026-12-22).
 
 Tried for T14 and taken out on 2026-12-22. The problem: one at a time, a follow-up always
