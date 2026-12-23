@@ -191,7 +191,7 @@ Before each commit, with the `.venv` folder active (`source .venv/bin/activate`)
   | Algebra 1 | 5 of 6 | 6 of 6 | $0.24 | $0.23 |
   | AP US History | 1 of 6 | 3 of 6 | $0.49 | $0.45 |
 
-  These are small numbers, and agents never get bored or give up, so they can't replace real students (T8).
+  A second round, on other lessons, was cut short: physics passed 4 of 4 and US History only 1 of 6, so history is still the weak spot. These are small numbers, and agents never get bored or give up, so they can't replace real students (T8).
 
   Most US History drops were the AI reviewer finding wrong options that were too easy to rule out, or hints that gave the answer away. Two changes helped most: stricter writing rules, which cut hint faults from 28% to 11% of tries, and six more sources. With the new sources, lesson 3.8–3.9 went from 0 of 3 (twice) to 3 of 3. That showed every lesson needs sources of its own, so the engine now finds them itself for any subject, from the free Wikisource library (T7h5). On a subject it had never seen (the Industrial Revolution in Britain), it found its own sources and 4 of 4 problems passed, for $0.35. Pictures work the same way (T7h6): for a lesson where a picture helps, the engine finds a real one on Wikimedia Commons with a free licence, the AI looks at it before it is kept, and the page shows it with its credit. First runs found pictures for 9 of 17 lessons on two new subjects (biology and the First World War), and the first problem built on a picture passed, on a 1912 political cartoon.
 - T11, abilities that carry across courses (now): every step names one, a student's abilities count answers from every course, and next the simulation tests whether a small head start from another course helps.
