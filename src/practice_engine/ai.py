@@ -67,6 +67,8 @@ NEVER_SENT = ("ConnectTimeout", "ConnectError", "PoolTimeout")
 SPEND_LOG = Path(__file__).resolve().parents[2] / "data" / "generated" / "spending.jsonl"
 # What OpenAI calls an account with no credit left.
 NO_CREDIT_CODES = ("credit_balance_exhausted", "insufficient_quota")
+# What it calls a key that has reached the spending limit set for that key.
+KEY_LIMIT_CODE = "api_key_spend_limit_exceeded"
 # The spending limit when GENERATE_BUDGET_USD is not set, in US dollars.
 DEFAULT_BUDGET_USD = 10.0
 # The kinds of picture the service can look at.
@@ -205,7 +207,12 @@ class OpenAIClient:
                 # "No credit left" comes with the same code as "too busy"; waiting
                 # will not help it (real run, 2026-12-16).
                 body = error.body if isinstance(error.body, dict) else {}
-                if body.get("code") in NO_CREDIT_CODES:
+                if body.get("code") == KEY_LIMIT_CODE:
+                    raise AIUnavailable(
+                        "The OpenAI key has reached its own spending limit, which is set on "
+                        "OpenAI's API keys page. Nothing more can run until that changes."
+                    ) from error
+                if body.get("code") in NO_CREDIT_CODES or body.get("type") in NO_CREDIT_CODES:
                     raise AIUnavailable(
                         "The OpenAI account has no credit left: add credit on OpenAI's "
                         "billing page, then run again."

@@ -20,6 +20,8 @@ from ai_fakes import (
     work_lesson,
 )
 
+from practice_engine.abilities import shared_abilities
+from practice_engine.agent_report import cause_of
 from practice_engine.ai import FakeAI
 from practice_engine.generation_checks import (
     MAX_STEPS,
@@ -28,13 +30,15 @@ from practice_engine.generation_checks import (
     SOLVE_VARIANTS,
     ability_faults,
     giveaway_faults,
+    hint_pointers,
+    hint_word_faults,
     resolve_faults,
     review_faults,
     rule_faults,
     student_view,
 )
 from practice_engine.models import Problem, fill_problem
-from practice_engine.prompts import REVIEW_SYSTEM, RUBRIC, review_schema, solver_schema
+from practice_engine.prompts import NO_ABILITY, REVIEW_SYSTEM, RUBRIC, review_schema, solver_schema
 
 
 def test_a_sound_problem_has_no_rule_faults() -> None:
@@ -558,3 +562,116 @@ def test_the_reviewer_sees_each_step_ability_and_judges_its_fit() -> None:
     assert '"ability": "work_it_out"' in ai.calls[0][1]
     assert "ability" in RUBRIC["skill_fit"] and RUBRIC["skill_fit"].endswith("?")
     assert "ability" in REVIEW_SYSTEM
+
+
+# The reviewer saw only the ids of a step's skill and ability (agent test runs,
+# 2026-12-22): it asked for tags that are on no list, and said a skill did not cover
+# what its own name says it covers.
+
+
+def test_the_reviewer_sees_what_every_ability_and_skill_means() -> None:
+    ai = review()
+
+    review_faults(
+        ai,
+        real_problem("push_cart"),
+        work_lesson(),
+        [],
+        skills="Skills (id: name):\n- power: Power, P = Fv (this lesson)",
+    )
+
+    user = ai.calls[0][1]
+    tags = user.split("Rubric:")[0]
+    assert "- power: Power, P = Fv (this lesson)" in tags
+    for ability in shared_abilities():
+        assert f"- {ability.id}: {ability.name}. {ability.means}" in tags
+
+
+def test_the_reviewer_judges_a_tag_by_its_name_and_asks_only_for_tags_on_the_lists() -> None:
+    told = " ".join(REVIEW_SYSTEM.split())
+    assert "not by the words of its id" in told
+    assert "give its id in the note" in told
+    assert "only use tags on the lists" in told
+
+
+def test_a_tag_that_fits_by_name_does_not_excuse_a_shallow_step() -> None:
+    # Most history steps that failed on their skill said the text again (2026-12-22), and
+    # a broad skill's name fits almost any step on its topic.
+    told = " ".join(REVIEW_SYSTEM.split())
+    assert "A tag that fits by name is not enough" in told
+    assert "the problem's text, the source or an earlier step already says" in told
+    assert "whatever its tag" in told
+
+
+def test_the_reviewer_says_so_when_the_list_has_no_ability_for_a_sound_step() -> None:
+    assert NO_ABILITY in " ".join(REVIEW_SYSTEM.split())
+
+
+def test_the_reviewer_names_every_step_that_needs_a_change_at_once() -> None:
+    # Three times a review failed the tags of a step that an earlier review had passed
+    # word for word, which cost the writer a rewrite each time (once its last).
+    told = " ".join(REVIEW_SYSTEM.split())
+    assert "Check every step on every question" in told and "name every step" in told
+
+
+# Hints that point at the right option by its words (agent test run, 2026-12-22).
+
+LEVER = "The lever turns freely because the bolt was loosened"
+
+
+def two_hints(first: str, second: str, question: str = "Which is also right?") -> Problem:
+    """A problem of two choice steps with these hints. Only the right option of step 1
+    says "lever", "turns" or "bolt"; only the right option of step 2 says "debt"."""
+    problem = a_choice_problem(LEVER, ["The wheel is rusty", "The rope is wet"], hint=first)
+    step = problem.steps[1]
+    step.prompt = question
+    step.options = ["It paid a debt", "It paid a fine", "It paid a toll"]
+    step.answer = "It paid a debt"
+    step.feedback = {"It paid a fine": "No.", "It paid a toll": "No."}
+    step.hint = second
+    return problem
+
+
+def test_hints_that_use_words_only_the_right_options_have_are_a_fault() -> None:
+    faults = hint_word_faults(two_hints("Look at the bolt.", "Who still had debts to settle?"))
+
+    assert len(faults) == 1
+    assert faults[0].startswith("problem: in steps 1 and 2 the hint names a word")
+    assert "step 1: bolt" in faults[0] and "step 2: debt" in faults[0]
+
+
+def test_the_fault_does_not_ask_for_the_same_idea_in_another_word() -> None:
+    # The check only compares words, so a synonym would pass it and still tell the answer.
+    fault = hint_word_faults(two_hints("Look at the bolt.", "Who had debts to settle?"))[0]
+    assert "another way" not in fault and "another word for the same idea" in fault
+
+
+def test_the_steps_whose_hint_points_can_be_counted_one_by_one() -> None:
+    one = two_hints("Look at the bolt.", "Ask who gained by it.")
+    assert hint_pointers(one) == {1: ["bolt"]} and hint_word_faults(one) == []
+
+
+def test_one_such_hint_alone_may_be_chance_and_is_no_fault() -> None:
+    assert hint_word_faults(two_hints("Look at the bolt.", "Ask who gained by it.")) == []
+
+
+def test_a_hint_word_from_the_question_or_a_wrong_option_too_points_nowhere() -> None:
+    asked = two_hints("Look at the bolt.", "Think of the debt.", "What did it do about the debt?")
+    assert hint_word_faults(asked) == []  # the question already said "debt"
+    both = two_hints("Look at the bolt.", "Was it a debt or a fine?")
+    assert hint_word_faults(both) == []  # it names a wrong option as well
+    small = two_hints("Look at the bolt.", "What had it paid, and which would that have been?")
+    assert hint_word_faults(small) == []  # "paid" is in every option
+
+
+def test_the_hint_word_check_is_for_new_problems_only() -> None:
+    # Two older problems of the course would fail it; they keep loading.
+    leaky = two_hints("Look at the bolt.", "Who still had debts to settle?")
+    assert not any("names a word" in fault for fault in rule_faults(leaky))
+    for name in ("push_cart", "drag_crate", "force_graph"):
+        assert hint_word_faults(real_problem(name)) == []
+
+
+def test_the_agent_report_files_the_hint_word_fault_under_hints() -> None:
+    leaky = two_hints("Look at the bolt.", "Who still had debts to settle?")
+    assert cause_of(hint_word_faults(leaky)[0]) == "hint_shows_answer"

@@ -14,8 +14,10 @@ from practice_engine.ai import BudgetExceeded, FakeAI
 from practice_engine.checking import check_answer
 from practice_engine.generate import (
     MAX_REWRITES,
+    MAX_SMALL_FIXES,
     GenerationFault,
     Idea,
+    _example,
     brainstorm,
     check_problem,
     choose_ideas,
@@ -25,7 +27,8 @@ from practice_engine.generate import (
     taught_skills,
     write_problem,
 )
-from practice_engine.models import fill_problem, validate_course
+from practice_engine.generation_checks import hint_pointers, hint_word_faults
+from practice_engine.models import fill_problem, is_template, validate_course
 from practice_engine.prompts import RUBRIC, ideas_schema, writer_schema
 
 LESSON_SKILLS = {"work_constant_force", "work_variable_force", "work_energy_theorem"}
@@ -247,6 +250,8 @@ def written_number_step(question: str, answer: str, tolerance: float | None):
     [
         ("In which year did the war begin?", None, True),  # caught even if the writer forgets
         ("In what year did the war begin?", 30, True),
+        ("Give the year the war began.", None, True),
+        ("How many people voted in the year 1790?", None, False),
         ("How many seats does the assembly have?", 0, True),  # the writer says it is exact
         ("How many years did it stand?", None, False),
         ("How far does the cart roll, in m?", None, False),
@@ -446,6 +451,52 @@ def test_an_example_with_no_abilities_never_shows_an_empty_one() -> None:
     assert '"ability": ""' not in ai.calls[0][1]
 
 
+def test_the_example_shown_does_not_break_the_hint_rule_when_another_can_serve() -> None:
+    course = real_course()
+    leaky = next(p for p in course.problems if p.id == "probe_launch")
+    sound = real_problem("bead_on_wire")
+    course.problems = [leaky, sound]
+    for problem in course.problems:  # the same kinds of step, so only the hints decide
+        problem.numbers, problem.values, problem.settings = {}, {}, []
+    assert hint_word_faults(leaky) and not hint_word_faults(sound)
+
+    assert _example(course, work_lesson()) is sound
+    course.problems = [leaky]
+    assert _example(course, work_lesson()) is leaky  # better than no example
+
+
+def test_no_lesson_is_shown_an_example_with_a_pointing_hint_when_an_equal_one_has_none() -> None:
+    # Found in review (2026-12-22): push_cart, with one such hint, was the example for
+    # almost every physics lesson, though changing_force has as many kinds of step.
+    course = real_course()
+    for lesson in [lesson for unit in course.units for lesson in unit.lessons]:
+        example = _example(course, lesson)
+        assert hint_pointers(example) == {} and is_template(example)
+        assert len({step.kind for step in example.steps}) == 3
+
+
+def test_the_only_template_is_shown_even_if_its_hints_point() -> None:
+    # Rule 8 asks for templates, so the writer must see one where there is one.
+    course = real_course()
+    only = real_problem("drag_crate")
+    for step in only.steps:
+        if step.kind == "choice":
+            step.hint = f"Think of this: {step.answer}"
+    course.problems = [only, real_problem("energy_curve")]
+    assert len(hint_pointers(only)) >= 2 and is_template(only)
+
+    assert _example(course, work_lesson()) is only
+
+
+def test_the_example_is_for_the_format_and_the_house_rules_win() -> None:
+    # The example given most often (push_cart) has a "which principle?" step and steps
+    # that only plug in, which the rules warn against (agent test run, 2026-12-22).
+    ai = FakeAI({"write": [cart_reply()]})
+    write_problem(ai, real_course(), work_lesson(), the_idea(), set())
+
+    assert "where it differs from the house rules, follow the rules" in ai.calls[0][1]
+
+
 def test_the_list_of_abilities_is_read_once(monkeypatch) -> None:
     reads = []
 
@@ -493,6 +544,19 @@ def test_a_problem_off_the_lesson_is_a_fault_without_asking_the_ai() -> None:
 
     assert any("not been taught yet" in f for f in faults)
     assert any("none of this lesson's skills" in f for f in faults)
+
+
+def test_hints_with_the_right_options_words_are_a_fault_without_asking_the_ai() -> None:
+    problem = real_problem("push_cart")
+    problem.steps[0].hint = "Which principle is about work?"
+    problem.steps[4].hint = "Should something be divided by a root?"
+    problem.steps[4].options[0] = problem.steps[4].answer = "Smaller (divided by the root)"
+    problem.steps[4].options[1:] = ["Half as large", "The same", "Twice as large"]
+    problem.steps[4].feedback = dict.fromkeys(problem.steps[4].options[1:], "No.")
+
+    faults = check_problem(FakeAI({}), real_course(), work_lesson(), problem, [])
+
+    assert len(faults) == 1 and "the hint names a word only the right option has" in faults[0]
 
 
 def test_a_title_the_course_already_has_is_a_fault() -> None:
@@ -565,13 +629,42 @@ def test_a_problem_that_keeps_failing_is_dropped_after_two_rewrites() -> None:
     assert report.status == "dropped" and len(report.tries) == MAX_REWRITES + 1 == 3
 
 
-def test_a_reply_in_the_wrong_shape_counts_as_a_failed_try() -> None:
+def test_a_reply_in_the_wrong_shape_is_sent_back_and_kept_in_the_report() -> None:
     ai = scripted([{"title": "broken"}, cart_reply()], [good_review()])
 
     problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
 
     assert problem is not None and report.status == "passed"
     assert len(report.tries) == 2 and report.tries[0]
+
+
+def no_ability_reply() -> dict:
+    """A problem with one small fault, which the code finds without asking the AI."""
+    reply = cart_reply()
+    reply["steps"][1]["ability"] = ""
+    return reply
+
+
+def test_a_small_fault_does_not_use_up_a_rewrite() -> None:
+    # Test runs of 2026-12-22: "the right option is the longest by far" was the only
+    # fault of a last version twice, and the problem was dropped for it.
+    writes = [cart_reply(), no_ability_reply(), cart_reply(), no_ability_reply(), cart_reply()]
+    ai = scripted(writes, [bad_review(), bad_review(), good_review()])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is not None and report.status == "passed"
+    assert len(report.tries) == 5
+
+
+def test_small_faults_that_keep_coming_still_end() -> None:
+    most = MAX_SMALL_FIXES + MAX_REWRITES + 1
+    ai = scripted([no_ability_reply()] * (most + 3), [])
+
+    problem, report = make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    assert problem is None and report.status == "dropped" and len(report.tries) == most
+    assert [role for role, _ in ai.calls] == ["write"] * most
 
 
 def test_a_shape_fault_after_a_failed_check_keeps_both_sets_of_notes() -> None:
@@ -607,6 +700,28 @@ def test_make_problem_sends_a_missing_ability_back_as_a_note() -> None:
     assert "step 2: it names no ability" in second_write
 
 
+def test_the_reviewer_is_shown_the_same_skills_as_the_writer() -> None:
+    ai = scripted([cart_reply()], [good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    seen = {role: user for role, user in ai.calls}
+    listed = [line for line in seen["write"].splitlines() if line.startswith("- work_")]
+    assert len(listed) > 1 and any("(this lesson)" in line for line in listed)
+    assert all(line in seen["review"] for line in listed)
+
+
+def test_a_rewrite_is_told_to_change_the_question_not_only_its_words() -> None:
+    # A history problem kept the same text for 3 tries, so its step 1 kept restating it
+    # (agent test run, 2026-12-22).
+    ai = scripted([cart_reply(), cart_reply()], [bad_review(), good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    first, second = [user for role, user in ai.calls if role == "write"]
+    assert "new wording is not enough" in second and "new wording is not enough" not in first
+
+
 def test_running_out_of_budget_stops_the_problem_and_is_not_hidden() -> None:
     def broke(user: str) -> dict:
         raise BudgetExceeded("The spending budget of $1.00 is used up.")
@@ -615,3 +730,82 @@ def test_running_out_of_budget_stops_the_problem_and_is_not_hidden() -> None:
 
     with pytest.raises(BudgetExceeded):
         make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+
+# What the prompts say about the two main faults of the first agent test run (2026-12-22).
+
+
+def test_no_step_may_be_recall_or_plugging_in_at_any_difficulty() -> None:
+    # Rule 3 once forbade it only in medium and hard problems, while the reviewer
+    # fails it in easy ones too.
+    rules = " ".join(prompts.HOUSE_RULES.split())
+    assert "At any difficulty" in rules and "a medium or hard problem never" not in rules
+    assert "explanation" in rules.split("3. ")[1].split("4. ")[0]  # said there counts too
+    for text in (prompts.IDEAS_SYSTEM, prompts.CHOOSE_SYSTEM):
+        assert "one formula" in " ".join(text.split())
+
+
+def test_tags_are_chosen_last_from_the_finished_question() -> None:
+    # After runs, 2026-12-22: steps carried the tag of the whole problem ("collision
+    # types" on a kinetic energy calculation), or an ability stretched to fit.
+    rule = " ".join(prompts.HOUSE_RULES.split("\n12. ")[1].split())
+    assert "last, from what the finished question asks" in rule and "not their ids" in rule
+    assert "not the topic of the whole problem" in rule
+    # Saying what a text says is no step at all (rules 3 and 10), so it has no tag.
+    assert "says what a text says" not in rule
+    # The list is a draft: a question is changed only when no ability is true of it.
+    assert "change the question only when no ability" in rule
+
+
+def test_a_note_about_a_tag_alone_changes_the_tag_alone() -> None:
+    # A problem told to retag one step was rebuilt instead, and lost a sound answer.
+    ai = scripted([cart_reply(), cart_reply()], [bad_review(), good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    first, second = [user for role, user in ai.calls if role == "write"]
+    told = "change the tag and leave that step's words as they are"
+    assert told in second and told not in first
+
+
+def test_a_step_on_a_source_asks_more_than_to_find_its_words() -> None:
+    # In 5 of 6 history problems of one run a step's right option said a sentence of the
+    # source again (2026-12-22). Pictures had a last check of their own; sources had none.
+    last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
+    assert "Is it built on a source?" in last_check
+    assert "by finding the words that say the same" in last_check
+    assert "ask what follows from those words instead" in last_check
+    # Weighing which line backs a claim is thinking, though the answer is a line.
+    assert "best supports or weakens a claim is fine" in last_check
+    assert "also true to the source" in last_check
+    rule = " ".join(prompts.HOUSE_RULES.split("\n10. ")[1].split("\n11. ")[0].split())
+    assert "not in an order the problem's text or the source already tells" in rule
+
+
+def test_each_half_of_a_two_part_option_is_a_real_mistake() -> None:
+    # Pairing the parts all four ways lets one plainly false half rule out two options.
+    rule = " ".join(prompts.HOUSE_RULES.split("\n7. ")[1].split("\n8. ")[0].split())
+    assert "each wrong part is a mistake a student could really make" in rule
+    assert "rules out two options at once" in rule
+
+
+def test_the_options_alone_may_not_show_which_is_right() -> None:
+    rules = " ".join(prompts.HOUSE_RULES.split())
+    rule = rules.split("7. ")[1].split("8. A number")[0]
+    assert "true or sensible" in rule and "the options without the question" in rule
+    assert "in all four ways" in rule  # an answer made of two parts
+    # A misconception is untrue to anyone who knows the subject, so the rule says who looks.
+    assert "has not learned" in rule and "plainly untrue" not in rule
+    last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
+    assert "Cover the question" in last_check and "Cover the options" in last_check
+
+
+def test_the_question_alone_may_not_rule_out_the_wrong_options() -> None:
+    # Found in review (2026-12-22): asking for statements that are true of something else
+    # invites options a student drops by topic, unless each still answers the question.
+    rules = " ".join(prompts.HOUSE_RULES.split())
+    rule = rules.split("7. ")[1].split("8. A number")[0]
+    assert "Every option answers the question asked" in rule and "off the topic" in rule
+    assert "a wrong answer to this question" in rule
+    last_check = " ".join(prompts.WRITER_SYSTEM.split("Before you answer")[1].split())
+    assert "Put the question back" in last_check

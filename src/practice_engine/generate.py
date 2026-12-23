@@ -9,8 +9,9 @@ The steps, for one lesson (decided 2026-11-29):
    designs the steps itself, including whether a "which approach?" step belongs.
 4. check_problem: the four automatic checks, cheapest first (generation_checks.py).
 5. make_problem: write, check, and rewrite with the faults as notes, up to
-   MAX_REWRITES times; a problem that still fails is dropped. Every try's faults go
-   into a ProblemReport, so a run can be read afterwards.
+   MAX_REWRITES times, plus up to MAX_SMALL_FIXES times for faults the code finds by
+   itself; a problem that still fails is dropped. Every try's faults go into a
+   ProblemReport, so a run can be read afterwards.
 
 The AI's reply comes in a shape the AI service's strict mode accepts (see
 prompts.writer_schema); problem_from_reply turns it into a Problem, and
@@ -57,10 +58,13 @@ from practice_engine.ai import (
     read_env_file,
     spent_text,
 )
+from practice_engine.checking import ASKS_A_YEAR
 from practice_engine.formulas import FormulaError, evaluate, parse
 from practice_engine.generation_checks import (
     ability_faults,
     caption_faults,
+    hint_pointers,
+    hint_word_faults,
     picture_needed_faults,
     quote_faults,
     resolve_faults,
@@ -93,8 +97,11 @@ PROBLEMS_PER_LESSON = 6
 PICTURE_IDEAS = 4
 # A problem that fails its checks is rewritten at most this many times, then dropped.
 MAX_REWRITES = 2
-# A question whose answer is a year, in case the writer does not mark it exact.
-ASKS_A_YEAR = re.compile(r"\b(?:what|which) year\b", re.IGNORECASE)
+# Faults the code finds by itself (a reply in the wrong shape, a right option far longer
+# than the others) are fixed first, up to this many times, without using up a rewrite: no
+# AI check has seen the problem yet. In the agent test runs of 2026-12-22, 13 of 96 failed
+# versions had only such faults, and 3 problems were dropped on one.
+MAX_SMALL_FIXES = 2
 # The longest problem id made from a title, in characters.
 _MAX_ID = 40
 REPO = Path(__file__).resolve().parents[2]
@@ -237,16 +244,23 @@ def _ordered_skills(course: Course, allowed: set[str]) -> list[str]:
 
 def _lesson_text(course: Course, lesson: Lesson) -> str:
     """The course, the lesson, what it teaches, and the skills a problem may use."""
-    taught = taught_skills(course, lesson)
-    general = general_skills(course)
     lines = [
         f"Course: {course.title}",
         f"Lesson: {lesson.title}",
         "What the lesson teaches:",
         *(f"- {note}" for note in lesson.notes),
         "",
-        "Skills (id: name):",
+        _skills_text(course, lesson),
     ]
+    return "\n".join(lines)
+
+
+def _skills_text(course: Course, lesson: Lesson) -> str:
+    """The skills a problem may use, by id and name, and where each is taught. The
+    writer and the reviewer read the same list."""
+    taught = taught_skills(course, lesson)
+    general = general_skills(course)
+    lines = ["Skills (id: name):"]
     for skill in course.skills:
         if skill.id not in taught:
             continue
@@ -538,15 +552,18 @@ def _free_id(title: str, taken_ids: set[str]) -> str:
 
 
 def _example(course: Course, lesson: Lesson) -> Problem | None:
-    """One of the course's own problems to show the writer the format: a template
-    with the most kinds of step, preferring one from this lesson."""
+    """One of the course's own problems to show the writer the format: a template, if
+    there is one, with the most kinds of step. Among equals, the one with the fewest
+    hints that point at the right option, since the writer copies what it sees (agent
+    test run, 2026-12-22), then one from this lesson."""
     candidates = [p for p in course.problems if is_template(p)] or course.problems
     if not candidates:
         return None
 
-    def score(problem: Problem) -> tuple[int, int]:
+    def score(problem: Problem) -> tuple[int, int, int]:
+        kinds = len({step.kind for step in problem.steps})
         mine = any(step.skill in lesson.skills for step in problem.steps)
-        return (len({step.kind for step in problem.steps}), int(mine))
+        return (kinds, -len(hint_pointers(problem)), int(mine))
 
     return max(candidates, key=score)
 
@@ -642,12 +659,22 @@ def write_problem(
     if example is not None:
         parts += [
             "",
-            "An example of a finished problem in the format (a different idea; do not copy it):",
+            "An example of a finished problem, to show the format (a different idea; do not "
+            "copy it, and where it differs from the house rules, follow the rules):",
             json.dumps(_example_reply(example), ensure_ascii=False, indent=1),
         ]
     if notes:
         parts += ["", "Your last version failed these checks. Fix every one:"]
         parts += [f"- {note}" for note in notes]
+        # Agent test run, 2026-12-22: a dropped history problem kept the same text for 3
+        # tries, so its first step went on asking for a cause the text had given.
+        parts += [
+            "When a note says a step is recall, plugging in, a repeat, or already said, ask "
+            "a different question or take the answer out of the problem's text: new wording "
+            "is not enough. When a note only says that a step needs another tag, and names "
+            "one on the lists, change the tag and leave that step's words as they are. Then "
+            "make your last check again on every step you changed."
+        ]
     if earlier:
         # Found in the US History run of 2026-12-14: a giveaway fixed on the second
         # try came back on the third.
@@ -880,6 +907,22 @@ def lesson_faults(
     return faults
 
 
+def code_faults(
+    course: Course, lesson: Lesson, problem: Problem, focus: str | None = None
+) -> list[str]:
+    """The checks that need no AI: (a) the course checker and lesson rules, then (c) the
+    house rules, an ability from the shared list on every step, no hints that point at
+    the right options by their words and no step answered by its picture's caption (newly
+    written problems only) and, with a source, quotations word for word from it."""
+    faults = lesson_faults(course, lesson, problem, focus)
+    if faults:
+        return faults
+    picture = picture_of(course, problem.picture)
+    faults = rule_faults(problem, picture) + ability_faults(problem)
+    faults += hint_word_faults(problem) + caption_faults(problem, picture)
+    return faults + quote_faults(problem, source_of(course, problem.source))
+
+
 def check_problem(
     ai: AIClient,
     course: Course,
@@ -890,27 +933,32 @@ def check_problem(
     *,
     folder: Path | None = None,
 ) -> list[str]:
-    """The four checks, cheapest first, stopping at the first that finds faults:
-    (a) the course checker and lesson rules, (c) the house rules, an ability from the
-    shared list on every step and no step answered by its picture's caption (newly
-    written problems only, decided 2026-12-21) and, with a source, quotations word for
-    word from it, all in code; then (b) the blind
-    re-solve (and, with a source or a picture, a solve without it, which must fail on
-    most steps) and (d) the quality review, which ask the AI. A problem that does not
-    need its source or picture is reviewed all the same, so the writer hears both at
-    once and has a rewrite left for the reviewer's notes (review, 2026-12-22). A
-    problem built on a picture is checked with the picture itself, read from the course
-    `folder`; if its saved copy is missing, that is a fault before any AI call. An empty
-    list means it passed every check."""
-    faults = lesson_faults(course, lesson, problem, focus)
-    if faults:
-        return faults
+    """The four checks, cheapest first, stopping at the first that finds faults: (a) and
+    (c), in code (code_faults); then ai_faults: (b) the blind re-solve and (d) the
+    quality review. An empty list means it passed every check."""
+    return code_faults(course, lesson, problem, focus) or ai_faults(
+        ai, course, lesson, problem, siblings, folder=folder
+    )
+
+
+def ai_faults(
+    ai: AIClient,
+    course: Course,
+    lesson: Lesson,
+    problem: Problem,
+    siblings: list[Problem],
+    *,
+    folder: Path | None = None,
+) -> list[str]:
+    """The checks that ask the AI, for a problem code_faults found nothing wrong with:
+    (b) the blind re-solve (and, with a source or a picture, a solve without it, which
+    must fail on most steps) and (d) the quality review. A problem that does not need its
+    source or picture is reviewed all the same, so the writer hears both at once and has
+    a rewrite left for the reviewer's notes (review, 2026-12-22). A problem built on a
+    picture is checked with the picture itself, read from the course `folder`; if its
+    saved copy is missing, that is a fault before any AI call."""
     source = source_of(course, problem.source)
     picture = picture_of(course, problem.picture)
-    faults = rule_faults(problem, picture) + ability_faults(problem)
-    faults += caption_faults(problem, picture) + quote_faults(problem, source)
-    if faults:
-        return faults
     image = read_picture(folder, picture) if picture is not None else None
     if picture is not None and image is None:
         return [MISSING_PICTURE]
@@ -927,6 +975,7 @@ def check_problem(
         source=source,
         picture=picture,
         image=image,
+        skills=_skills_text(course, lesson),
     )
 
 
@@ -943,19 +992,21 @@ def make_problem(
     tries: list[list[str]] | None = None,
 ) -> tuple[Problem | None, ProblemReport]:
     """Write `idea` as a problem and check it; on faults, rewrite it with the faults
-    as notes, up to MAX_REWRITES times. Gives back the problem that passed, or None
-    if it was dropped, and a report of every try. With `focus`, a problem with no
-    step on that skill fails the checks. A reply in the wrong shape counts
-    as a failed try. `folder` is the course's folder, where its pictures are saved.
-    BudgetExceeded and AIUnavailable are not caught: they stop the work, and the
-    caller keeps what already passed. Each try's faults are added to `tries` as they
-    come, if it is given, so the caller still has them after a stop."""
+    as notes, up to MAX_REWRITES times. A version with only faults the code finds by
+    itself, or in the wrong shape, uses up no rewrite, up to MAX_SMALL_FIXES times. Gives
+    back the problem that passed, or None if it was dropped, and a report of every try.
+    With `focus`, a problem with no step on that skill fails the checks. `folder` is the
+    course's folder, where its pictures are saved. BudgetExceeded and AIUnavailable are
+    not caught: they stop the work, and the caller keeps what already passed. Each try's
+    faults are added to `tries` as they come, if it is given, so the caller still has
+    them after a stop."""
     tries = [] if tries is None else tries
     notes: list[str] = []
     checked: list[str] = []  # the faults of `previous`
     previous: Problem | None = None
     problem_id = _free_id(idea.title, taken_ids)
-    for _ in range(MAX_REWRITES + 1):
+    rewrites_left, small_fixes_left = MAX_REWRITES, MAX_SMALL_FIXES
+    while rewrites_left >= 0:
         try:
             earlier = list(dict.fromkeys(f for t in tries[:-1] for f in t if f not in notes))
             problem = write_problem(
@@ -965,13 +1016,22 @@ def make_problem(
             tries.append(fault.faults)
             # The last version shown keeps its own faults, so the notes match it.
             notes = fault.faults + (checked if previous is not None else [])
-            continue
-        problem_id = problem.id
-        faults = check_problem(ai, course, lesson, problem, siblings, focus, folder=folder)
-        tries.append(faults)
-        if not faults:
-            return problem, ProblemReport(id=problem.id, idea=idea, status="passed", tries=tries)
-        notes, previous, checked = faults, problem, faults
+            small = True
+        else:
+            problem_id = problem.id
+            faults = code_faults(course, lesson, problem, focus)
+            small = bool(faults)
+            if not small:
+                faults = ai_faults(ai, course, lesson, problem, siblings, folder=folder)
+            tries.append(faults)
+            if not faults:
+                report = ProblemReport(id=problem.id, idea=idea, status="passed", tries=tries)
+                return problem, report
+            notes, previous, checked = faults, problem, faults
+        if small and small_fixes_left > 0:
+            small_fixes_left -= 1
+        else:
+            rewrites_left -= 1
     draft = previous.model_dump(exclude_defaults=True) if previous is not None else None
     return None, ProblemReport(
         id=problem_id, idea=idea, status="dropped", tries=tries, last_draft=draft
@@ -1095,7 +1155,7 @@ def _report_line(report: ProblemReport) -> str:
     """One plain line about one idea: passed after how many tries, or why it was dropped."""
     tries = len(report.tries)
     if report.status == "passed":
-        return f"Passed: {report.idea.title} (try {tries} of {MAX_REWRITES + 1})"
+        return f"Passed: {report.idea.title} (try {tries})"
     last = report.tries[-1][0] if report.tries and report.tries[-1] else "no reason kept"
     return f"Dropped: {report.idea.title}, after {tries} tries. Last fault: {last}"
 

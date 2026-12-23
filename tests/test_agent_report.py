@@ -372,8 +372,54 @@ def test_the_hint_table_puts_each_verdict_in_its_own_column() -> None:
     assert cells(part_of(text, "Did the hints help?"), "physics")[1:] == list("43215")
 
 
+def test_steps_right_from_the_options_alone_are_no_fault_but_each_is_shown() -> None:
+    picked = {"from_options": [True] * CLUE_TRIES, "options": ["x", "y", "z", "w"]}
+    knew = [
+        step(1, **picked, from_wording=[False], guess_reason="The others are silly."),
+        step(2, **picked, from_wording=[True]),  # the money ran out here
+        step(3, **picked | {"options": ["x", "4y"]}),
+    ]
+    gives = step(4, **picked, from_wording=[True] * CLUE_TRIES, wording_reason="The odd one.")
+    missed = step(5, from_options=[False], options=["x", "y"])
+    subject = result(walks=[a_walk("w", *knew, gives, missed)])
+
+    found = findings(Results(run="r", budget=1, subjects=[subject]))
+    assert [(f.cause, f.step) for f in found] == [("answerable_without_question", 4)]
+    assert "with the subject's words hidden" in found[0].evidence
+    assert "The odd one." in found[0].evidence
+    part = part_of(report_on(subject), "Do the options give the answer away?")
+    assert cells(part, "physics") == ["physics", "5", "4", "2", "1", "0.5"]
+    assert "rule 7" in part and "can't tell" in part
+    # Every one of them, with what a person needs to judge it.
+    listed = [line for line in part.splitlines() if line.startswith("- ")]
+    assert len(listed) == 3 and all("w (physics), step" in line for line in listed)
+    assert "right: 'x'" in listed[0] and "wrong: 'y', 'z', 'w'" in listed[0]
+    assert "The others are silly." in listed[0] and "it was missed" in listed[0]
+    assert "not tried to the end" in listed[1]
+    assert "numbers or symbols" in listed[2]
+
+
+def test_a_hint_that_says_the_answer_is_reported_without_claiming_it_was_tried() -> None:
+    told = step(
+        from_options=[True] * CLUE_TRIES, from_wording=[False], options=["x", "y"], hint="It is x."
+    )
+    subject = result(walks=[a_walk("w", told)])
+    [found] = findings(Results(run="r", budget=1, subjects=[subject]))
+    assert found.cause == "hint_gives_away" and "It is x." in found.evidence
+    assert "seeing the options and the hint" not in found.evidence
+
+
+def test_steps_that_no_ability_fits_are_kept_as_a_question_about_the_list() -> None:
+    gap = "review, skill_fit (3/5): No ability on the list fits step 2: it orders claims."
+    text = report_on(result("history", [build("a", [gap]), build("b", [HINT])]))
+    part = part_of(text, "Is an ability missing from the list?")
+    assert "- a (history): No ability on the list fits step 2: it orders claims." in part
+    assert "abilities.json" in part
+    assert "Is an ability missing" not in report_on(result("history", [build("b", [HINT])]))
+
+
 def test_kinds_of_step_are_compared_only_on_faults_any_kind_can_have() -> None:
-    clue = {"from_options": [True] * CLUE_TRIES}
+    clue = {"from_options": [True] * CLUE_TRIES, "from_wording": [True] * CLUE_TRIES}
     number = {"kind": "number", "careful": [miss()] * 3, "same_wrong": True}
     steps = [step(n, **clue) for n in range(1, 11)] + [step(n, **number) for n in range(11, 13)]
     longest = "step 1: the right option is the longest by far (9 words against 2), which ..."
@@ -461,6 +507,26 @@ def test_an_answer_no_student_could_type_is_read_by_hand_first() -> None:
     stuck = step(careful=[], stuck=True, unreadable=["30 J", "30 J"])
     text = report_on(result(walks=[a_walk("cart", stuck)]))
     assert "typed 30 J, 30 J" in part_of(text, "Check these by hand first")
+
+
+def test_an_empty_answer_is_read_by_hand_with_what_was_unclear() -> None:
+    said = [{"who": "careful", "words": "some m/s", "why": "No speed is given."}]
+    left = step(careful=[], blank=True, confusions=said)
+    text = part_of(report_on(result(walks=[a_walk("cart", left)])), "Check these by hand first")
+    assert "left the answer empty, twice" in text and "No speed is given." in text
+
+
+def test_an_empty_answer_of_a_fresh_student_says_what_the_first_one_gave() -> None:
+    left = step(careful=[{"given": "99", "correct": False}], slipped=2, empty=2)
+    text = part_of(report_on(result(walks=[a_walk("cart", left)])), "Check these by hand first")
+    assert "answered '99'" in text and "2 of 2 fresh ones left the answer empty, twice" in text
+
+
+def test_a_sound_problem_that_was_blamed_shows_what_for() -> None:
+    row = {"problem": "p", "spoiled": "nothing", "looked_for": "no fault", "found": False}
+    row |= {"said": ["hint_gives_away (step 1)"], "evidence": ["step 1 (Which?): the hint"]}
+    text = markdown(Results.model_validate({"run": "r", "budget": 1, "calibration": [row]}))
+    assert "- p, step 1 (Which?): the hint" in text and "hint_gives_away (step 1)" in text
 
 
 def test_money_spent_on_a_subject_that_is_not_in_the_report_is_said() -> None:

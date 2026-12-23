@@ -3,8 +3,9 @@
 A problem is checked in four ways, cheapest first (decided 2026-11-29):
 (a) the course checker, validate_course in models.py, never relaxed;
 (c) the house rules, checked by code here: rule_faults, and, for a newly written
-    problem, ability_faults (every step names an ability) and caption_faults (no
-    step is answered by the caption under its picture);
+    problem, ability_faults (every step names an ability), hint_word_faults (hints do
+    not point at the right options by their words) and caption_faults (no step is
+    answered by the caption under its picture);
 (b) a blind re-solve by a second AI: resolve_faults (T7d);
 (d) a quality review by an AI against a written rubric: review_faults (T7e).
 A problem built around a source or a picture must also need it: source_needed_faults
@@ -80,6 +81,19 @@ QUOTE_WORDS = 4
 NO_SOURCE_TRIES = 2
 # Words that test-wise students learn mark a wrong option (the same review).
 CUE_WORDS = ("always", "never", "only", "alone", "regardless", "exactly")
+# This many choice steps whose hint uses a word only the right option has are a fault.
+# Over 100 choice steps, written by hand and by the AI, the hint did so for the right
+# option in 26% and for a given wrong one in 4%, so twice in one problem is hardly ever
+# luck, while once may be (agent test run, 2026-12-22).
+HINT_WORD_STEPS = 2
+# Words too common to point at an option. Those under 4 letters never count.
+_COMMON_WORDS = frozenset(
+    "about after also another because been before being between both could does each "
+    "even from given have into just like made make many more most much only other over "
+    "same should some such than that their them then there these they thing this those "
+    "through under very were what when where whether which while whose will with would "
+    "your".split()
+)
 # A word may hold an apostrophe ("don't") but not start or end with one, so a closing
 # single quote is never part of the word before it.
 _WORD = re.compile(r"\w+(?:['’]\w+)*")
@@ -373,6 +387,48 @@ def giveaway_faults(problem: Problem) -> list[str]:
                 "or none."
             )
     return faults
+
+
+def hint_pointers(problem: Problem) -> dict[int, list[str]]:
+    """The choice steps whose hint points at the right option by its words, each with
+    those words: telling words that the right option has and no wrong one does. A word
+    the question already used counts for nothing, nor does a step whose hint also has a
+    word of one wrong option alone. Checked on the first variant."""
+    try:
+        filled = fill_problem(problem, 1) if is_template(problem) else problem
+    except FormulaError:
+        return {}  # the hint check reports a problem that cannot be filled in
+    found: dict[int, list[str]] = {}
+    for position, step in enumerate(filled.steps, start=1):
+        if step.kind != "choice" or not isinstance(step.answer, str):
+            continue
+        said = set(_words(f"{filled.prompt} {step.prompt}")) | _COMMON_WORDS
+        hint = {word for word in _words(step.hint) if len(word) > 3 and word.isalpha()} - said
+        options = {option: set(_words(option)) for option in step.options or []}
+        alone = {
+            option: hint & words - set().union(*(w for o, w in options.items() if o != option))
+            for option, words in options.items()
+        }
+        if [option for option, words in alone.items() if words] == [step.answer]:
+            found[position] = sorted(alone[step.answer])
+    return found
+
+
+def hint_word_faults(problem: Problem) -> list[str]:
+    """Hints that point at the right options by their words (hint_pointers) in at least
+    HINT_WORD_STEPS steps. A student can then match words instead of thinking (agent
+    test run, 2026-12-22: the option sharing most words with the hint was right almost
+    twice as often as luck). For newly written problems only, like ability_faults."""
+    found = hint_pointers(problem)
+    if len(found) < HINT_WORD_STEPS:
+        return []
+    *first, last = map(str, found)
+    listed = "; ".join(f"step {n}: {', '.join(words)}" for n, words in found.items())
+    return [
+        f"problem: in steps {', '.join(first)} and {last} the hint names a word only the right "
+        f"option has ({listed}), so a student can match words instead of thinking. Do not "
+        "swap in another word for the same idea: point to what to look at or what to ask."
+    ]
 
 
 def _word_count(text: str) -> int:
@@ -898,13 +954,16 @@ def review_faults(
     source: Source | None = None,
     picture: Picture | None = None,
     image: Image | None = None,
+    skills: str = "",
 ) -> list[str]:
     """Check d: one AI call grades the whole problem (answers, hints and explanations
     included) against the rubric in prompts.py, knowing the course, the lesson, and
     the lesson's other problems (`siblings`), so it can judge the level and whether
-    this problem is a new idea. A problem built on a picture is sent with the picture's
-    `image` and record, and is also scored on prompts.PICTURE_RUBRIC. A fault for every
-    item under PASS_SCORE, with the reviewer's note; an item it did not score counts as 1."""
+    this problem is a new idea. It sees the abilities and `skills` (the text the writer
+    got) a step may be tagged with, by name, so it can judge the tags. A problem built on
+    a picture is sent with the picture's `image` and record, and is also scored on
+    prompts.PICTURE_RUBRIC. A fault for every item under PASS_SCORE, with the reviewer's
+    note; an item it did not score counts as 1."""
     filled = fill_problem(problem, 1)
     shown: dict = {"problem": filled.model_dump(exclude_none=True, exclude={"id", "generated"})}
     if source is not None:
@@ -952,6 +1011,9 @@ def review_faults(
         f"Lesson: {lesson.title}\n"
         "What the lesson teaches:\n"
         + "\n".join(f"- {note}" for note in lesson.notes)
+        + "\n\nWhat a step may be tagged with.\n"
+        + (f"{skills}\n" if skills else "")
+        + prompts.abilities_text()
         + f"\n\nRubric:\n{rubric}\n\n"
         "The lesson's other problems:\n"
         + (json.dumps(others, ensure_ascii=False, indent=1) if others else "none yet")

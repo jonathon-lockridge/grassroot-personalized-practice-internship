@@ -145,6 +145,14 @@ PICTURE_RUBRIC = {
     ),
 }
 
+# How a reviewer's note starts when the list of abilities has a gap (REVIEW_SYSTEM);
+# agent_report.py collects these notes.
+NO_ABILITY = "No ability on the list fits"
+# The tags are explained since the agent test runs of 2026-12-22: seeing only ids, the
+# reviewer said "force_from_potential" did not cover finding an equilibrium, which its
+# name says it does, and asked for tags that are on no list ("source interpretation").
+# In history its skill_fit notes were mostly right: the steps said the text again. So a
+# fitting name must not excuse a shallow step, now that it can see the names.
 REVIEW_SYSTEM = """You are a strict, experienced teacher reviewing one practice problem before any
 student sees it. The problem is made of steps; for each you see the question, its
 skill and ability, the stored answer, the hint shown after a wrong try, the
@@ -155,6 +163,17 @@ one shown. In such a problem, every text (questions, hints, explanations) is fil
 in from the same numbers, so its numbers change with the version too.
 A number answer is accepted within 2% of the exact value. That is on purpose, so a
 rounding difference never marks a right answer wrong: do not ask for a tighter one.
+A step's skill and ability are ids. You are given the lists they come from: judge a tag
+by the full name and meaning there, not by the words of its id. When another tag on the
+lists fits a step better, give its id in the note: the writer can only use tags on the
+lists. When a step is sound but no ability on the list is true of it, start the note with
+"No ability on the list fits step N:", say what the student does in that step, then what
+to change in it.
+A tag that fits by name is not enough: a step whose answer the problem's text, the source
+or an earlier step already says, in the same or other words, is no evidence of its skill,
+whatever its tag. Score skill_fit under 4 for it. Judging which part of a source best
+supports or weakens a claim is not such a step when the other options are also true to
+the source.
 
 Score the problem on each rubric question from 1 to 5:
 5 = excellent, 4 = good enough to give to students as it is, 3 = needs a fix,
@@ -162,6 +181,8 @@ Score the problem on each rubric question from 1 to 5:
 Be strict: a wrong answer, a second defensible answer, or a hint that gives the answer
 away is a 1 or 2. For every score under 4, write a note that says exactly what to
 change, naming the step. Leave a note empty when the score is 4 or 5.
+Check every step on every question before you score, and name every step that needs a
+change: the writer has few rewrites, so a fault kept for next time can cost the problem.
 A problem built on a picture comes with the picture itself: look at it, and judge the
 problem against what it really shows.
 """
@@ -193,6 +214,10 @@ estimate; work backward from a result; two stages joined together; and, in histo
 a source's point of view and purpose, what caused something, what changed and what
 stayed the same, or how two sources agree and differ. No two ideas may be
 the same idea in other words.
+
+In "asks", name what the student must decide, compare, infer or derive. An easy idea
+has an easier decision, not none: leave out any idea a student could finish by recalling
+a fact, restating what is given, or putting numbers into one formula.
 
 Every idea must practice at least one of this lesson's own skills, and may use only
 skills already taught (this lesson's, earlier lessons', and the general ones). Spread
@@ -227,7 +252,9 @@ CHOOSE_SYSTEM = """\
 You choose which practice problem ideas to write for a lesson. Pick the set that is
 most varied (different settings, questions and forms) and most worth a student's time,
 that together practices every one of the lesson's own skills, and that spreads from
-easy to hard. Give the chosen ideas' titles exactly as written, best first.
+easy to hard. Even the easy one must make the student think: pass over an idea that is
+only recall or numbers put into one formula. Give the chosen ideas' titles exactly as
+written, best first.
 """
 
 
@@ -237,7 +264,10 @@ def choose_schema() -> dict:
 
 
 # The house rules every written problem follows. Most come from my 3.2 tryout
-# (2026-11-29); generation_checks.py checks the ones code can check.
+# (2026-11-29); generation_checks.py checks the ones code can check. Rules 3 and 7 were
+# rewritten after the first agent test run (2026-12-22): most rewrites were for steps
+# that did not need their skill, and an AI shown only the options picked the right one.
+# Rule 7 draws on Haladyna's guidelines for writing test questions.
 HOUSE_RULES = """\
 House rules for every problem:
 1. The problem states every given and assumption a student needs (in physics, such as
@@ -247,27 +277,37 @@ House rules for every problem:
 2. Exam-level wording: precise, complete sentences, no trick wording.
 3. 2 to 9 steps. Each step is one move a strong student would make, in order, and
    practices exactly one skill, named by its id: the skill that is the hard part of
-   that step. Join moves a strong student makes at once; a medium or hard problem
-   never spends a step on plugging into a formula already found. Each step asks
-   something new: its answer is not given by an earlier step's answer or by the
-   problem's own text.
+   that step. Join moves a strong student makes at once. At any difficulty, no step is
+   only recall, restating, or plugging into a formula already found: the student has
+   something to decide, compare, infer or derive. Nothing read before a step gives its
+   answer: not an earlier step's question, options, answer or explanation, and not the
+   problem's text, which gives the facts to reason from, never the conclusion.
 4. You design the steps. Add a "which approach?" step only where choosing the approach
    is the hard part, never by habit.
 5. Every hint points to the idea or the next move for its own step (no two steps share
    a hint). It never shows the step's answer: no worked numbers, never the right
-   option's text, and never the name or definition of the idea the answer turns on.
+   option's text or a telling word that only the right option has, and never the name
+   or definition of the idea the answer turns on.
    It says where to look or what to ask yourself, and the student still does the step.
 6. Every step has an explanation of why its answer is right, shown once the step is
    done: the reasoning, not only the answer.
-7. A choice step has at least 3 options, exactly one of them right, and each wrong
-   option is a mistake a real student makes, with feedback saying why it is wrong.
-   The options give nothing away to a student who doesn't know: about the same length
-   and detail, a reason ("because ...") in every option or in none, and no cue words
-   (always, never, only, alone, regardless, exactly) in the wrong options alone. Every
-   option answers the question asked and is the same kind of claim; none can be ruled
-   out for being off the topic, for contradicting the problem's own text, or for being
-   absurd, so only the skill tells them apart (Haladyna's item-writing guidelines). No
-   two steps have the same right option.
+7. A choice step has at least 3 options, exactly one of them right, and feedback on
+   each wrong one saying why it is wrong. Every option answers the question asked: none
+   can be ruled out as off the topic, so only the skill tells them apart. Someone who has
+   not learned the skill and sees the options without the question can't tell which is
+   right, so none looks silly or careless to them. Each wrong option is what a student
+   with one named misconception would answer, or a true or sensible statement about
+   another case, cause, person or quantity that a student could confuse with this one;
+   true or not, it is clearly a wrong answer to this question. All options are the same
+   kind of claim, fit the problem's own text, and are about the same length, detail and
+   caution: a reason ("because ...") or a careful word ("could", "while") in every
+   option or in none, and no cue words (always, never, only, alone, regardless, exactly)
+   in the wrong options alone. When options join two parts (a rule and a prediction, a
+   change and its cause), pair a right and a wrong version of each part in all four
+   ways, so the student needs both parts; each wrong part is a mistake a student could
+   really make, since one that the text plainly shows to be false rules out two options
+   at once; a part that is the same in every option tests nothing. No two steps have the
+   same right option.
 8. A number step's question says the unit to answer in, if there is one. A problem
    with number steps is a template, so a student who meets it again gets new numbers.
 9. Use only skills already taught. Practice this lesson's skills most.
@@ -279,7 +319,8 @@ House rules for every problem:
    wrong options are readings a student could really make. Quote the source only word
    for word, in double quotation marks. Each explanation quotes, word for word, the
    words the answer rests on. An order step orders causes and effects or stages of a
-   change, not dates to remember.
+   change, not dates to remember, and not in an order the problem's text or the source
+   already tells.
 11. A problem built around a picture (a map, diagram, chart, painting, cartoon or
    photo): the page shows it above the problem. Most steps can be answered only by
    looking at it (its labels, numbers, places, shapes or message), so a solver who never
@@ -303,11 +344,17 @@ House rules for every problem:
 12. Every step also names one ability, by its id, from the list of abilities given:
    what the student is DOING in that step (picking the idea, reading a graph, working
    a calculation through, making an inference from a text), next to its skill, what
-   they need to know. Pick the one that fits best.
+   they need to know. Choose both tags last, from what the finished question asks, by
+   their full names, not their ids: tag what the student works out or decides in that
+   step, not the topic of the whole problem or who wrote the text. Pick the ability
+   whose meaning is true of the step; change the question only when no ability on the
+   list is true of it.
 """
 # Rule 12 (decided 2026-12-21): abilities carry across courses (PRD decision 19). The
 # list itself goes in the writer's message (abilities_text), read when a problem is
-# written, so a broken abilities file never stops the page from starting.
+# written, so a broken abilities file never stops the page from starting. How to choose
+# a tag was added after the agent test runs of 2026-12-22: most steps with a wrong tag
+# had a right one on the writer's list.
 
 
 @functools.cache
@@ -360,13 +407,25 @@ then grade it. A problem that fails is sent back to you with notes.
     + "\n"
     + FORMAT_GUIDE
     + """
-Before you answer, read the problem as the strict reviewer will, and fix what fails
-(real runs, 2026-12-15: these were most of the problems sent back):
-- For each choice step: could a student without the skill rule out every wrong option
-  anyway? Then make the wrong options closer, real mistakes.
-- Does any hint name the answer's idea, or say it in other words? Point the way instead.
-- Does any step repeat an earlier one, or is its answer already in the problem's text?
-- Is any step only recall or plugging in, below the level of this lesson?
+Before you answer, read the problem as the strict reviewer will, one step at a time,
+and fix what fails (most of the problems sent back in real runs failed one of these):
+- Cover the options. Has the problem's text or an earlier step already said the answer?
+  Then ask what follows from it instead.
+- Say in a few words what the student must work out here. If that is recall, plugging
+  in, a repeat of an earlier step, or a different skill from the one named, change the
+  question.
+- Cover the question. Could someone who has not learned the skill still pick the right
+  option, since the others are silly, careless, or less like the rest? Then rewrite the
+  wrong ones (rule 7).
+- Put the question back. Could that student still rule out every wrong option, by its
+  topic or by matching words? Then make the wrong ones closer: real mistakes.
+- Read the hint beside the options. Does it say the answer's idea, or point at one
+  option by a word? Point the way instead.
+- Is it built on a source? Could a student answer the step just by finding the words
+  that say the same as the right option? Then ask what follows from those words instead,
+  such as what they would mean in a new case, what they reject, or why the author put it
+  that way. Choosing which part of the source best supports or weakens a claim is fine,
+  when the other options are also true to the source, so the student must judge.
 - Is it built on a picture? Cover the picture and answer each step from the caption and
   what you know. Change every step that asks about the picture and that you can answer
   that way. Most steps must need the picture.
