@@ -329,11 +329,17 @@ House rules for every problem:
 12. Every step also names one ability, by its id, from the list of abilities given:
    what the student is DOING in that step (picking the idea, reading a graph, working
    a calculation through, making an inference from a text), next to its skill, what
-   they need to know. Pick the one that fits best.
+   they need to know. Choose both tags last, from what the finished question asks, by
+   their full names, not their ids: a step that works out a quantity, or says what a
+   text says, is tagged for that, not for the topic of the whole problem or for who
+   wrote the text. Never stretch an ability: when none on the list fits, change the
+   question until one does.
 """
 # Rule 12 (decided 2026-12-21): abilities carry across courses (PRD decision 19). The
 # list itself goes in the writer's message (abilities_text), read when a problem is
-# written, so a broken abilities file never stops the page from starting.
+# written, so a broken abilities file never stops the page from starting. How to choose
+# a tag was added after the agent test runs of 2026-12-22: most steps with a wrong tag
+# had a right one on the writer's list.
 
 
 @functools.cache

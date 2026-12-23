@@ -715,6 +715,26 @@ def test_no_step_may_be_recall_or_plugging_in_at_any_difficulty() -> None:
         assert "one formula" in " ".join(text.split())
 
 
+def test_tags_are_chosen_last_from_the_finished_question() -> None:
+    # After runs, 2026-12-22: steps carried the tag of the whole problem ("collision
+    # types" on a kinetic energy calculation), or an ability stretched to fit.
+    rule = " ".join(prompts.HOUSE_RULES.split("\n12. ")[1].split())
+    assert "last, from what the finished question asks" in rule and "not their ids" in rule
+    assert "not for the topic of the whole problem" in rule
+    assert "when none on the list fits, change the question" in rule
+
+
+def test_a_note_about_a_tag_alone_changes_the_tag_alone() -> None:
+    # A problem told to retag one step was rebuilt instead, and lost a sound answer.
+    ai = scripted([cart_reply(), cart_reply()], [bad_review(), good_review()])
+
+    make_problem(ai, real_course(), work_lesson(), the_idea(), set(), [])
+
+    first, second = [user for role, user in ai.calls if role == "write"]
+    told = "change the tag and leave that step's words as they are"
+    assert told in second and told not in first
+
+
 def test_the_options_alone_may_not_show_which_is_right() -> None:
     rules = " ".join(prompts.HOUSE_RULES.split())
     rule = rules.split("7. ")[1].split("8. A number")[0]

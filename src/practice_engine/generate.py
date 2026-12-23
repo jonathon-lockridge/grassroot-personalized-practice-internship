@@ -665,7 +665,9 @@ def write_problem(
         parts += [
             "When a note says a step is recall, plugging in, a repeat, or already said, ask "
             "a different question or take the answer out of the problem's text: new wording "
-            "is not enough. Then make your last check again on every step you changed."
+            "is not enough. When a note only says that a step needs another tag, and names "
+            "one on the lists, change the tag and leave that step's words as they are. Then "
+            "make your last check again on every step you changed."
         ]
     if earlier:
         # Found in the US History run of 2026-12-14: a giveaway fixed on the second
