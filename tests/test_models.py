@@ -15,6 +15,8 @@ from practice_engine.generation_checks import hint_pointers, rule_faults
 from practice_engine.models import (
     Course,
     NumberRange,
+    Problem,
+    Step,
     fill_problem,
     general_skills,
     generated_file,
@@ -419,27 +421,64 @@ def test_a_work_lesson_hint_never_shows_its_own_answer() -> None:
         assert rule_faults(problem) == [], problem.id
 
 
-# The problems whose hints I had rewritten (decided 2026-12-23).
-REWRITTEN_HINTS = [
-    "skaters_rope",
-    "ballistic_pendulum",
-    "probe_launch",
-    "car_power",
-    "pucks_2d",
-    "foam_bumper",
-]
+PHYSICS_PROBLEMS = [p.id for p in load_course(REAL_COURSE).problems]
 
 
-@pytest.mark.parametrize("problem_id", REWRITTEN_HINTS)
-def test_a_rewritten_hint_does_not_give_its_answer_away(problem_id: str) -> None:
+def physics_problem(problem_id: str) -> Problem:
+    """A hand-written physics problem as a student sees it, its {blanks} filled in."""
     problem = next(p for p in load_course(REAL_COURSE).problems if p.id == problem_id)
+    return fill_problem(problem, 1) if is_template(problem) else problem
+
+
+def numbers_in(text: str) -> set[float]:
+    """The numbers written in a text, leaving out ones that only name a step ("step 2")."""
+    return {float(n) for n in re.findall(r"\d+(?:\.\d+)?", re.sub(r"\bstep \d+", "", text))}
+
+
+# Every hand-written physics problem (decided 2026-12-23 for six, 2026-12-24 for the rest).
+@pytest.mark.parametrize("problem_id", PHYSICS_PROBLEMS)
+def test_a_physics_hint_does_not_give_its_answer_away(problem_id: str) -> None:
+    problem = physics_problem(problem_id)
     # No word that only the right option has, and no hint that is its answer.
     assert hint_pointers(problem) == {}
     assert [fault for fault in rule_faults(problem) if "hint" in fault] == []
-    # No sum worked out for the student, like "60 × 0.80 = 40 × v" or "72 + 36".
-    for position, step in enumerate(problem.steps, start=1):
-        worked = re.search(r"[\d.)²]\s*[×+/]\s*[\d(]", step.hint)
-        assert worked is None, f"{problem_id} step {position}: {step.hint}"
+    worked_out = [
+        f"step {position}: {step.hint}"
+        for position, step in enumerate(problem.steps, start=1)
+        # A sum done for the student, like "60 × 0.80 = 40 × v" or "72 + 36", or a
+        # number the question didn't give, like "which is 18 at x = 2".
+        if re.search(r"[\d.)²]\s*[×+/]\s*[\d(]", step.hint)
+        or not numbers_in(step.hint) <= numbers_in(f"{problem.prompt} {step.prompt}")
+    ]
+    assert worked_out == []
+
+
+def names_the_answer(problem: Problem, step: Step, message: str) -> bool:
+    """Whether a message about a wrong option names the right one: its text, its name
+    (such as "work-energy"), "K + U" for energy conservation, or a telling word ("force"
+    is in every message about a force, so it tells nothing)."""
+    said = message.casefold()
+    name = step.answer.split(" (")[0].casefold().removesuffix(" theorem")
+    as_hint = problem.model_copy(update={"steps": [step.model_copy(update={"hint": message})]})
+    telling = {word for words in hint_pointers(as_hint).values() for word in words} - {"force"}
+    return (
+        name in said
+        or (name == "conservation of mechanical energy" and "k + u" in said)
+        or telling != set()
+    )
+
+
+@pytest.mark.parametrize("problem_id", PHYSICS_PROBLEMS)
+def test_a_physics_wrong_answer_message_does_not_name_the_right_option(problem_id: str) -> None:
+    # The message shows before the second try (decided 2026-12-24).
+    problem = physics_problem(problem_id)
+    naming = [
+        f"step {position}, {option}: {message}"
+        for position, step in enumerate(problem.steps, start=1)
+        for option, message in (step.feedback or {}).items()
+        if names_the_answer(problem, step, message)
+    ]
+    assert naming == []
 
 
 def test_the_explosion_energy_can_be_rounded_to_two_figures() -> None:
