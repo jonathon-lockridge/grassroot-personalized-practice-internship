@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from plain_course import COURSE
 
 from practice_engine import __version__
-from practice_engine.api import _right_answer, create_app
+from practice_engine.api import MAX_VARIANT, _right_answer, create_app
 from practice_engine.models import TEMPLATE_VARIANTS, Step, fill_problem, load_course
 from practice_engine.storage import load_picks, open_storage
 
@@ -637,7 +637,7 @@ def test_a_formula_from_the_math_box_is_checked(client: TestClient) -> None:
 
 def test_a_second_try_with_other_numbers_is_refused(client: TestClient) -> None:
     problem = open_variant(client)
-    other = problem["variant"] % 1000 + 1
+    other = problem["variant"] % MAX_VARIANT + 1
 
     send(client, problem, 3, "alpha*D^2")
     refused = send(client, problem, 3, "alpha*D^3/3", attempt=2, variant=other)
